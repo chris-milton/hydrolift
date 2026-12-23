@@ -1,0 +1,3 @@
+[submodule "doors"]
+	path = doors
+	url = ../elevatordoors-web

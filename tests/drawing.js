@@ -1,0 +1,141 @@
+'use strict';
+
+// The drawing against what the elevator does: what is seen to touch is what
+// touches in the simulation. Nothing is drawn here, only posed.
+function DrawingTests({ test, check }) {
+  const H = Hydraulics, near = (a, b, within, what) => check(Math.abs(a - b) <= within, `${what}: ${a.toFixed(4)}, not ${b.toFixed(4)}`);
+  const eye = [2, 3, 9];
+  const every = (part, each, world = Matrix.identity()) => {
+    if (!part.visible) return;
+    const at = Matrix.times(world, part.local);
+    each(part, at);
+    for (const child of part.children) every(child, each, at);
+  };
+  // How far some material of a part reaches up or down, where it stands.
+  const reach = (part, material, world = part.local) => {
+    let low = Infinity, high = -Infinity;
+    const { points } = part.shapes.get(material);
+    for (let i = 0; i < points.length; i += 3) { const v = Matrix.apply(world, [points[i], points[i + 1], points[i + 2]])[1]; low = Math.min(low, v); high = Math.max(high, v); }
+    return [low, high];
+  };
+  const { Zinc, Oil, Chrome, StopRed } = Building.Paint;
+
+  for (const kind of Entrance.all)
+    test(`Everything stands somewhere, with ${kind.key} doors, wherever the car is`, () => {
+      const building = new Building(kind), lift = new Lift(kind.key, 'gal');
+      let points = 0;
+      for (const h of [-0.2, 0, 1.8, 1.9, H.Rise, H.Rise + 0.2]) {
+        lift.hydraulics.h = h;
+        lift.near = h > H.Rise / 2 ? 1 : 0;
+        building.pose(lift, { eye });
+        points = 0;
+        every(building.root, (part, at) => {
+          check(at.every(Number.isFinite), 'a part is nowhere');
+          for (const shape of part.shapes.values()) { points += shape.points.length / 3; if (h === 0) check(shape.points.every(Number.isFinite) && shape.normals.every(Number.isFinite), 'a shape is not all there'); }
+        });
+        for (const labels of [building.labels(lift), building.pitLabels(lift), building.topLabels(lift), building.switchLabels(lift, [0, h + 1.5, 0]), building.room.labels(lift), building.room.valveLabels(lift), building.room.cabinetLabels(lift)])
+          for (const { text, at } of labels) check(text && at.every(Number.isFinite), `the label ${text} is nowhere`);
+        check(building.scenes.filter((s) => s.car.visible).length === 1, 'not one car');
+      }
+      return `${Math.round(points / 1000)} thousand points`;
+    });
+
+  const building = new Building(Entrance.center), lift = new Lift();
+  const put = (h) => {
+    lift.hydraulics.h = h;
+    lift.near = h > H.Rise / 2 ? 1 : 0;
+    lift.seen = lift.switches(0);
+    building.pose(lift, { eye });
+  };
+
+  test('The terminal switches are worked where the car’s cam meets them', () => {
+    // The cam runs past x of the rail; each switch's roller stands at a height.
+    const marks = Lift.Marks, foot = 0.62, top = 1.72;
+    const at = Object.fromEntries(building.terminals.map((t) => [t.name, t.at[1]]));
+    for (const [name, end, where] of [['upSlow', top, H.Rise - marks.UpSlowdown], ['upLimit', top, H.Rise + marks.Limit], ['topFinal', top, H.Rise + marks.FinalLimit], ['downSlow', foot, marks.DownSlowdown], ['downLimit', foot, -marks.Limit]]) {
+      near(at[name], end + where, 1e-9, name);
+      put(where - 0.002); const before = lift.seen[name];
+      put(where + 0.002); const after = lift.seen[name];
+      check(before !== after, `${name} does not change there`);
+    }
+  });
+
+  test('The plunger bears on the car, and its stop ring meets the head at the end of its run', () => {
+    put(0);
+    const [foot, top] = reach(building.car, Chrome);
+    near(top, -H.Bolster, 1e-3, 'its top');
+    near(top - foot + 0.02, H.PlungerLength, 2e-3, 'its length');
+    check(foot > H.CylinderFoot && foot - H.BottomRunby - H.BufferStroke > H.CylinderFoot, 'it goes through the bottom of the cylinder');
+    // The ring's top, at the foot of the plunger, under the head's flange.
+    near(H.Rise + H.TopRunby - H.Bolster - H.PlungerLength + 0.03, H.Head - 0.07, 1e-9, 'the ring');
+  });
+
+  test('The buffers stand their runby under the car, and give as it comes down on them', () => {
+    put(0);
+    near(-H.Bolster - building.bufferTop, H.BottomRunby, 1e-9, 'the runby');
+    for (const h of [-H.BottomRunby, -H.BottomRunby - 0.04]) {
+      put(h);
+      const { cap } = building.buffers[0];
+      near(cap.local[13], h - H.Bolster, 1e-9, 'the cap');
+    }
+  });
+
+  test('The oil stands in the tank as deep as there is', () => {
+    const { room } = building, y = lift.hydraulics;
+    for (const tank of [0.3, 1, 1.4]) {
+      y.inTank = tank * H.TankOil;
+      put(0);
+      const [low, high] = reach(room.oil, Oil);
+      near(high - low, y.oilLevel, 2e-3, 'its depth');
+      check(high < 1.44, 'it is over the top');
+    }
+    y.inTank = H.TankOil;
+    return `${(y.oilLevel / H.Inch).toFixed(1)} in. as filled`;
+  });
+
+  test('The belts run on the sheaves, in the ratio the pump is driven at', () => {
+    const { room } = building, r = (s) => { const [x, yy] = room.onBelt(s); return [Math.hypot(x - room.motorAt[0], yy - room.motorAt[1]), Math.hypot(x - room.pumpAt[0], yy - room.pumpAt[1])]; };
+    let least = [9, 9], last = room.onBelt(0);
+    for (let k = 0; k <= 400; ++k) {
+      const s = (room.beltLength * k) / 400, [a, b] = r(s), p = room.onBelt(s);
+      least = [Math.min(least[0], a), Math.min(least[1], b)];
+      check(Math.hypot(p[0] - last[0], p[1] - last[1]) < (1.02 * room.beltLength) / 400 + 1e-9, 'the belt has a gap');
+      last = p;
+    }
+    near(least[0] / least[1], H.Belting, 1e-3, 'the ratio');
+    return `${least.map((v) => (2 * v / H.Inch).toFixed(1)).join(' and ')} in. sheaves`;
+  });
+
+  test('Every relay, adjuster and solenoid there is stands in the machine room', () => {
+    const { room } = building;
+    for (const { name } of lift.controller.relays) check(room.relays[name], `no relay ${name}`);
+    check(Object.keys(room.relays).length === lift.controller.relays.length, 'there are more than there should be');
+    check(Object.keys(H.Adjusters).every((k) => room.adjusters[k]) && Object.keys(room.adjusters).length === Object.keys(H.Adjusters).length, 'not the adjusters there are');
+    check(room.solenoids.map((v) => v.name).sort().join() === Object.keys(lift.controller.coils).sort().join(), 'not the solenoids there are');
+  });
+
+  test('A relay’s armature moves as it pulls in, and its contacts close', () => {
+    const { room } = building, relay = lift.controller.by.SAF, { Silver } = Building.Paint;
+    const fixed = MachineRoom.relayShapes().small.still.find(([m]) => m === Silver)[1]();
+    const low = Math.min(...fixed.points.filter((_, i) => i % 3 === 1));
+    const gap = (travel) => { relay.travel = travel; put(0); const { armature, at } = room.relays.SAF; return at[1] + low - reach(armature, Silver)[1]; };
+    const out = gap(0), made = gap(1);
+    relay.travel = 1;
+    near(made, 0, 2e-4, 'the gap with it in');
+    check(out > 0.005, `only ${out} m apart with it out`);
+    return `${(1000 * out).toFixed(1)} mm apart when out`;
+  });
+
+  test('The leveling vanes reach as far as the switches say', () => {
+    const { unit } = building, marks = Lift.Marks;
+    // The vanes stand at each floor; the switches at the same height on the
+    // car, so a vane is in one while the car is that far off level.
+    for (const [h, below, above] of [[-0.02, true, false], [0.02, false, true], [0, false, false], [marks.LevelReach - 0.005, false, true], [marks.LevelReach + 0.005, false, false]]) {
+      lift.below = lift.above = false;
+      put(h);
+      check(lift.seen.below === below && lift.seen.above === above, `wrong at ${h}`);
+    }
+    check(unit.y > 0 && unit.y < Cab.Height, 'the switches are not by the car');
+    void Zinc; void StopRed;
+  });
+}

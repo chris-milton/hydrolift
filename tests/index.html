@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Hydro Lift: tests</title>
+<style>
+:root { color-scheme: light dark; }
+body { font: 15px/1.5 system-ui, sans-serif; margin: 24px auto; max-width: 900px; padding: 0 16px; }
+li { margin: 3px 0; } .fail { color: light-dark(#b3261e, #ff8a80); font-weight: 600; } .pass { color: light-dark(#1b6e3a, #7fd6a0); }
+</style>
+</head>
+<body>
+<h1 id="summary">Running…</h1>
+<p>The hydraulics, the relays and the doors at both landings, put through ordinary trips and everything that can go wrong, and the drawing checked against them. With <code>?part=2/4</code> it runs the second quarter of them. The doors have tests of their own, in <a href="../doors/tests/index.html">doors/tests</a>.</p>
+<ul id="results"></ul>
+<script src="../doors/js/entrance.js"></script>
+<script src="../doors/js/clutch.js"></script>
+<script src="../doors/js/mechanism.js"></script>
+<script src="../doors/js/control.js"></script>
+<script src="../doors/js/simulation.js"></script>
+<script src="../doors/js/shapes.js"></script>
+<script src="../doors/js/renderer.js"></script>
+<script src="../doors/js/look.js"></script>
+<script src="../doors/js/operator.js"></script>
+<script src="../doors/js/cab.js"></script>
+<script src="../doors/js/scene.js"></script>
+<script src="../js/hydraulics.js"></script>
+<script src="../js/relays.js"></script>
+<script src="../js/lift.js"></script>
+<script src="../js/building.js"></script>
+<script src="../js/machineroom.js"></script>
+<script src="lift.js"></script>
+<script src="drawing.js"></script>
+<script src="tests.js"></script>
+</body>
+</html>

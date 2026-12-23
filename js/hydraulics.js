@@ -1,0 +1,342 @@
+'use strict';
+
+// The hydraulics: a dry power unit (a motor, V-belts and a screw pump under an
+// oil tank), a Maxton UC4 control valve, the pipe to the pit, and one plunger
+// in the ground under the car. In SI units, a thousandth of a second at a time.
+//
+// Oil is a stiff spring here. The pipe and the cylinder each hold some at a
+// pressure of its own, and what runs in less what runs out changes it. The
+// little between the pump and its valve has no room to store any, so there the
+// flows must balance at once.
+const Hydraulics = (() => {
+  const { PI, sqrt, abs, sign, min, max, exp, log10, tanh } = Math;
+  const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
+  const Gravity = 9.80665, Inch = 0.0254, Foot = 0.3048, Pound = 0.45359237, Psi = 6894.757, Gallon = 3.785412e-3, Gpm = Gallon / 60, Fpm = Foot / 60;
+
+  // ---- The car and its jack. ----
+
+  const Rise = 12 * Foot;
+  const PlungerDiameter = 5.5 * Inch, Area = (PI / 4) * PlungerDiameter * PlungerDiameter;
+  // The plunger hangs from the car's bolster, this far under its floor, and
+  // its stop ring meets the cylinder's head this far over the top landing.
+  const Bolster = 0.45, TopRunby = 0.2, Head = -1.0, RingUnder = 0.1;
+  const PlungerLength = -Bolster + Rise + TopRunby - (Head - RingUnder);
+  // The buffers stand this far under the car at the bottom landing.
+  const BottomRunby = 6 * Inch, BufferStroke = 2.5 * Inch;
+  const CylinderFoot = -Bolster - BottomRunby - BufferStroke - PlungerLength - 0.2;
+  const CylinderArea = (PI / 4) * (7.625 * Inch) ** 2;
+  const Capacity = 2500 * Pound, CarMass = 3300 * Pound, PlungerMass = 250 * Pound;
+  const PackingFriction = 330, GuideFriction = 170, GuideViscous = 260;
+  const BufferRate = 6.5e5, SolidRate = 2e7, SolidDamping = 1.2e5;
+
+  // ---- Oil. ----
+
+  const Density = 870, BulkModulus = 1.35e9, HeatCapacity = 1900;
+  // An ISO 32 elevator oil: 32 cSt at 40 °C and 5.4 at 100 °C, by Walther's
+  // rule between and beyond.
+  const walther = (v) => log10(log10(v + 0.7));
+  const Slope = (walther(32) - walther(5.4)) / (log10(373.15) - log10(313.15));
+  const Offset = walther(32) + Slope * log10(313.15);
+  const viscosityAt = (celsius) => 10 ** (10 ** (Offset - Slope * log10(celsius + 273.15))) - 0.7;  // in cSt
+  const Set = 40;  // the viscosity the valve is adjusted at
+
+  // ---- The pump, belts and motor. ----
+
+  // IMO's table for its dry 3D-250: 0.0603 gallons a turn, less 16.8 gpm that
+  // slips back past the screws at 200 psi in oil of 100 SSU (20.6 cSt).
+  const Displacement = 0.0603 * Gallon, SlipFlow = 16.8 * Gpm, SlipPressure = 200 * Psi, SlipViscosity = 20.6;
+  // Belted up from the motor's 1,750 rpm to 2,340 or so.
+  const Belting = 1.35;
+  const PumpInertia = 0.02, MotorInertia = 0.33;
+  const Synchronous = (1800 * 2 * PI) / 60, RatedTorque = 122, RatedCurrent = 40;
+  const BeltGrip = 260, LooseGrip = 62;
+
+  // A motor of two cages, for a good pull from rest: its torque for its slip,
+  // on full voltage.
+  const cage = (slip, breakdown, at) => (abs(slip) < 1e-9 ? 0 : (2 * breakdown) / (slip / at + at / slip));
+  const motorTorque = (slip) => cage(slip, 250, 0.11) + cage(slip, 160, 0.8);
+  const motorCurrent = (slip) => RatedCurrent * sqrt(0.33 * 0.33 + ((6.1 * slip) / sqrt(slip * slip + 0.0256)) ** 2);
+
+  // ---- The tank and the pipe. ----
+
+  const TankOil = 118 * Gallon, TankArea = 1.31 * 0.93, PumpInlet = 0.07;
+  const PipeArea = (PI / 4) * (3.068 * Inch) ** 2, PipeLength = 9;
+  const PipeVolume = PipeArea * PipeLength, PipeInertia = (Density * PipeLength) / PipeArea;
+  // The pipe's steel and hose give a little with the oil, which soaks up its
+  // ringing in this long.
+  const Soak = 0.0025;
+  const TankWarmth = 16;  // watts to the room for each degree
+
+  // ---- The valve. ----
+
+  const Discharge = 0.62;
+  const through = (area, pressure) => Discharge * area * sign(pressure) * sqrt((2 * abs(pressure)) / Density);
+
+  // Every adjuster as so many turns out from its seat: where it starts, and
+  // what it is for. Down the valve as Maxton names them.
+  const Adjusters = {
+    BPS: { turns: 3, most: 6, side: 'up', name: 'Bypass size' },
+    UA: { turns: 3, most: 7, side: 'up', name: 'Up acceleration' },
+    UT: { turns: 3, most: 7, side: 'up', name: 'Up transition' },
+    UL: { turns: 3, most: 7, side: 'up', name: 'Up leveling speed' },
+    US: { turns: 2, most: 6, side: 'up', name: 'Up stop' },
+    RELIEF: { turns: 3, most: 7, side: 'up', name: 'Relief' },
+    D: { turns: 4, most: 7, side: 'down', name: 'Down speed' },
+    DL: { turns: 3, most: 7, side: 'down', name: 'Down leveling speed' },
+    DT: { turns: 3, most: 7, side: 'down', name: 'Down transition' },
+    DA: { turns: 3, most: 7, side: 'down', name: 'Down acceleration' },
+    DS: { turns: 2, most: 6, side: 'down', name: 'Down stop' },
+  };
+  const BypassArea = 3.5e-4, DownArea = 2.22e-4, CheckArea = 1.5e-3, CheckSpring = 5 * Psi;
+  const ManualArea = 3.4e-5;
+  // The rupture valve, wide open, and what it still lets by once it snaps
+  // nearly shut, before it eases the rest of the way.
+  const RuptureArea = 1.5e-3, RuptureTrip = 1.4, Snapped = 0.86;
+
+  class Hydraulics {
+    static Adjusters = Adjusters;
+    static defaults() {
+      return {
+        load: 0, tank: 1, rupture: true, shutoff: true,
+        // Leaks, each 0 for none to 1: past the packing into the pit can, out
+        // of the cylinder into the ground, and past the down valve's seat.
+        packing: 0, ground: 0, seat: 0,
+        check: false, belts: false, burst: false,
+        // Solenoids whose coils are open.
+        coils: { U: false, US: false, D: false, DL: false },
+      };
+    }
+    static turns() { return Object.fromEntries(Object.entries(Adjusters).map(([k, a]) => [k, a.turns])); }
+
+    constructor() {
+      this.settings = Hydraulics.defaults();
+      this.turns = Hydraulics.turns();
+      this.reset();
+    }
+
+    // At rest, level at the bottom landing.
+    reset() {
+      this.time = 0;
+      this.h = 0;
+      this.v = this.a = 0;
+      this.load = this.settings.load;
+      this.temperature = 35;
+      this.jack = this.line = this.resting();
+      this.pump = this.pumpFlow = this.bypassFlow = this.reliefFlow = this.upFlow = this.downFlow = this.lineFlow = 0;
+      this.leakFlow = 0;
+      this.bypass = 1;
+      this.down = 0;
+      this.ruptured = 0;
+      this.lineRate = this.jackRate = 0;
+      this.tripped = false;
+      this.motor = this.shaft = 0;
+      this.motorTurn = this.pumpTurn = 0;  // how far they have turned, for the drawing
+      this.torque = this.current = this.power = 0;
+      this.slipping = false;
+      this.heat = 0;
+      this.inTank = TankOil * this.settings.tank;
+      this.inCan = 0;
+      this.lost = 0;
+      this.peak = 0;
+      this.buffer = this.ring = 0;
+      // The four solenoids, as they stand.
+      this.solenoids = { U: false, US: false, D: false, DL: false };
+      this.pulled = { U: 0, US: 0, D: 0, DL: 0 };
+    }
+
+    configure(settings) {
+      const tank = this.settings.tank;
+      this.settings = { ...this.settings, ...settings };
+      if (this.settings.tank !== tank) this.inTank = max(0, this.inTank + TankOil * (this.settings.tank - tank));
+    }
+
+    get mass() { return CarMass + PlungerMass + this.load; }
+    // The oil the plunger stands in bears some of it.
+    get immersed() { return max(0, Head - (this.h - Bolster - PlungerLength)); }
+    get weight() { return this.mass * Gravity - Density * Gravity * Area * this.immersed; }
+    resting() { return this.weight / Area; }
+    get cylinderOil() { return CylinderArea * (Head - CylinderFoot) - Area * this.immersed; }
+    get viscosity() { return viscosityAt(this.temperature); }
+    get oilLevel() { return this.inTank / TankArea; }  // in the tank, over its floor
+    get relief() { return (375 + 55 * (3 - this.turns.RELIEF)) * Psi; }
+    get motorSpeed() { return this.motor; }
+
+    // What a pilot chamber does in oil this thick, at this pressure: slower
+    // when it is cold and thick, quicker under more pressure.
+    pilot(pressure) { return clamp((Set / this.viscosity) ** 0.3, 0.3, 1.5) * clamp(sqrt(pressure / (200 * Psi)), 0.25, 1.5); }
+
+    // One step, with the motor fed 'off', 'star' or 'delta', the solenoids'
+    // coils as they are fed, and the manual lowering valve held or not.
+    step(dt, { motor, coils, manual }) {
+      const s = this.settings, turns = this.turns, nu = this.viscosity;
+      this.time += dt;
+
+      // A solenoid takes a moment to pull in and to let go.
+      for (const k of ['U', 'US', 'D', 'DL']) {
+        const on = coils[k] && !s.coils[k];
+        this.pulled[k] = clamp(this.pulled[k] + (on ? dt : -dt) / 0.03, 0, 1);
+        if (this.pulled[k] === 1) this.solenoids[k] = true;
+        if (this.pulled[k] === 0) this.solenoids[k] = false;
+      }
+      const { U, US, D, DL } = this.solenoids;
+
+      this.runPump(dt, motor, nu);
+      this.runValve(dt, U, US, D, DL);
+
+      // What the pump gives goes through the bypass and the relief back to
+      // the tank, or through the check valve to the jack.
+      const starved = clamp((this.oilLevel - PumpInlet) / 0.02, 0, 1);
+      this.starved = starved < 1;
+      const drawn = max(0, (Displacement * this.shaft) / (2 * PI)) * starved;
+      const slipFlow = (p) => SlipFlow * sqrt((max(0, p) / SlipPressure) * (SlipViscosity / nu));
+      const bypassArea = BypassArea * clamp(1 + 0.13 * (turns.BPS - 3), 0.1, 2) * this.bypass;
+      const reliefFlow = (p) => max(0, p - this.relief) * (150 * Gpm / (40 * Psi));
+      const kappa = (dt * BulkModulus) / PipeVolume;
+      const out = through(DownArea * this.down, this.line) + (manual ? through(ManualArea, this.line) : 0)
+                  + through(5e-7 * s.seat, this.line) + (s.check && this.pump < this.line ? through(1.1e-4, this.line - this.pump) : 0);
+      this.downFlow = out;
+      const checkFlow = (p) => {
+        const drive = p - CheckSpring - this.line + kappa * (out + this.lineFlow);
+        if (drive <= 0) return 0;
+        const r = Density / (2 * (Discharge * CheckArea) ** 2);
+        return (2 * drive) / (kappa + sqrt(kappa * kappa + 4 * r * drive));
+      };
+      let lo = 0, hi = 900 * Psi;
+      if (drawn > 0) {
+        for (let i = 0; i < 34; ++i) {
+          const p = (lo + hi) / 2;
+          if (drawn - slipFlow(p) - through(bypassArea, p) - reliefFlow(p) - checkFlow(p) > 0) lo = p;
+          else hi = p;
+        }
+      } else {
+        hi = 0;
+      }
+      this.pump = (lo + hi) / 2;
+      this.pumpFlow = max(0, drawn - slipFlow(this.pump));
+      this.bypassFlow = through(bypassArea, this.pump);
+      this.reliefFlow = reliefFlow(this.pump);
+      this.upFlow = drawn > 0 ? checkFlow(this.pump) : 0;
+
+      // Along the pipe: past the shutoff valve by the unit and the rupture
+      // valve at the cylinder's head. The burst is between them.
+      const burst = s.burst ? through(9e-4, this.line) : 0;
+      const lineWas = this.line, jackWas = this.jack;
+      this.line = max(0, this.line + kappa * (this.upFlow - out - burst - this.lineFlow));
+      this.lineRate = (this.line - lineWas) / dt;
+      const open = (s.shutoff ? 1 : 0) * (1 - this.ruptured);
+      if (open < 0.004) {
+        this.lineFlow = 0;
+      } else {
+        const push = this.line - this.jack + Soak * (this.lineRate - this.jackRate);
+        const loss = (128 * nu * 1e-6 * Density * PipeLength) / (PI * (3.068 * Inch) ** 4)
+                     + ((Density * abs(this.lineFlow)) / 2) * (6 / (PipeArea * PipeArea) + 1 / (Discharge * RuptureArea * open) ** 2);
+        this.lineFlow = (this.lineFlow + (dt * push) / PipeInertia) / (1 + (dt * loss) / PipeInertia);
+      }
+      // The rupture valve shuts when oil leaves the cylinder faster than the
+      // car should ever go, and opens again once pumped against.
+      if (s.rupture && -this.lineFlow > RuptureTrip * Area * 100 * Fpm) this.tripped = true;
+      if (this.tripped && this.upFlow > 0 && this.jack > 40 * Psi && this.line > this.jack + 5 * Psi) this.tripped = false;
+      this.ruptured = clamp(this.ruptured + (!this.tripped ? -dt / 0.3 : this.ruptured < Snapped ? dt / 0.05 : dt / 4), 0, 1);
+
+      const packing = through(6e-7 * s.packing, this.jack), ground = through(1.5e-6 * s.ground, this.jack);
+      this.leakFlow = packing + ground;
+      const volume = this.cylinderOil;
+      this.jack = max(0, this.jack + ((dt * BulkModulus) / volume) * (this.lineFlow - Area * this.v - this.leakFlow));
+      this.jackRate = (this.jack - jackWas) / dt;
+      this.inTank = max(0, this.inTank + dt * (out + this.bypassFlow + this.reliefFlow - this.pumpFlow));
+      this.inCan += dt * packing;
+      this.lost += dt * (ground + burst);
+
+      // The car, on its plunger, its buffers or its stop ring.
+      const under = -BottomRunby - this.h, over = this.h - Rise - TopRunby;
+      this.buffer = under > 0 ? max(0, BufferRate * under + (under > BufferStroke ? SolidRate * (under - BufferStroke) - SolidDamping * this.v : -6000 * this.v)) : 0;
+      this.ring = over > 0 ? max(0, SolidRate * over + SolidDamping * this.v) : 0;
+      const before = this.v;
+      let v = this.v + (dt * (this.jack * Area - this.weight + this.buffer - this.ring - GuideViscous * this.v)) / this.mass;
+      const grip = (dt * (PackingFriction + GuideFriction)) / this.mass;
+      v = abs(v) <= grip ? 0 : v - sign(v) * grip;
+      this.v = v;
+      this.h += dt * v;
+      this.a += ((v - before) / dt - this.a) * min(1, dt / 0.05);
+
+      // Heat from the pump's losses and from oil throttled back to the tank.
+      const lossHeat = max(0, this.torque * this.motor - this.pump * this.upFlow) + this.line * out;
+      this.temperature += (dt * (lossHeat - TankWarmth * (this.temperature - 22))) / (Density * HeatCapacity * max(0.05, this.inTank));
+    }
+
+    // The motor turns the pump by its belts, which hold until they are asked
+    // for more than their grip.
+    runPump(dt, feed, nu) {
+      const slip = 1 - this.motor / Synchronous, share = feed === 'delta' ? 1 : feed === 'star' ? 1 / 3 : 0;
+      this.torque = share * motorTorque(slip);
+      this.current = share * motorCurrent(slip);
+      this.power = share ? this.torque * this.motor : 0;
+      // The load at the motor's shaft: the oil's, and dragging the screws
+      // through it.
+      const load = Belting * ((Displacement * this.pump) / (2 * PI) / 0.86 + 0.0011 * nu * tanh(this.shaft)) + (this.shaft > 0 ? 1.4 : 0);
+      const pumpInertia = PumpInertia * Belting * Belting, grip = this.settings.belts ? LooseGrip : BeltGrip;
+      const together = (this.torque - load - 0.9 * tanh(this.motor)) / (MotorInertia + pumpInertia);
+      const carried = load + pumpInertia * together;
+      const apart = this.motor * Belting - this.shaft;
+      if (!this.slipping && abs(carried) <= grip) {
+        this.motor = max(0, this.motor + dt * together);
+        this.shaft = this.motor * Belting;
+      } else {
+        // Slipping, until the pump catches up.
+        const way = apart > 1e-9 ? 1 : apart < -1e-9 ? -1 : sign(carried), drag = 0.8 * grip * way;
+        this.motor = max(0, this.motor + (dt * (this.torque - drag - 0.9 * tanh(this.motor))) / MotorInertia);
+        this.shaft = max(0, this.shaft + (dt * Belting * (drag - load)) / pumpInertia);
+        const now = this.motor * Belting - this.shaft;
+        this.slipping = now * way > 0;
+        if (!this.slipping) this.shaft = this.motor * Belting;
+      }
+      if (!share && this.motor < 0.5) this.motor = this.shaft = 0;
+      this.motorTurn += dt * this.motor;
+      this.pumpTurn += dt * this.shaft;
+      // The motor's overload relay, heated by its current.
+      const ratio = this.current / RatedCurrent;
+      this.heat = max(0, this.heat + (dt * (ratio * ratio - this.heat)) / 90);
+    }
+
+    // The UC4's two pistons, each moved by the oil its solenoids let into and
+    // out of the chamber behind it, through its adjusters.
+    runValve(dt, U, US, D, DL) {
+      const t = this.turns, rate = (turns, at, whole) => (whole * max(0.06, turns)) / at;
+      // The bypass stands open until the pump has pressure to close it. With
+      // both up solenoids in, it closes at the rate the acceleration
+      // adjuster lets it.
+      const up = this.pilot(this.pump);
+      if (this.shaft < 20) {
+        this.bypass = min(1, this.bypass + dt * 1.5);
+      } else if (US && U) {
+        this.bypass = max(0, this.bypass - dt * up * rate(t.UA, 3, 0.23));
+      } else if (US) {
+        // Leveling: open again, at the transition adjuster's rate, until as
+        // much is let by as leaves the leveling speed. A heavier car levels a
+        // little slower.
+        const want = max(0.5, 3.6 + 2.1 * t.UL) * Fpm * Area * clamp(1.12 - 0.12 * (this.line / (190 * Psi)), 0.7, 1.2);
+        const off = (this.upFlow - want) / (100 * Fpm * Area);
+        const most = up * rate(t.UT, 3, 0.62);
+        // Nothing runs to the jack until the bypass has closed enough, so it
+        // closes on that at the accelerating rate.
+        const least = up * rate(t.UA, 3, 0.23);
+        this.bypass = clamp(this.bypass + dt * clamp(6 * off, -least, most), 0, 1);
+      } else {
+        // Stopping. From full speed the transition's passage is open too.
+        this.bypass = min(1, this.bypass + dt * up * (rate(t.US, 2, 0.37) + (this.upFlow > 25 * Fpm * Area ? rate(t.UT, 3, 0.62) : 0)));
+      }
+
+      // The down valve opens as far as its adjuster's stop with both in, and
+      // no farther than the leveling adjuster's with one.
+      const press = this.pilot(this.line), full = max(0, t.D) / 4, slow = max(0, 0.032 + 0.0245 * t.DL);
+      if (D && DL) this.down = this.down < full ? min(full, this.down + dt * press * rate(t.DA, 3, 0.4)) : max(full, this.down - dt);
+      else if (DL) this.down = this.down > slow ? max(slow, this.down - dt * press * rate(t.DT, 3, 0.55)) : min(slow, this.down + dt * press * rate(t.DA, 3, 0.4));
+      else this.down = max(0, this.down - dt * press * (rate(t.DS, 2, 0.36) + (this.down > 2 * slow ? rate(t.DT, 3, 0.55) : 0)));
+    }
+  }
+
+  return Object.assign(Hydraulics, {
+    Rise, Area, PlungerDiameter, PlungerLength, Bolster, Head, CylinderFoot, TopRunby, BottomRunby, BufferStroke, Capacity, CarMass, PlungerMass,
+    Belting, RatedCurrent, TankOil, TankArea, PumpInlet, viscosityAt, Inch, Foot, Pound, Psi, Gallon, Gpm, Fpm,
+  });
+})();
