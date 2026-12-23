@@ -295,11 +295,11 @@
   $('free').onclick = () => { for (const r of relays.relays) r.forced = ''; lift.wake(); };
   bind(() => relays.forced.length === 0, (none) => { $('free').disabled = none; });
 
-  // Buttons pressed, and those held down.
-  const CallRelays = { car1: '1C', car2: '2C', hall1: '1U', hall2: '2D' };
+  // Buttons pressed, and those held down. Those that are on the elevator light
+  // as they do there.
   for (const b of document.querySelectorAll('[data-press]')) {
     b.onclick = () => lift.press(b.dataset.press);
-    if (CallRelays[b.dataset.press]) bind(() => !!c()[CallRelays[b.dataset.press]], (on) => b.setAttribute('aria-pressed', on));
+    bind(() => lift.lit(b.dataset.press), (on) => b.setAttribute('aria-pressed', on));
   }
   for (const b of document.querySelectorAll('[data-hold]')) {
     const what = b.dataset.hold, hold = (on) => lift.hold(what, on);
@@ -308,7 +308,7 @@
     b.addEventListener('keydown', (e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); hold(true); } });
     b.addEventListener('keyup', (e) => { if (e.key === ' ' || e.key === 'Enter') hold(false); });
     b.addEventListener('contextmenu', (e) => e.preventDefault());
-    bind(() => !!lift.held[what], (on) => b.setAttribute('aria-pressed', on));
+    bind(() => (b.classList.contains('lights') ? lift.lit(what) : !!lift.held[what]), (on) => b.setAttribute('aria-pressed', on));
   }
   for (const b of document.querySelectorAll('[data-show]')) {
     b.onclick = () => toggleShow(b.dataset.show);
@@ -607,7 +607,7 @@
   if (asked.has('temp')) lift.setTemperature((Math.min(170, Math.max(40, Number(asked.get('temp')) || 95)) - 32) / 1.8);
   for (const [k, v] of pairs('set')) if (k in Lift.settings()) lift.set(k, v);
   for (const [k, v] of pairs('with')) if (k in Hydraulics.defaults()) lift.configure({ [k]: v });
-  for (const name of (asked.get('call') || '').split(',')) if (name in CallRelays) lift.press(name);
+  for (const name of (asked.get('call') || '').split(',')) if (name in Lift.CallRelays) lift.press(name);
   if (asked.has('after')) { lift.advance(Math.min(120, Math.max(0, Number(asked.get('after')) || 0))); lift.setPaused(true); }
   if (camera) {
     const settle = () => {

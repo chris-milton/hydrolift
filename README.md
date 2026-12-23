@@ -9,7 +9,7 @@ Open `hydro-lift.html` in a browser. It is the whole thing in one file: nothing 
 The doors are those of [elevatordoors-web](https://github.com/chris-milton/elevatordoors-web), which is a submodule here, in `doors`. Clone with it:
 
 ```
-git clone --recurse-submodules <this repository>
+git clone --recurse-submodules https://github.com/chris-milton/hydrolift.git
 ```
 
 ## Running it

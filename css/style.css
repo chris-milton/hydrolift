@@ -11,7 +11,7 @@ details:not([open]) > summary::after { transform: rotate(-45deg); }
 #stations { display: grid; grid-template-columns: 1.35fr 1fr; gap: 14px; }
 #stations h2 { margin: 0 0 6px; }
 .call { font-size: 17px; font-weight: 650; }
-.call[aria-pressed='true'] { background: #f5b942; border-color: #d99a1c; color: #101214; }
+.call[aria-pressed='true'], .lights[aria-pressed='true'] { background: #f5b942; border-color: #d99a1c; color: #101214; box-shadow: 0 0 10px rgb(245 185 66 / 0.55); }
 #lamps { flex-wrap: wrap; }
 .lamp { flex: 1 0 auto; padding: 3px 8px; }
 .lamp.red.on { background: #f0877e; }

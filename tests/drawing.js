@@ -138,4 +138,19 @@ function DrawingTests({ test, check }) {
     check(unit.y > 0 && unit.y < Cab.Height, 'the switches are not by the car');
     void Zinc; void StopRed;
   });
+
+  test('Every button drawn lights with its own call, and no other', () => {
+    const lift = new Lift(), { ButtonLit } = Building;
+    const drawn = { car1: building.lamps.car1, car2: building.lamps.car2, doorOpen: building.lamps.doorOpen, doorClose: building.lamps.doorClose, hall1: building.scenes[0].lamps.call, hall2: building.scenes[1].lamps.call };
+    const lit = () => { building.pose(lift, { eye }); return Object.keys(drawn).filter((k) => drawn[k].glow > 0 && drawn[k].color === ButtonLit).join(); };
+    check(lit() === '', `${lit()} lit with nothing pressed`);
+    for (const name of Object.keys(drawn)) {
+      lift.reset();
+      lift.hold(name, true);
+      check(lit() === name, `${lit() || 'nothing'} lit for ${name}`);
+      lift.hold(name, false);
+    }
+    const bright = (c) => 0.21 * c[0] + 0.72 * c[1] + 0.07 * c[2];
+    check(bright(ButtonLit) > 4 * bright(Building.ButtonOff), 'hardly brighter lit than not');
+  });
 }

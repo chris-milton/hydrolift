@@ -36,7 +36,7 @@
   <div id="stations">
     <div role="group" aria-label="In the car"><h2>In the car</h2>
       <div class="row"><button type="button" class="call" data-press="car1" title="Car call to the first floor (1)">1</button><button type="button" class="call" data-press="car2" title="Car call to the second floor (2)">2</button></div>
-      <div class="row"><button type="button" data-hold="doorOpen" title="Hold to open the doors, or keep them open (O)">Open</button><button type="button" data-hold="doorClose" title="Hold to close the doors (C)">Close</button></div>
+      <div class="row"><button type="button" class="lights" data-hold="doorOpen" title="Hold to open the doors, or keep them open (O)">Open</button><button type="button" class="lights" data-hold="doorClose" title="Hold to close the doors (C)">Close</button></div>
     </div>
     <div role="group" aria-label="At the landings"><h2>At the landings</h2>
       <div class="row"><button type="button" class="call" data-press="hall2" title="Hall call at the second floor, down (4)">2 <span aria-label="down">▼</span></button></div>
@@ -74,7 +74,7 @@
       <option value="access1">Hoistway access, first floor</option>
       <option value="access2">Hoistway access, second floor</option>
     </select>
-    <div class="row" id="by-hand"><button type="button" data-hold="up" title="Hold to run up (↑)">Up <kbd>↑</kbd></button><button type="button" data-hold="down" title="Hold to run down (↓)">Down <kbd>↓</kbd></button></div>
+    <div class="row" id="by-hand"><button type="button" class="lights" data-hold="up" title="Hold to run up (↑)">Up <kbd>↑</kbd></button><button type="button" class="lights" data-hold="down" title="Hold to run down (↓)">Down <kbd>↓</kbd></button></div>
     <p class="note" id="mode-note"></p>
     <h3>Fire service</h3>
     <label class="field"><span>Phase I key, first floor</span><select id="fire"><option value="off">Off</option><option value="on">On</option><option value="reset">Reset</option></select></label>

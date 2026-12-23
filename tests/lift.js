@@ -479,4 +479,31 @@ const LiftTests = ({ test, check }) => {
     check(Math.abs(lift.boarding - 1000) < 1, 'the load waiting at the doors is not noticed');
     return `after ${(frames / 60).toFixed(1)} s`;
   });
+
+  test('A button lights while it is in, and a call’s until it is answered', () => {
+    const lift = new Lift(), { controller } = lift;
+    check(['car1', 'car2', 'hall1', 'hall2', 'doorOpen', 'doorClose'].every((b) => !lift.lit(b)), 'one is lit to begin with');
+    lift.press('car2');
+    check(lift.lit('car2') && !lift.lit('hall2') && !lift.lit('car1'), 'not the one pressed');
+    let on = 0;
+    for (let k = 0; k < 400 && lift.lit('car2'); ++k) { lift.advance(0.1); on += 0.1; }
+    check(lift.near === 1 && lift.contacts.DO && !lift.lit('car2'), `out after ${on.toFixed(1)} s, not as the doors open at the second floor`);
+    // Pressed where the car already stands, only while it is in.
+    lift.advance(15);
+    lift.press('hall2');
+    check(lift.lit('hall2'), 'dark at the car’s own floor');
+    lift.advance(2);
+    check(!lift.lit('hall2'), 'still lit with the call answered');
+    lift.hold('doorOpen', true);
+    lift.advance(3);
+    check(lift.lit('doorOpen'), 'dark with a finger on it');
+    lift.hold('doorOpen', false);
+    check(!lift.lit('doorOpen'), 'lit with nobody on it');
+    lift.set('battery', false);
+    lift.set('power', false);
+    lift.advance(0.5);
+    lift.press('car1');
+    check(!controller.live && !lift.lit('car1'), 'lit without power');
+    return `the car call lit for ${on.toFixed(1)} s`;
+  });
 };

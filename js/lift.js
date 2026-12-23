@@ -54,6 +54,7 @@ const Lift = (() => {
     get car() { return this.sim.mechanism; }
     get control() { return this.sim.control; }
     get contacts() { return this.controller.contacts; }
+    static CallRelays = { car1: '1C', car2: '2C', hall1: '1U', hall2: '2D' };
 
     // Other doors or interlocks, at both landings and on the car.
     fit(kind, equipment = this.car.equipment) {
@@ -134,6 +135,9 @@ const Lift = (() => {
       if (name === 'key1' || name === 'key2' || name === 'pry1' || name === 'pry2') this.hands();
       this.wake();
     }
+    // Whether the lamp in a button is lit: while the button is in, and a call's
+    // from then until the call is answered. None is without power.
+    lit(name) { return !!this.controller.live && (!!this.held[name] || this.pressed[name] > 0 || !!this.contacts[Lift.CallRelays[name]]); }
     release() { for (const name of Object.keys(this.held)) this.hold(name, false); }
     // The hands on the hoistway doors, at whichever mechanism has the landing.
     hands() {

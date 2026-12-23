@@ -20,6 +20,8 @@ class Building {
       const scene = new Scene(kind);
       scene.root.at(0, y);
       this.root.children.push(scene.root);
+      // The hall button's ring lights with it.
+      scene.walls.put(scene.lamps.call, Shapes.discAt(scene.callAt, 1.05, 0.026, -0.272, -0.268, { bore: 0.0195 }));
       return scene;
     });
     const behind = this.scenes[0].behind;
@@ -45,6 +47,13 @@ class Building {
   }
 
   lamp(name, color) { return (this.lamps[name] = Look.lamp(color)); }
+  // A button's cap and the ring round it: dull until it lights.
+  static ButtonOff = [0.11, 0.108, 0.1];
+  static ButtonLit = [1, 0.36, 0.04];
+  static light(lamp, on) {
+    lamp.color = on ? Building.ButtonLit : Building.ButtonOff;
+    lamp.glow = on ? 1 : 0;
+  }
 
   // Pipe through these points, its corners eased into elbows.
   static pipe(points, r, bend = 2.2 * r) {
@@ -165,7 +174,7 @@ class Building {
     car.put(DialInk, box(ix - 0.11, y + 0.015, iz + 0.05, ix + 0.11, y + 0.185, iz + 0.053));
     this.inspectAt = [ix, y + 0.1, iz + 0.055];
     this.topButtons = { up: [ix - 0.06, y + 0.125], down: [ix - 0.06, y + 0.065] };
-    for (const [name, [bx, by]] of Object.entries(this.topButtons)) car.put(this.lamp(`top-${name}`, [0.95, 0.9, 0.78]), Shapes.discAt(bx, by, 0.018, iz + 0.052, iz + 0.062, { bevel: 0.002 }));
+    for (const [name, [bx, by]] of Object.entries(this.topButtons)) car.put(this.lamp(`top-${name}`, Building.ButtonOff), Shapes.discAt(bx, by, 0.018, iz + 0.052, iz + 0.062, { bevel: 0.002 }));
     this.selector = new Part(car).at(ix + 0.055, y + 0.13);
     this.selector.put(WhitePlastic, disc(0.024, iz + 0.052, iz + 0.058, { bevel: 0.002 }), box(-0.005, -0.021, iz + 0.057, 0.005, 0.023, iz + 0.072, 0.0015));
     this.topStop = new Part(car);
@@ -186,14 +195,14 @@ class Building {
     const s = (p, q) => plate([[Math.min(p[0], q[0]) - 0.0042, Math.min(p[1], q[1]) - 0.0042], [Math.max(p[0], q[0]) + 0.0042, Math.min(p[1], q[1]) - 0.0042], [Math.max(p[0], q[0]) + 0.0042, Math.max(p[1], q[1]) + 0.0042], [Math.min(p[0], q[0]) - 0.0042, Math.max(p[1], q[1]) + 0.0042]], f + 0.0008, f + 0.0018, { bevel: 0.0001 }).move(px + 0.02, 1.383);
     sign('floor2', s([-0.012, 0.024], [0.012, 0.024]), s([0.012, 0.024], [0.012, 0]), s([-0.012, 0], [0.012, 0]), s([-0.012, 0], [-0.012, -0.024]), s([-0.012, -0.024], [0.012, -0.024]));
     for (const [name, way] of [['up', 1], ['down', -1]]) sign(name, plate(way > 0 ? [[-0.014, -0.009], [0.014, -0.009], [0, 0.014]] : [[-0.014, 0.009], [0, -0.014], [0.014, 0.009]], f + 0.0008, f + 0.0018, { bevel: 0.0001 }).move(px - 0.028, 1.383 + 0.021 * way));
-    const button = (x, y, name, color) => {
-      panel.put(Bright, Shapes.discAt(x, y, 0.02, f - 0.0005, f + 0.0024, { bore: 0.0148 }));
-      panel.put(this.lamp(name, color), Shapes.discAt(x, y, 0.0145, f - 0.0005, f + 0.0036, { bevel: 0.001 }));
+    const button = (x, y, name) => {
+      panel.put(Bright, Shapes.discAt(x, y, 0.019, f - 0.0005, f + 0.003, { bore: 0.0158 }));
+      panel.put(this.lamp(name, Building.ButtonOff), Shapes.discAt(x, y, 0.0155, f - 0.0005, f + 0.0042, { bevel: 0.001 }), Shapes.discAt(x, y, 0.024, f - 0.0005, f + 0.002, { bore: 0.0193 }));
     };
-    button(px, 1.235, 'car2', [0.98, 0.92, 0.8]);
-    button(px, 1.165, 'car1', [0.98, 0.92, 0.8]);
-    button(px - 0.036, 1.07, 'doorOpen', [0.95, 0.9, 0.78]);
-    button(px + 0.036, 1.07, 'doorClose', [0.95, 0.9, 0.78]);
+    button(px, 1.235, 'car2');
+    button(px, 1.165, 'car1');
+    button(px - 0.036, 1.07, 'doorOpen');
+    button(px + 0.036, 1.07, 'doorClose');
     // The fire service key, its hat lamp, and the stop switch.
     panel.put(StopRed, box(px - 0.075, 0.845, f - 0.0004, px + 0.075, 0.985, f + 0.0008, 0.0004));
     panel.put(this.lamp('hat', [1, 0.12, 0.05]), plate([[-0.022, -0.008], [0.022, -0.008], [0.016, 0], [0.012, 0.013], [-0.012, 0.013], [-0.016, 0]], f + 0.0008, f + 0.0026, { bevel: 0.0004 }).move(px + 0.035, 0.915));
@@ -321,9 +330,7 @@ class Building {
       scene.pose(lift.doorsAt(floor), { walls, cab, eye, ...shown });
       scene.car.visible = floor === lift.near;
       if (floor !== lift.near) scene.hand.visible = scene.gauge.visible = scene.reach.visible = scene.pushArrow.visible = false;
-      const call = scene.lamps.call;
-      call.glow = c[floor ? '2D' : '1U'] ? 0.95 : 0;
-      call.color = [0.98, 0.92, 0.8];
+      Building.light(scene.lamps.call, lift.lit(floor ? 'hall2' : 'hall1'));
     });
     this.front.visible = walls;
     this.piers[0].visible = walls;
@@ -371,10 +378,9 @@ class Building {
     lit('floor1', supply && lift.near === 0, 1); lit('floor2', supply && lift.near === 1, 1);
     lit('up', c.UP || (y.v > 0.004 && c.US)); lit('down', c.DN || (y.v < -0.004 && c.DL));
     for (const [name, part] of Object.entries(this.signs)) part.visible = this.lamps[name].glow > 0;
-    lit('car1', c['1C']); lit('car2', c['2C']);
-    lit('doorOpen', supply && c.DO, 0.5); lit('doorClose', supply && lift.held.doorClose, 0.7);
+    for (const name of ['car1', 'car2', 'doorOpen', 'doorClose']) Building.light(this.lamps[name], lift.lit(name));
     lit('hat', c.FS && (!c.F2 || true), 1);
-    lit('top-up', lift.held.up && c.IN, 0.8); lit('top-down', lift.held.down && c.IN, 0.8);
+    for (const way of ['up', 'down']) Building.light(this.lamps[`top-${way}`], c.IN && lift.lit(way));
     this.selector.at(this.inspectAt[0] + 0.055, this.inspectAt[1] + 0.03, 0, c.IN ? 0.6 : -0.6);
     this.topStop.at(0, 0, this.topStopZ - (s.topStop ? 0.009 : 0));
     this.stopKnob.at(0, 0, this.stopZ + (s.carStop ? -0.007 : 0));
