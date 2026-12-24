@@ -338,7 +338,7 @@ h3 { margin: 12px 0 4px; font-size: 14px; font-weight: 650; }
       <div class="row" data-only="hydraulic"><button type="button" data-hold="manual" title="Hold to open the valve’s manual lowering valve (M)">Lower by hand <kbd>M</kbd></button><button type="button" data-press="reset" title="Clears the low oil timer’s lockout">Low oil reset</button></div></section>
     <section data-only="traction"><h2>By hand, at the machine</h2>
       <div class="row"><button type="button" data-hold="windUp" title="Hold to wind the car up on the handwheel (.)">Wind up <kbd>.</kbd></button><button type="button" data-hold="windDown" title="Hold to wind the car down on the handwheel (,)">Wind down <kbd>,</kbd></button></div>
-      <div class="row"><button type="button" data-hold="lever" title="Hold to let the brake off by hand (/)">Let the brake off <kbd>/</kbd></button><button type="button" data-press="reset" title="Clears the run timer’s lockout">Run timer reset</button></div>
+      <div class="row"><button type="button" data-hold="lever" title="Hold to let the brake off by hand (/)">Let the brake off <kbd>/</kbd></button></div>
       <div class="row"><button type="button" id="trip-governor" title="Drops the governor’s jaws on its rope, so that the safeties set as the car goes down">Trip the governor</button><button type="button" id="reset-governor" title="Lifts its jaws and closes its switch">Reset it</button></div>
       <div class="row"><button type="button" id="reset-plank" title="Closes the switch under the car that its safeties opened">Reset the safety switch</button></div>
       <p class="note" id="hands-note"></p></section>
@@ -5763,7 +5763,7 @@ const TractionController = (() => {
 
   // Contacts used together, as they would be wired in one place.
   const byHand = (c) => c.IN || c.AC;
-  const calls = (c) => !byHand(c) && !c.FT && (!c.FS || c.F2);
+  const calls = (c) => !byHand(c) && (!c.FS || c.F2);
   const recalling = (c) => c.FS && !c.F2;
   // Phase I recalls it to the first floor.
   const called = (c, k) => c[`${k}C`] || c[`${k}U`] || c[`${k}D`] || (k === 1 && recalling(c));
@@ -5823,7 +5823,7 @@ const TractionController = (() => {
       ['DR', 'Doors proved, or bypassed for hoistway access', (c, i) => i.live && c.SAF && ((c.IL && c.CG) || (c.AC && i.accessOk))],
       ['GR', 'Generator ready: the set up to speed and its exciter built up', (c, i) => i.live && c.Δ && i.ready, { pick: 0.05, drop: 0.05 }],
       ['FP', 'Hoist motor’s field proved', (c, i) => i.live && i.field],
-      ['RN', 'Run', (c, i) => i.live && c.DR && c.GR && !c.FT && !byHand(c) && !c.DO && (c.RN || (!here(c) && inStep(c))) && (c.UP || c.DN) && !(c.ST && c.LZ), { pick: 0.04, drop: 0.03 }],
+      ['RN', 'Run', (c, i) => i.live && c.DR && c.GR && !byHand(c) && !c.DO && (c.RN || (!here(c) && inStep(c))) && ((c.UP && i.upLimit) || (c.DN && i.downLimit)) && !(c.ST && c.LZ), { pick: 0.04, drop: 0.03 }],
       ['ST', 'Stop: the stepper has come to a floor with a call', (c, i) => i.live && c.SAF && ((c.RN && (stopHere(c) || (c.U && !i.upSlow[2]) || (c.D && !i.downSlow[2])))
         || (c.ST && (c.RN || c.U || c.D || (c.LZ && !c.LV)))), { pick: 0.02 }],
     ],
@@ -5839,7 +5839,7 @@ const TractionController = (() => {
       ['LW', 'It last went up', (c, i) => i.live && ((c.U && c.RN) || (c.LW && !(c.D && c.RN)))],
       ['HU', 'Hall lantern up', (c, i) => i.live && !c.HD && calls(c) && (((c.ST || c.DO) && lampUp(c)) || (c.HU && !(c.CL && !c.ST && !c.DO)))],
       ['HD', 'Hall lantern down', (c, i) => i.live && !c.HU && calls(c) && (((c.ST || c.DO) && lampDown(c)) || (c.HD && !(c.CL && !c.ST && !c.DO))), { pick: 0.024 }],
-      ['HM', 'Stopped between floors, where the stepper can’t be trusted', (c, i) => i.live && c.DR && !c.LZ && !c.RN && !byHand(c) && !c.FT, { pick: 2, timer: 'on' }],
+      ['HM', 'Stopped between floors, where the stepper can’t be trusted', (c, i) => i.live && c.DR && !c.LZ && !c.RN && !byHand(c), { pick: 2, timer: 'on' }],
       ['DZ', 'Door zone', (c, i) => i.live && i.doorZone],
       ['LV', 'Stopped level', (c, i) => i.live && c.LZ && c.DZ && !c.LU && !c.LD && !c.U && !c.D && !c.RN],
     ],
@@ -5860,8 +5860,6 @@ const TractionController = (() => {
       ['OL', 'Door open limit', (c, i) => i.live && i.openLimit],
       ['CL', 'Door close limit', (c, i) => i.live && i.closeLimit],
       ['WO', 'Doors were fully open, on independent or fire service', (c, i) => i.live && (c.IS || c.F2) && (c.OL || (c.WO && !c.CL))],
-      ['RT', 'Run timer: longer than any run should take', (c, i) => i.live && !c.FT && (c.RN || ((c.U || c.D) && !byHand(c))), { pick: 20, timer: 'on' }],
-      ['FT', 'Ran too long: out of service until reset', (c, i) => i.live && (c.RT || c.FT) && !i.reset],
     ],
     [
       ['IN', 'Inspection, from the car’s top', (c, i) => i.live && i.inspection],
@@ -5869,7 +5867,7 @@ const TractionController = (() => {
       ['IS', 'Independent service', (c, i) => i.live && i.independent && !c.FS && !byHand(c)],
       ['FS', 'Fire service, phase I', (c, i) => i.live && (i.fire === 'on' || (c.FS && i.fire !== 'reset'))],
       ['F2', 'Fire service, phase II', (c, i) => i.live && c.FS && i.fire2 !== 'off' && (c.F2 || (c.OL && c['1F']))],
-      ['MT', 'Keeps the set running a while after the last call', (c, i) => i.live && !c.FT
+      ['MT', 'Keeps the set running a while after the last call', (c, i) => i.live
         && (c.UA || c.DA || c.UP || c.DN || c.RN || c.U || c.D || c.HM || c.HR || c.DO || !c.CL || byHand(c) || (c.LZ && (c.LU || c.LD)) || here(c)), { drop: 45, timer: 'off' }],
       ['YT', 'Star to delta timer, for the set', (c, i) => i.live && c.MG, { pick: 2.6, timer: 'on' }],
     ],
@@ -5888,7 +5886,7 @@ const TractionController = (() => {
 
   // The big ones below, that carry the motors', the fields' and the brake's
   // current.
-  const fit = (c) => c.SAF && c.GR && c.FP && !c.FT;
+  const fit = (c) => c.SAF && c.GR && c.FP;
   const Contactors = [
     ['MG', 'Line contactor for the set’s motor', (c, i) => i.live && c.MT, { pick: 0.04, drop: 0.03 }],
     ['Y', 'Star contactor', (c, i) => i.live && c.MG && !c.YT && !c.Δ, { pick: 0.03, drop: 0.02 }],
@@ -6011,6 +6009,7 @@ const TractionLift = (() => {
       this.last = null;
       this.wasLevel = true;
       this.relevels = 0;
+      this.strained = 0;  // since when it has been driven, its brake off, and not moved
       this.apply();
       // The relays that stand in with the car at rest pull in before anyone
       // looks.
@@ -6034,11 +6033,7 @@ const TractionLift = (() => {
 
     apply() {
       super.apply();
-      const { accel, full } = this.works.adjusted;
-      this.controller.setDashpots(accel);
-      // Longer than the whole way takes with the last accelerating relay out,
-      // as it goes when it homes.
-      this.controller.by.RT.pick = 10 + Top / (TractionController.Steps[2] * full * Fpm);
+      this.controller.setDashpots(this.works.adjusted.accel);
     }
     adjust(name, value) {
       const { least, most } = T.Adjusters[name];
@@ -6061,7 +6056,7 @@ const TractionLift = (() => {
         [y.plank && !y.jaws, 'safety switch open'], [y.pastEnd, 'past the final limit'],
         [s.wear > 0, 'hoist ropes worn'], [s.grooves > 0, 'sheave grooves worn'], [s.lining > 0, 'oil on the brake'], [s.brakeStuck, 'brake stuck open'], [s.brakeCoil, 'brake coil open'],
         [s.motorField, 'motor field open'], [s.generatorField, 'generator field open'], [s.suicide, 'suicide circuit open'], [s.pawl, 'stepper pawl worn'], [this.stepper.lost, 'stepper out of step'],
-        [c.FT, 'ran too long'], [this.overload, 'motor overload tripped'],
+        [this.overload, 'motor overload tripped'],
         [doors.debris, 'grit in the sills'], [doors.stickyLock, 'lock pivots gummed up'],
         ...this.controller.forced.map((r) => [true, `${r.name} relay ${r.forced === 'in' ? 'held in' : 'blocked out'}`]),
       ].filter(([wrong]) => wrong).map(([, name]) => name);
@@ -6074,11 +6069,9 @@ const TractionLift = (() => {
       this.overload = false;
       for (const r of this.controller.relays) r.forced = '';
       this.configureDoors({ ...this.car.settings, debris, stickyLock });
-      if (this.contacts.FT) this.press('reset');
       // The stepper put where the car is, if it is anywhere.
       if (abs(this.h - Floors[this.near]) < LevelReach) this.stepper.at = this.stepper.turn = this.near;
       this.stepper.lost = false;
-      this.controller.by.RT.wait = 0;  // the run timer, which a run going nowhere had started
       this.wake();
     }
 
@@ -6110,7 +6103,7 @@ const TractionLift = (() => {
         step: Every.map((k) => abs(stepper.turn - k) < 0.6),  // its wiper bridges two on the way
         upSlow: slowdowns.map((d) => h < Top - d), downSlow: slowdowns.map((d) => h > d),
         upLimit: h < Top + Limit, downLimit: h > -Limit,
-        doorOpen: on('doorOpen'), doorClose: on('doorClose'), cancel: on('cancel') || s.fire2 === 'hold', reset: on('reset'),
+        doorOpen: on('doorOpen'), doorClose: on('doorClose'), cancel: on('cancel') || s.fire2 === 'hold',
         openLimit: this.sim.power && this.control.openLimit, closeLimit: this.sim.power && this.control.closeLimit,
         curtain: this.car.obstructionIn && s.lightCurtain,
         inspection: s.mode === 'inspection', independent: s.mode === 'independent',
@@ -6160,6 +6153,7 @@ const TractionLift = (() => {
     // speed and slows, what the motor draws, and where the car stops.
     watch() {
       const y = this.works, c = this.contacts, t = this.trip, driven = c.U || c.D;
+      if (!driven || y.shoes < 1 || y.worm !== 0 || abs(y.v) > 0.002) this.strained = y.time;
       if (c.LV) this.wasLevel = true;
       else if (driven && this.wasLevel) {
         if (!c.RN && !c.IN && !c.AC) ++this.relevels;
@@ -6208,7 +6202,6 @@ const TractionLift = (() => {
       if (!s.power) return [moving ? 'Moving, no power' : `No power, ${where}`, 'bad'];
       if (y.jaws || y.governorOpen) return ['Governor tripped', 'bad'];
       if (!c.SAF) return [`${moving ? 'Stopping' : 'Stopped'}, ${where}`, 'bad'];
-      if (c.FT) return ['Ran too long: out of service', 'bad'];
       if (c.IN) return [moving ? `Inspection, going ${way}` : 'On inspection', 'busy'];
       if (c.AC) return [moving ? `Hoistway access, ${way}` : 'On hoistway access', 'busy'];
       if (moving && (c.U || c.D || c.P)) {
@@ -6217,6 +6210,7 @@ const TractionLift = (() => {
         return [`Leveling ${way}`, 'busy'];
       }
       if (moving) return [`Moving ${way}, undriven`, 'bad'];
+      if (y.time - this.strained > 2) return ['Stalled: the field is too weak', 'bad'];
       const door = this.control.state;
       if (door === 'opening') return ['Doors opening', 'busy'];
       if (door === 'closing') return [this.control.nudging ? 'Nudging the doors closed' : 'Doors closing', 'busy'];
@@ -6316,8 +6310,8 @@ class Noises {
   }
 
   // The hall lantern's gong, one stroke for up and two for down, and one where
-  // the car has stopped with nowhere to go on to; the chime in the car as it
-  // passes a floor; and the car's buzzer.
+  // the car has stopped with nowhere to go on to; the chime in the car as its
+  // indicator changes, the floor it stops at too; and the car's buzzer.
   hearSignals() {
     const { lift } = this, c = lift.contacts, { time } = this, { Decide, Strokes } = Noises;
     const serving = !c.IN && !c.AC && !c.FS && !c.LO && !c.BL;
@@ -6330,7 +6324,7 @@ class Noises {
     if (this.began('DO', c.DO) && this.stopping) this.due.push([time + Decide, () => { if (serving && this.stopping) gong(1); }]);
 
     const at = lift.floors.findIndex((_, i) => lift.indicated(i));
-    if (at !== this.last('floor', at) && at >= 0) this.due.push([time + Decide, () => { const now = lift.contacts; if (now.RN && !now.ST) this.strike('chime', 'car'); }]);
+    if (at >= 0 && at !== this.last('floor', at) && c.RN) this.strike('chime', 'car');
 
     // Those whose time has come. One may set others.
     for (let next; (next = this.due.findIndex(([when]) => when <= time)) >= 0;) this.due.splice(next, 1)[0][1]();
@@ -8688,6 +8682,12 @@ class Desk {
     return whole ? `${whole} ft ${number(rest, 1)} in.` : `${number(inches, 1)} in.`;
   }
   static off(h) { return Math.abs(h) < 0.0004 ? 'level' : `${Desk.number(Math.abs(h) / Traction.Inch, 2)} in. ${h > 0 ? 'above' : 'below'}`; }
+  // What is told of a relay on the panel, and what a click on it would do.
+  static relayNote(r) {
+    if (!r) return 'Click a relay to block it out, again to hold it in, and again to free it.';
+    const { number } = Desk, state = r.forced ? `${r.forced === 'in' ? 'Held in' : 'Blocked out'} by hand` : r.in ? 'In' : 'Out';
+    return `${r.name}: ${r.title}. ${state}${r.timer && r.fed !== r.in ? `, timing (${number(r.wait, 1)} s)` : ''}, pulled in ${number(r.operations)} ${r.operations === 1 ? 'time' : 'times'}. Click to ${{ '': 'block it out', out: 'hold it in', in: 'free it' }[r.forced]}.`;
+  }
   static pounds(v) { return `${Desk.number(v / Traction.Pound)} lb`; }
   static amount(v) { return v < 0.005 ? 'none' : `${Desk.number(100 * v)}%`; }
   static Ordinals = ['1st', '2nd', '3rd', '4th'];
@@ -9342,12 +9342,7 @@ class TractionDesk extends Desk {
       }
       $('relays').append(line);
     }
-    text(() => {
-      const r = shownRelay;
-      if (!r) return 'Click a relay to block it out, again to hold it in, and again to free it.';
-      const state = r.forced ? `${r.forced === 'in' ? 'Held in' : 'Blocked out'} by hand` : r.in ? 'In' : 'Out';
-      return `${r.name}: ${r.title}. ${state}${r.timer && r.fed !== r.in ? `, timing (${number(r.wait, 1)} s)` : ''}, pulled in ${number(r.operations)} ${r.operations === 1 ? 'time' : 'times'}. Click to ${{ '': 'block it out', out: 'hold it in', in: 'free it' }[r.forced]}.`;
-    }, $('relay-note'));
+    text(() => Desk.relayNote(shownRelay), $('relay-note'));
     $('free').onclick = () => { for (const r of relays.relays) r.forced = ''; lift.wake(); };
     bind(() => relays.forced.length === 0, (none) => { $('free').disabled = none; });
 
@@ -9658,7 +9653,8 @@ class TractionDesk extends Desk {
   }
 
   function paint() {
-    for (const update of live) update();
+    // One that fails is reported, and leaves the rest of it running.
+    for (const update of live) { try { update(); } catch (error) { reportError(error); } }
     if (!camera || !width) return;
     setBuilding();
     building.pose(lift, { ...show, eye: camera.eye, camera });

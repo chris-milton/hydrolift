@@ -70,8 +70,8 @@ class Noises {
   }
 
   // The hall lantern's gong, one stroke for up and two for down, and one where
-  // the car has stopped with nowhere to go on to; the chime in the car as it
-  // passes a floor; and the car's buzzer.
+  // the car has stopped with nowhere to go on to; the chime in the car as its
+  // indicator changes, the floor it stops at too; and the car's buzzer.
   hearSignals() {
     const { lift } = this, c = lift.contacts, { time } = this, { Decide, Strokes } = Noises;
     const serving = !c.IN && !c.AC && !c.FS && !c.LO && !c.BL;
@@ -84,7 +84,7 @@ class Noises {
     if (this.began('DO', c.DO) && this.stopping) this.due.push([time + Decide, () => { if (serving && this.stopping) gong(1); }]);
 
     const at = lift.floors.findIndex((_, i) => lift.indicated(i));
-    if (at !== this.last('floor', at) && at >= 0) this.due.push([time + Decide, () => { const now = lift.contacts; if (now.RN && !now.ST) this.strike('chime', 'car'); }]);
+    if (at >= 0 && at !== this.last('floor', at) && c.RN) this.strike('chime', 'car');
 
     // Those whose time has come. One may set others.
     for (let next; (next = this.due.findIndex(([when]) => when <= time)) >= 0;) this.due.splice(next, 1)[0][1]();

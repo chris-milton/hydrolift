@@ -18,6 +18,12 @@ class Desk {
     return whole ? `${whole} ft ${number(rest, 1)} in.` : `${number(inches, 1)} in.`;
   }
   static off(h) { return Math.abs(h) < 0.0004 ? 'level' : `${Desk.number(Math.abs(h) / Traction.Inch, 2)} in. ${h > 0 ? 'above' : 'below'}`; }
+  // What is told of a relay on the panel, and what a click on it would do.
+  static relayNote(r) {
+    if (!r) return 'Click a relay to block it out, again to hold it in, and again to free it.';
+    const { number } = Desk, state = r.forced ? `${r.forced === 'in' ? 'Held in' : 'Blocked out'} by hand` : r.in ? 'In' : 'Out';
+    return `${r.name}: ${r.title}. ${state}${r.timer && r.fed !== r.in ? `, timing (${number(r.wait, 1)} s)` : ''}, pulled in ${number(r.operations)} ${r.operations === 1 ? 'time' : 'times'}. Click to ${{ '': 'block it out', out: 'hold it in', in: 'free it' }[r.forced]}.`;
+  }
   static pounds(v) { return `${Desk.number(v / Traction.Pound)} lb`; }
   static amount(v) { return v < 0.005 ? 'none' : `${Desk.number(100 * v)}%`; }
   static Ordinals = ['1st', '2nd', '3rd', '4th'];

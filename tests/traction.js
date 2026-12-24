@@ -273,7 +273,13 @@ const TractionTests = ({ test, check }) => {
     let most = 0;
     for (let k = 0; k < 300; ++k) { lift.advance(0.01); most = Math.max(most, lift.h - Top); }
     check(most < 4.5 * Inch && !lift.works.pastEnd, `ran ${inches(most)} past`);
-    until(lift, 'the run timer', (l) => l.contacts.FT, 60);
+    // The limit lets go of the run, and it sets off back for its call, past it
+    // again until the relay is freed.
+    until(lift, 'it to go back', (l) => l.h < 0.5, 40);
+    lift.advance(60);
+    lift.controller.force('ST', '');
+    until(lift, 'its call to be answered', (l) => !l.contacts['2C'] && l.contacts.OL && l.near === 1, 60);
+    go(lift, 0);
     return `ran ${inches(most)} past the top landing`;
   });
 
@@ -316,14 +322,32 @@ const TractionTests = ({ test, check }) => {
     check(crept[1] > crept[0], crept.join(', '));
   });
 
-  test('Traction: the brake’s coil open, it runs too long and goes out of service', () => {
-    const lift = start({ load: 1125, brakeCoil: true });
-    lift.press('car3');
-    until(lift, 'the run timer', (l) => l.contacts.FT, 60);
-    check(lift.faults.includes('ran too long'), lift.faults.join(', '));
-    lift.clearFaults();
-    lift.advance(0.5);
-    go(lift, 2);
+  test('Traction: with no series field it stalls and says so, and goes on once that is put back', () => {
+    const lift = start({ load: 0 });
+    lift.adjust('series', 0);
+    lift.press('car4');
+    lift.advance(35);
+    lift.press('car1');
+    lift.advance(60);
+    check(lift.status[0].startsWith('Stalled'), lift.status[0]);
+    lift.adjust('series', T.Adjusters.series.set);
+    until(lift, 'the first floor', (l) => l.contacts.LV && still(l), 30);
+    check(level(lift, 0) && !lift.status[0].startsWith('Stalled'), lift.status[0]);
+  });
+
+  test('Traction: no fault leaves it stuck, however long it goes on', () => {
+    const wrong = { brakeCoil: true, brakeStuck: true, motorField: true, generatorField: true, suicide: true, pawl: true, wear: 1 };
+    for (const [fault, how] of Object.entries(wrong)) {
+      const lift = start({ load: 1125, [fault]: how });
+      lift.press('car3');
+      lift.advance(150);
+      lift.press('car1');
+      lift.advance(20);
+      lift.clearFaults();
+      check(!lift.faults.length, `${fault}: ${lift.faults.join(', ')}`);
+      until(lift, `it to be ready, ${fault}`, (l) => l.contacts.LV && still(l), 120);
+      go(lift, 1);
+    }
   });
 
   test('Traction: fire service recalls it to the first floor, or the second, and phase II runs it from the car', () => {
@@ -419,7 +443,7 @@ const TractionTests = ({ test, check }) => {
     return `${lift.stepper.pulls} notches`;
   });
 
-  test('Traction: at 100 fpm it can go home from the top within its run timer', () => {
+  test('Traction: at 100 fpm it goes home from the top', () => {
     const lift = start({ load: 2500 });
     lift.adjust('full', 100);
     go(lift, 3);
@@ -432,8 +456,8 @@ const TractionTests = ({ test, check }) => {
     lift.set('mode', 'auto');
     check(lift.h < Top - 0.2 && lift.h > Top - 2, `inspection left it ${Top - lift.h} m down`);
     const took = until(lift, 'it to home', (l) => l.near === 0 && inStep(l) && !l.contacts.HR && still(l), 80);
-    check(!lift.contacts.FT && level(lift, 0), lift.faults.join(', '));
-    return `${took.toFixed(0)} s, of the ${lift.controller.by.RT.pick.toFixed(0)} it is given`;
+    check(level(lift, 0), lift.faults.join(', '));
+    return `${took.toFixed(0)} s`;
   });
 
   test('Traction: a worn pawl puts the stepper out of step, and a terminal landing puts it right', () => {

@@ -239,12 +239,7 @@
       }
       $('relays').append(line);
     }
-    text(() => {
-      const r = shownRelay;
-      if (!r) return 'Click a relay to block it out, again to hold it in, and again to free it.';
-      const state = r.forced ? `${r.forced === 'in' ? 'Held in' : 'Blocked out'} by hand` : r.in ? 'In' : 'Out';
-      return `${r.name}: ${r.title}. ${state}${r.timer && r.fed !== r.in ? `, timing (${number(r.wait, 1)} s)` : ''}, pulled in ${number(r.operations)} ${r.operations === 1 ? 'time' : 'times'}. Click to ${{ '': 'block it out', out: 'hold it in', in: 'free it' }[r.forced]}.`;
-    }, $('relay-note'));
+    text(() => Desk.relayNote(shownRelay), $('relay-note'));
     $('free').onclick = () => { for (const r of relays.relays) r.forced = ''; lift.wake(); };
     bind(() => relays.forced.length === 0, (none) => { $('free').disabled = none; });
 
@@ -555,7 +550,8 @@
   }
 
   function paint() {
-    for (const update of live) update();
+    // One that fails is reported, and leaves the rest of it running.
+    for (const update of live) { try { update(); } catch (error) { reportError(error); } }
     if (!camera || !width) return;
     setBuilding();
     building.pose(lift, { ...show, eye: camera.eye, camera });

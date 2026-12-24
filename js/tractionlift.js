@@ -77,6 +77,7 @@ const TractionLift = (() => {
       this.last = null;
       this.wasLevel = true;
       this.relevels = 0;
+      this.strained = 0;  // since when it has been driven, its brake off, and not moved
       this.apply();
       // The relays that stand in with the car at rest pull in before anyone
       // looks.
@@ -100,11 +101,7 @@ const TractionLift = (() => {
 
     apply() {
       super.apply();
-      const { accel, full } = this.works.adjusted;
-      this.controller.setDashpots(accel);
-      // Longer than the whole way takes with the last accelerating relay out,
-      // as it goes when it homes.
-      this.controller.by.RT.pick = 10 + Top / (TractionController.Steps[2] * full * Fpm);
+      this.controller.setDashpots(this.works.adjusted.accel);
     }
     adjust(name, value) {
       const { least, most } = T.Adjusters[name];
@@ -127,7 +124,7 @@ const TractionLift = (() => {
         [y.plank && !y.jaws, 'safety switch open'], [y.pastEnd, 'past the final limit'],
         [s.wear > 0, 'hoist ropes worn'], [s.grooves > 0, 'sheave grooves worn'], [s.lining > 0, 'oil on the brake'], [s.brakeStuck, 'brake stuck open'], [s.brakeCoil, 'brake coil open'],
         [s.motorField, 'motor field open'], [s.generatorField, 'generator field open'], [s.suicide, 'suicide circuit open'], [s.pawl, 'stepper pawl worn'], [this.stepper.lost, 'stepper out of step'],
-        [c.FT, 'ran too long'], [this.overload, 'motor overload tripped'],
+        [this.overload, 'motor overload tripped'],
         [doors.debris, 'grit in the sills'], [doors.stickyLock, 'lock pivots gummed up'],
         ...this.controller.forced.map((r) => [true, `${r.name} relay ${r.forced === 'in' ? 'held in' : 'blocked out'}`]),
       ].filter(([wrong]) => wrong).map(([, name]) => name);
@@ -140,11 +137,9 @@ const TractionLift = (() => {
       this.overload = false;
       for (const r of this.controller.relays) r.forced = '';
       this.configureDoors({ ...this.car.settings, debris, stickyLock });
-      if (this.contacts.FT) this.press('reset');
       // The stepper put where the car is, if it is anywhere.
       if (abs(this.h - Floors[this.near]) < LevelReach) this.stepper.at = this.stepper.turn = this.near;
       this.stepper.lost = false;
-      this.controller.by.RT.wait = 0;  // the run timer, which a run going nowhere had started
       this.wake();
     }
 
@@ -176,7 +171,7 @@ const TractionLift = (() => {
         step: Every.map((k) => abs(stepper.turn - k) < 0.6),  // its wiper bridges two on the way
         upSlow: slowdowns.map((d) => h < Top - d), downSlow: slowdowns.map((d) => h > d),
         upLimit: h < Top + Limit, downLimit: h > -Limit,
-        doorOpen: on('doorOpen'), doorClose: on('doorClose'), cancel: on('cancel') || s.fire2 === 'hold', reset: on('reset'),
+        doorOpen: on('doorOpen'), doorClose: on('doorClose'), cancel: on('cancel') || s.fire2 === 'hold',
         openLimit: this.sim.power && this.control.openLimit, closeLimit: this.sim.power && this.control.closeLimit,
         curtain: this.car.obstructionIn && s.lightCurtain,
         inspection: s.mode === 'inspection', independent: s.mode === 'independent',
@@ -226,6 +221,7 @@ const TractionLift = (() => {
     // speed and slows, what the motor draws, and where the car stops.
     watch() {
       const y = this.works, c = this.contacts, t = this.trip, driven = c.U || c.D;
+      if (!driven || y.shoes < 1 || y.worm !== 0 || abs(y.v) > 0.002) this.strained = y.time;
       if (c.LV) this.wasLevel = true;
       else if (driven && this.wasLevel) {
         if (!c.RN && !c.IN && !c.AC) ++this.relevels;
@@ -274,7 +270,6 @@ const TractionLift = (() => {
       if (!s.power) return [moving ? 'Moving, no power' : `No power, ${where}`, 'bad'];
       if (y.jaws || y.governorOpen) return ['Governor tripped', 'bad'];
       if (!c.SAF) return [`${moving ? 'Stopping' : 'Stopped'}, ${where}`, 'bad'];
-      if (c.FT) return ['Ran too long: out of service', 'bad'];
       if (c.IN) return [moving ? `Inspection, going ${way}` : 'On inspection', 'busy'];
       if (c.AC) return [moving ? `Hoistway access, ${way}` : 'On hoistway access', 'busy'];
       if (moving && (c.U || c.D || c.P)) {
@@ -283,6 +278,7 @@ const TractionLift = (() => {
         return [`Leveling ${way}`, 'busy'];
       }
       if (moving) return [`Moving ${way}, undriven`, 'bad'];
+      if (y.time - this.strained > 2) return ['Stalled: the field is too weak', 'bad'];
       const door = this.control.state;
       if (door === 'opening') return ['Doors opening', 'busy'];
       if (door === 'closing') return [this.control.nudging ? 'Nudging the doors closed' : 'Doors closing', 'busy'];

@@ -24,7 +24,7 @@ const TractionController = (() => {
 
   // Contacts used together, as they would be wired in one place.
   const byHand = (c) => c.IN || c.AC;
-  const calls = (c) => !byHand(c) && !c.FT && (!c.FS || c.F2);
+  const calls = (c) => !byHand(c) && (!c.FS || c.F2);
   const recalling = (c) => c.FS && !c.F2;
   // Phase I recalls it to the first floor.
   const called = (c, k) => c[`${k}C`] || c[`${k}U`] || c[`${k}D`] || (k === 1 && recalling(c));
@@ -84,7 +84,7 @@ const TractionController = (() => {
       ['DR', 'Doors proved, or bypassed for hoistway access', (c, i) => i.live && c.SAF && ((c.IL && c.CG) || (c.AC && i.accessOk))],
       ['GR', 'Generator ready: the set up to speed and its exciter built up', (c, i) => i.live && c.Δ && i.ready, { pick: 0.05, drop: 0.05 }],
       ['FP', 'Hoist motor’s field proved', (c, i) => i.live && i.field],
-      ['RN', 'Run', (c, i) => i.live && c.DR && c.GR && !c.FT && !byHand(c) && !c.DO && (c.RN || (!here(c) && inStep(c))) && (c.UP || c.DN) && !(c.ST && c.LZ), { pick: 0.04, drop: 0.03 }],
+      ['RN', 'Run', (c, i) => i.live && c.DR && c.GR && !byHand(c) && !c.DO && (c.RN || (!here(c) && inStep(c))) && ((c.UP && i.upLimit) || (c.DN && i.downLimit)) && !(c.ST && c.LZ), { pick: 0.04, drop: 0.03 }],
       ['ST', 'Stop: the stepper has come to a floor with a call', (c, i) => i.live && c.SAF && ((c.RN && (stopHere(c) || (c.U && !i.upSlow[2]) || (c.D && !i.downSlow[2])))
         || (c.ST && (c.RN || c.U || c.D || (c.LZ && !c.LV)))), { pick: 0.02 }],
     ],
@@ -100,7 +100,7 @@ const TractionController = (() => {
       ['LW', 'It last went up', (c, i) => i.live && ((c.U && c.RN) || (c.LW && !(c.D && c.RN)))],
       ['HU', 'Hall lantern up', (c, i) => i.live && !c.HD && calls(c) && (((c.ST || c.DO) && lampUp(c)) || (c.HU && !(c.CL && !c.ST && !c.DO)))],
       ['HD', 'Hall lantern down', (c, i) => i.live && !c.HU && calls(c) && (((c.ST || c.DO) && lampDown(c)) || (c.HD && !(c.CL && !c.ST && !c.DO))), { pick: 0.024 }],
-      ['HM', 'Stopped between floors, where the stepper can’t be trusted', (c, i) => i.live && c.DR && !c.LZ && !c.RN && !byHand(c) && !c.FT, { pick: 2, timer: 'on' }],
+      ['HM', 'Stopped between floors, where the stepper can’t be trusted', (c, i) => i.live && c.DR && !c.LZ && !c.RN && !byHand(c), { pick: 2, timer: 'on' }],
       ['DZ', 'Door zone', (c, i) => i.live && i.doorZone],
       ['LV', 'Stopped level', (c, i) => i.live && c.LZ && c.DZ && !c.LU && !c.LD && !c.U && !c.D && !c.RN],
     ],
@@ -121,8 +121,6 @@ const TractionController = (() => {
       ['OL', 'Door open limit', (c, i) => i.live && i.openLimit],
       ['CL', 'Door close limit', (c, i) => i.live && i.closeLimit],
       ['WO', 'Doors were fully open, on independent or fire service', (c, i) => i.live && (c.IS || c.F2) && (c.OL || (c.WO && !c.CL))],
-      ['RT', 'Run timer: longer than any run should take', (c, i) => i.live && !c.FT && (c.RN || ((c.U || c.D) && !byHand(c))), { pick: 20, timer: 'on' }],
-      ['FT', 'Ran too long: out of service until reset', (c, i) => i.live && (c.RT || c.FT) && !i.reset],
     ],
     [
       ['IN', 'Inspection, from the car’s top', (c, i) => i.live && i.inspection],
@@ -130,7 +128,7 @@ const TractionController = (() => {
       ['IS', 'Independent service', (c, i) => i.live && i.independent && !c.FS && !byHand(c)],
       ['FS', 'Fire service, phase I', (c, i) => i.live && (i.fire === 'on' || (c.FS && i.fire !== 'reset'))],
       ['F2', 'Fire service, phase II', (c, i) => i.live && c.FS && i.fire2 !== 'off' && (c.F2 || (c.OL && c['1F']))],
-      ['MT', 'Keeps the set running a while after the last call', (c, i) => i.live && !c.FT
+      ['MT', 'Keeps the set running a while after the last call', (c, i) => i.live
         && (c.UA || c.DA || c.UP || c.DN || c.RN || c.U || c.D || c.HM || c.HR || c.DO || !c.CL || byHand(c) || (c.LZ && (c.LU || c.LD)) || here(c)), { drop: 45, timer: 'off' }],
       ['YT', 'Star to delta timer, for the set', (c, i) => i.live && c.MG, { pick: 2.6, timer: 'on' }],
     ],
@@ -149,7 +147,7 @@ const TractionController = (() => {
 
   // The big ones below, that carry the motors', the fields' and the brake's
   // current.
-  const fit = (c) => c.SAF && c.GR && c.FP && !c.FT;
+  const fit = (c) => c.SAF && c.GR && c.FP;
   const Contactors = [
     ['MG', 'Line contactor for the set’s motor', (c, i) => i.live && c.MT, { pick: 0.04, drop: 0.03 }],
     ['Y', 'Star contactor', (c, i) => i.live && c.MG && !c.YT && !c.Δ, { pick: 0.03, drop: 0.02 }],

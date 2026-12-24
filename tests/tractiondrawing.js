@@ -281,12 +281,14 @@ function TractionDrawingTests({ test, check }) {
         for (const rows of [...Object.values(desk.switches)]) for (const [name, , get] of rows) check(typeof get() === 'boolean', name);
         for (const [name, , , on] of desk.lamps) check(on() !== undefined, name);
         check(desk.fireNote() && lift.status[0].length < 32, lift.status[0]);
+        for (const r of [null, ...lift.controller.relays]) { const note = Desk.relayNote(r); check(!/NaN|undefined/.test(note) && (!r || note.startsWith(`${r.name}: `)), note); }
       };
       read();
       for (const [mode] of desk.modes) { lift.set('mode', mode); lift.advance(0.2); read(); }
       lift.set('mode', 'auto');
       lift.press('car2');
       for (let k = 0; k < 30; ++k) { lift.advance(0.5); read(); }
+      for (const r of lift.controller.relays) for (const [how, says] of [['in', 'Held in by hand'], ['out', 'Blocked out by hand'], ['', 'Click to block it out']]) { r.forced = how; check(Desk.relayNote(r).includes(says), Desk.relayNote(r)); }
       const keys = [...Object.keys(desk.keys), ...Object.keys(desk.held), ...desk.places.map(([, , k]) => k.toLowerCase()), ...taken];
       check(new Set(keys).size === keys.length, `twice: ${keys.filter((k, i) => keys.indexOf(k) !== i)}`);
       // Every one of them is in the list of keys, by itself or in a run.

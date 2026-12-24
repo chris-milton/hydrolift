@@ -12,13 +12,13 @@ const NoiseTests = ({ test, check }) => {
       while (todo.length && todo[0][0] <= t) { const [, what] = todo.shift(); if (typeof what === 'string') lift.press(what); else what(lift); }
       lift.frame(Frame);
       noises.listen();
-      for (const s of noises.strikes) heard.push({ ...s, time: lift.works.time - from, near: lift.near });
+      for (const s of noises.strikes) heard.push({ ...s, time: lift.works.time - from, floor: lift.floors.findIndex((_, i) => lift.indicated(i)) });
       each(noises.steady, lift);
     }
     return heard;
   };
   const started = (Kind) => { const lift = new Kind(), noises = Noises.of(lift); noises.listen(); return [lift, noises]; };
-  const rings = (heard) => heard.filter(({ name }) => name === 'gong' || name === 'chime').map(({ name, near }) => `${name} ${near + 1}`).join(', ');
+  const rings = (heard, which) => heard.filter(({ name }) => name === which).map(({ name, floor }) => `${name} ${floor + 1}`).join(', ');
 
   for (const Kind of [Lift, TractionLift]) {
     const traction = Kind === TractionLift, which = traction ? 'Traction' : 'Hydraulic', top = traction ? 4 : 3;
@@ -34,17 +34,24 @@ const NoiseTests = ({ test, check }) => {
       return `${pulled} pulled in`;
     });
 
-    test(`${which}: the gong rings once for up, twice for down, once with nowhere to go, and a chime for each floor passed`, () => {
+    test(`${which}: the gong rings once for up, twice for down, once with nowhere to go`, () => {
+      const [lift, noises] = started(Kind), gongs = (...calls) => rings(run(lift, noises, 60, calls), 'gong');
+      const up = gongs([0, 'car2'], [1, `car${top}`]), down = gongs([0, 'hall2D'], [0.5, 'car1']);
+      check(up === `gong 2, gong ${top}`, `going up: ${up}`);
+      check(down === 'gong 2, gong 2, gong 1', `going down: ${down}`);
+      return `up ${up}; down ${down}`;
+    });
+
+    test(`${which}: the car chimes for every floor it comes to, the last of them too`, () => {
       const [lift, noises] = started(Kind);
-      const up = rings(run(lift, noises, 70, [[0, `car${top}`], [35, 'car1']])), passing = Array.from({ length: top - 2 }, (_, k) => k + 2);
-      const want = [...passing.map((k) => `chime ${k}`), `gong ${top}`, ...passing.reverse().map((k) => `chime ${k}`), 'gong 1'].join(', ');
-      check(up === want, `${up}, not ${want}`);
-      const [again, ears] = started(Kind);
-      const on = rings(run(again, ears, 45, [[0, 'car2'], [1, `car${top}`]])).split(', ').slice(0, 2).join();
-      check(on.startsWith('gong 2') && !on.endsWith('gong 2'), `going on up: ${on}`);
-      const down = rings(run(again, ears, 45, [[0, 'hall2D'], [0.5, 'car1']]));
-      check(down.endsWith('gong 2, gong 2, gong 1'), `going on down: ${down}`);
-      return `${want}; down ${down}`;
+      let at = 1;
+      // By one floor and by all of them, each way, and with a stop between.
+      for (const [to, ...calls] of [[2, 'car2'], [1, 'car1'], [top, `car${top}`], [1, 'car1'], [top, 'car2', `car${top}`], [top - 1, `car${top - 1}`], [1, 'car1']]) {
+        const want = [], from = at;
+        while (at !== to) want.push(`chime ${at += Math.sign(to - at)}`);
+        const heard = rings(run(lift, noises, 40, calls.map((call, k) => [k, call])), 'chime');
+        check(heard === want.join(', '), `from ${from} to ${to}: ${heard || 'nothing'}, not ${want.join(', ')}`);
+      }
     });
 
     test(`${which}: paused it is silent, and what it did unheard is let go by`, () => {
