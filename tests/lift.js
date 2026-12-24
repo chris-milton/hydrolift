@@ -3,7 +3,7 @@
 // The elevator put through its paces: the pump and valve against their
 // makers' figures, ordinary trips, and everything that can go wrong.
 const LiftTests = ({ test, check }) => {
-  const H = Hydraulics, { Inch, Fpm, Psi, Gpm, Pound, Pitch, Rise } = H, { Floors } = Lift;
+  const H = Hydraulics, { Inch, Fpm, Psi, Gpm, Pound, Pitch } = H, Floors = H.heights(3), Rise = Floors[2];
   const inches = (v) => `${(v / Inch).toFixed(2)} in.`, fpm = (v) => `${(v / Fpm).toFixed(0)} fpm`, psi = (v) => `${(v / Psi).toFixed(0)} psi`;
   const kinds = ['center', 'single', 'two'];
 
@@ -300,14 +300,14 @@ const LiftTests = ({ test, check }) => {
       for (const call of calls) lift.press(call);
       const seen = stops(lift);
       check(seen === order, `${calls.join(', ')} from ${from + 1}: ${seen}, not ${order}`);
-      check(!Object.keys(Lift.CallRelays).some((name) => lift.lit(name)), 'a call is left over');
+      check(!Object.keys(lift.callRelays).some((name) => lift.lit(name)), 'a call is left over');
     }
   });
 
   test('Whatever is pressed and whenever, every call is answered, and the car stops level each time', () => {
     let seed = 11, most = 0, answered = 0;
-    const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647, names = Object.keys(Lift.CallRelays);
-    const lift = start({ load: 900 }), since = {};
+    const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const lift = start({ load: 900 }), names = Object.keys(lift.callRelays), since = {};
     // Four minutes of calls, and two to answer the last of them.
     for (let k = 0; k < 7200; ++k) {
       if (k < 4800 && random() < 0.006) lift.press(names[Math.floor(random() * names.length)]);
@@ -721,7 +721,7 @@ const LiftTests = ({ test, check }) => {
 
   test('A button lights while it is in, and a call’s until it is answered', () => {
     const lift = new Lift(), { controller } = lift;
-    check([...Object.keys(Lift.CallRelays), 'doorOpen', 'doorClose'].every((b) => !lift.lit(b)), 'one is lit to begin with');
+    check([...Object.keys(lift.callRelays), 'doorOpen', 'doorClose'].every((b) => !lift.lit(b)), 'one is lit to begin with');
     lift.press('car2');
     check(lift.lit('car2') && !lift.lit('hall2D') && !lift.lit('hall2U') && !lift.lit('car1'), 'not the one pressed');
     let on = 0;

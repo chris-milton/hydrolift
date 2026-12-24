@@ -16,7 +16,10 @@ const Traction = (() => {
 
   // ---- The building, the car and the counterweight. ----
 
-  const Pitch = 12 * Foot, Floors = [0, 1, 2, 3].map((k) => k * Pitch), Top = Floors[3];
+  const Pitch = 12 * Foot;
+  // How many landings it may have, and has to begin with.
+  const Stops = { least: 4, most: 8, set: 4 };
+  const heights = (stops) => Array.from({ length: stops }, (_, k) => k * Pitch);
   const RatedSpeed = 300 * Fpm;  // the most it is meant for
   const Capacity = 2500 * Pound, CarMass = 3800 * Pound, Balance = 0.45;
   const CounterMass = CarMass + Balance * Capacity;
@@ -40,9 +43,9 @@ const Traction = (() => {
   // Worn right out, with broken wires and their cores gone, they stretch this
   // many times as far.
   const WornStretch = 10;
-  // From the sheave to the car's hitch at the bottom landing, and to the
-  // counterweight's, which is then at the top.
-  const CarRopes = 13.34, CounterRopes = 3.6;
+  // From the sheave to the car's hitch at the top landing, and to the
+  // counterweight's when it is up there.
+  const CarRopes = 2.37, CounterRopes = 3.6;
 
   // ---- The machine. ----
 
@@ -108,6 +111,9 @@ const Traction = (() => {
     series: { set: 0.92, least: 0, most: 1.3, name: 'Series field', unit: '%', ends: ['weaker', 'stronger'] },
     spring: { set: 1, least: 0.3, most: 1.6, name: 'Brake springs', unit: '%', ends: ['looser', 'tighter'] },
     soft: { set: 0.3, least: 0, most: 1, name: 'Brake setting', unit: '%', ends: ['harder', 'softer'] },
+    // When the motor is given its power, counted from the brake's lifting. Until
+    // then only the load moves the car.
+    wait: { set: 0, least: -0.5, most: 0.5, step: 0.05, fine: 0.01, name: 'Power after the brake', unit: 's', ends: ['less drift', 'more drift'] },
   };
 
   // Moved along by a push, against a friction that differs by which way it is
@@ -133,7 +139,11 @@ const Traction = (() => {
     }
     static adjustment() { return Object.fromEntries(Object.entries(Adjusters).map(([k, a]) => [k, a.set])); }
 
-    constructor() {
+    // For so many landings.
+    constructor(stops = Stops.set) {
+      this.floors = heights(stops);
+      this.top = this.floors[stops - 1];
+      this.carRopes = this.top + CarRopes;  // with the car at the bottom
       this.settings = Traction.defaults();
       this.adjusted = Traction.adjustment();
       this.reset();
@@ -176,8 +186,8 @@ const Traction = (() => {
       this.h = h;
       this.rope = h + (this.carWeight / this.carRate(h) - this.emptyStretch);
       this.w = -this.rope;
-      this.carPull = this.carWeight;
-      this.counterPull = CounterMass * Gravity;
+      this.carPull = this.carHeld = this.carWeight;
+      this.counterPull = this.counterHeld = CounterMass * Gravity;
     }
 
     // Whatever has failed mended, where the car stands.
@@ -191,7 +201,7 @@ const Traction = (() => {
       this.residual = 0;
       // A car that has fallen, or run past the last landing, is put back.
       if (ropes || this.pastEnd) {
-        this.hang(clamp(this.h, 0, Top));
+        this.hang(clamp(this.h, 0, this.top));
         this.v = this.counterV = this.ropeV = this.worm = 0;
         this.carBuffer = this.counterBuffer = 0;
       }
@@ -214,13 +224,13 @@ const Traction = (() => {
     resetGovernor() { this.governorOpen = this.jaws = false; }
     resetPlank() { this.plank = false; }
 
-    get pastEnd() { return this.h < -4 * Inch || this.h > Top + 4 * Inch; }
+    get pastEnd() { return this.h < -4 * Inch || this.h > this.top + 4 * Inch; }
     get carMass() { return CarMass + this.load; }
     get carWeight() { return this.carMass * Gravity; }
     get counterHeight() { return this.w; }  // from where it is with the car at the bottom
     // How stiff each side is, by how much rope there is in it.
     get ropeStiffness() { return RopeStiffness / (1 + (WornStretch - 1) * this.settings.wear); }
-    carRate(h) { return 1 / ((CarRopes - h) / this.ropeStiffness + 1 / HitchSprings); }
+    carRate(h) { return 1 / ((this.carRopes - h) / this.ropeStiffness + 1 / HitchSprings); }
     counterRate(w) { return 1 / ((CounterRopes - w) / this.ropeStiffness + 1 / HitchSprings); }
     // How far the car's side is stretched, and the counterweight's.
     get carStretch() { return this.rope - this.h + this.emptyStretch; }
@@ -252,10 +262,33 @@ const Traction = (() => {
     // at full strength, the brake's coil fed, and the generator's field turned
     // on itself to kill what is left of it; and what hands are doing in the
     // machine room: holding the brake off, and winding the worm up or down.
-    step(dt, { set, speed, loop, field, brake, suicide, release, wind }) {
-      const s = this.settings, a = this.adjusted;
+    step(dt, given) {
+      const s = this.settings, a = this.adjusted, { brake, release, wind } = given;
       this.time += dt;
+      this.feed(dt, given);
+      if (abs(this.current) > this.peakCurrent) this.peakCurrent = abs(this.current);
+      // The overload relay, warmed by the current.
+      const over = this.current / RatedCurrent;
+      this.heat = max(0, this.heat + (dt * (over * over - this.heat)) / 45);
 
+      // The brake's coil, and its shoes: off the drum while it pulls harder
+      // than the springs push.
+      const fed = brake && !s.brakeCoil ? this.brakeSupply(brake) : 0;
+      this.brakeCurrent += (dt / (fed > this.brakeCurrent ? 0.13 : 0.035 + 0.3 * a.soft * a.soft + 0.05 * a.soft)) * (fed - this.brakeCurrent);
+      const springs = sqrt(a.spring), pulls = this.brakeCurrent > (this.shoes > 0.5 ? 0.3 : 0.62) * springs;
+      this.shoes = clamp(this.shoes + (pulls || release || wind || s.brakeStuck ? dt : -dt) / 0.06, 0, 1);
+      const press = max(0, 1 - this.shoes / 0.25);
+
+      this.pullRopes(dt, this.motorConstant * this.current + (wind ? clamp(60 * (wind * WindingSpeed - this.worm), -HandTorque, HandTorque) : 0), press);
+      this.moveCar(dt);
+      this.moveCounterweight(dt);
+      this.watchSpeed(dt);
+    }
+
+    // What feeds the hoist motor: how its field and its current come to be
+    // what they are. Here it is the set.
+    feed(dt, { set, speed, loop, field, suicide }) {
+      const s = this.settings, a = this.adjusted;
       // The set, and the exciter on its shaft, which feeds every field and the
       // brake. It builds up once it is turning.
       const slip = 1 - this.set / Synchronous, share = set === 'delta' ? 1 : set === 'wye' ? 1 / 3 : 0;
@@ -289,30 +322,15 @@ const Traction = (() => {
       const k = this.motorConstant, back = k * this.worm;
       if (loop) this.current = (this.current + (dt / LoopInductance) * (this.generator - back)) / (1 + (dt / LoopInductance) * LoopResistance);
       else this.current = -back / (DynamicBraking + LoopResistance / 2);
-      if (abs(this.current) > this.peakCurrent) this.peakCurrent = abs(this.current);
-      // The overload relay, warmed by the current.
-      const over = this.current / RatedCurrent;
-      this.heat = max(0, this.heat + (dt * (over * over - this.heat)) / 45);
-
-      // The brake's coil, and its shoes: off the drum while it pulls harder
-      // than the springs push.
-      const fed = brake && !s.brakeCoil ? excited : 0;
-      this.brakeCurrent += (dt / (fed > this.brakeCurrent ? 0.13 : 0.035 + 0.3 * a.soft * a.soft + 0.05 * a.soft)) * (fed - this.brakeCurrent);
-      const springs = sqrt(a.spring), pulls = this.brakeCurrent > (this.shoes > 0.5 ? 0.3 : 0.62) * springs;
-      this.shoes = clamp(this.shoes + (pulls || release || wind || s.brakeStuck ? dt : -dt) / 0.06, 0, 1);
-      const press = max(0, 1 - this.shoes / 0.25);
-
-      this.pullRopes(dt, k * this.current + (wind ? clamp(60 * (wind * WindingSpeed - this.worm), -HandTorque, HandTorque) : 0), press);
-      this.moveCar(dt);
-      this.moveCounterweight(dt);
-      this.watchSpeed(dt);
     }
+    // The brake's coil is on the exciter.
+    brakeSupply() { return this.exciter / ExciterVolts; }
 
     // The ropes over the sheave, and what they and the motor do to the worm.
     pullRopes(dt, torque, press) {
       const { settings: s } = this, rim = (this.worm / Ratio) * SheaveRadius;
       const hang = RopeWeight * Gravity;
-      let car = 0, counter = 0;
+      let car = 0, counter = 0, carHung = 0, counterHung = 0;
       if (s.ropes) {
         this.ropeV = rim;
         this.sliding = false;
@@ -321,7 +339,9 @@ const Traction = (() => {
         // over the sheave and where its load is.
         const kc = this.carRate(this.h), kw = this.counterRate(this.w), dc = kc * RopeDamping, dw = kw * RopeDamping;
         const xc = this.carStretch, xw = this.weightStretch;
-        const pc = xc > 0 ? kc * xc + hang * (CarRopes - this.h) : 0, pw = xw > 0 ? kw * xw + hang * (CounterRopes - this.w) : 0;
+        carHung = xc > 0 ? hang * (this.carRopes - this.h) : 0;
+        counterHung = xw > 0 ? hang * (CounterRopes - this.w) : 0;
+        const pc = xc > 0 ? kc * xc + carHung : 0, pw = xw > 0 ? kw * xw + counterHung : 0;
         const carAt = (p) => (xc > 0 ? max(0, pc + dc * (p - this.v)) : 0), counterAt = (p) => (xw > 0 ? max(0, pw + dw * (-p - this.counterV)) : 0);
         let p = rim;
         car = carAt(p);
@@ -347,6 +367,9 @@ const Traction = (() => {
       this.rope += dt * this.ropeV;
       this.carPull = car;
       this.counterPull = counter;
+      // What is left of it at the ropes' far ends, after their own weight.
+      this.carHeld = max(0, car - carHung);
+      this.counterHeld = max(0, counter - counterHung);
 
       const load = ((car - counter) * SheaveRadius) / Ratio;
       const drag = GearDrag + abs(load) * (1 / GearEfficiency - 1) + this.brakeTorque * press * (this.worm === 0 ? BrakeHold : 1);
@@ -362,19 +385,19 @@ const Traction = (() => {
       const pressed = max(0, under), buffer = this.buffer(pressed, this.v, dt, this.carBuffer);
       this.carBuffer = buffer.at;
       this.carBufferForce = buffer.force;
-      const slab = h > Top + Overhead ? SolidRate * (h - Top - Overhead) + SolidDamping * max(0, this.v) : 0;
+      const past = h - this.top - Overhead, slab = past > 0 ? SolidRate * past + SolidDamping * max(0, this.v) : 0;
       const guide = GuideFriction + GuideViscous * abs(this.v);
-      this.v = slide(this.v, this.carPull - mass * Gravity + buffer.force - slab, mass, dt, guide, guide + SafetyForce * this.wedges + (this.jaws ? PullThrough : 0));
+      this.v = slide(this.v, this.carHeld - mass * Gravity + buffer.force - slab, mass, dt, guide, guide + SafetyForce * this.wedges + (this.jaws ? PullThrough : 0));
       this.h += dt * this.v;
       this.a += ((this.v - before) / dt - this.a) * min(1, dt / 0.05);
     }
 
     // The counterweight on its own rails, over a buffer of its own.
     moveCounterweight(dt) {
-      const under = -Top - Runby - this.w, buffer = this.buffer(max(0, under), this.counterV, dt, this.counterBuffer);
+      const under = -this.top - Runby - this.w, buffer = this.buffer(max(0, under), this.counterV, dt, this.counterBuffer);
       this.counterBuffer = buffer.at;
       const guide = 90 + 30 * abs(this.counterV);
-      this.counterV = slide(this.counterV, this.counterPull - CounterMass * Gravity + buffer.force, CounterMass, dt, guide, guide);
+      this.counterV = slide(this.counterV, this.counterHeld - CounterMass * Gravity + buffer.force, CounterMass, dt, guide, guide);
       this.w += dt * this.counterV;
     }
 
@@ -423,8 +446,8 @@ const Traction = (() => {
   }
 
   return Object.assign(Traction, {
-    Gravity, Inch, Foot, Pound, Fpm, Pitch, Floors, Top, RatedSpeed, Capacity, CarMass, CounterMass, Balance, Bolster, Runby, BufferStroke, Overhead,
-    Ropes, RopeDiameter, CarRopes, CounterRopes, SheaveRadius, Ratio, GearEfficiency, Wrap, MotorConstant, LoopResistance, RatedCurrent, RatedVolts, SetCurrent, SetSpeed,
-    ExciterVolts, SwitchSpeed, SwitchUp, TripSpeed, GovernorRadius, BufferSpeed, LeverTravel, WedgeTravel, volts,
+    Gravity, Inch, Foot, Pound, Fpm, Pitch, Stops, heights, RatedSpeed, Capacity, CarMass, CounterMass, Balance, Bolster, Runby, BufferStroke, Overhead,
+    Ropes, RopeDiameter, CounterRopes, SheaveRadius, Ratio, GearEfficiency, Wrap, MotorConstant, LoopResistance, RatedCurrent, RatedVolts, SetCurrent, SetSpeed,
+    ExciterVolts, LoopInductance, DynamicBraking, FieldLag, MotorResidual, SwitchSpeed, SwitchUp, TripSpeed, GovernorRadius, BufferSpeed, LeverTravel, WedgeTravel, volts,
   });
 })();

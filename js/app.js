@@ -28,9 +28,14 @@
   const Kinds = Entrance.all.map(({ key }) => key);
   const wanted = (name, from, fallback) => [asked.get(name), kept.get(name)].find((v) => from.includes(v)) || fallback;
 
-  const Desks = { hydraulic: HydraulicDesk, traction: TractionDesk }, desks = {};
-  // The elevator chosen, its side of the page, and what is drawn of it. The
-  // other one, once it has been looked at, waits as it was left.
+  // Each elevator with either kind of controller.
+  const Desks = { hydraulic: { relay: HydraulicDesk, computer: HydraulicComputerDesk }, traction: { relay: TractionDesk, computer: TractionComputerDesk } }, desks = {};
+  // How many floors each has, whichever its controller.
+  const Stops = { hydraulic: Hydraulics.Stops, traction: Traction.Stops }, floors = {};
+  const mayHave = (name, n) => Number.isInteger(n) && n >= Stops[name].least && n <= Stops[name].most;
+  for (const name of Object.keys(Desks)) floors[name] = [Number(kept.get('floors', {})?.[name]), Stops[name].set].find((n) => mayHave(name, n));
+  // The one chosen, its side of the page, and what is drawn of it. The others,
+  // once they have been looked at, wait as they were left.
   let desk, lift, places;
 
   const show = { labels: kept.get('labels', true), phantom: kept.get('phantom', true), cab: kept.get('cab', true), walls: true, shadows: kept.get('shadows', true) };
@@ -50,7 +55,7 @@
   // wanted.
   const buildings = new Map();
   const setBuilding = () => {
-    const kind = lift.car.entrance, name = `${desk.key} ${kind.key}`;
+    const kind = lift.car.entrance, name = `${desk.id} ${kind.key}`;
     if (building?.name === name) return;
     if (!buildings.has(name)) buildings.set(name, Object.assign(desk.build(kind), { name }));
     building = buildings.get(name);
@@ -157,7 +162,7 @@
   const hear = () => {
     const { sound, on } = Player || {};
     if (!sound) return;
-    const now = (heard[desk.key] = heard[desk.key] || Noises.of(lift)).listen();
+    const now = (heard[desk.id] = heard[desk.id] || Noises.of(lift)).listen();
     if (!on) return;
     if (lift.running && sound.context.state === 'suspended') sound.context.resume().catch(() => {});
     clearTimeout(Player.resting);
@@ -186,9 +191,33 @@
   function fill() {
     live = [...always];
     const parts = $('panel-parts').content.cloneNode(true);
-    for (const e of parts.querySelectorAll('[data-only]')) if (e.dataset.only !== desk.key) e.remove();
+    for (const e of parts.querySelectorAll('[data-only]')) if (!e.dataset.only.split(' ').every((one) => one === desk.key || one === desk.control)) e.remove();
     panel.replaceChildren(parts);
-    for (const b of $('which').children) { b.setAttribute('aria-pressed', b.dataset.elevator === desk.key); b.onclick = () => choose(b.dataset.elevator, true); }
+    for (const b of $('which').children) { b.setAttribute('aria-pressed', b.dataset.elevator === desk.key); b.onclick = () => choose(b.dataset.elevator, desk.control, true); }
+    for (const b of $('control').children) { b.setAttribute('aria-pressed', b.dataset.control === desk.control); b.onclick = () => choose(desk.key, b.dataset.control, true); }
+    const { least, most } = Stops[desk.key], stops = lift.floors.length;
+    $('floors').append(...Array.from({ length: most - least + 1 }, (_, i) => least + i).map((n) => {
+      const b = make('button', { type: 'button', textContent: n, title: `An elevator of ${Desk.Numbers[n]} floors, starting at the first`, onclick: () => setFloors(n) });
+      b.setAttribute('aria-pressed', n === stops);
+      return b;
+    }));
+    // The calls: one button for each floor in the car, and at the landings one
+    // for each way there is to go. With many floors they stand in line, each
+    // floor's under the other's.
+    const call = (name, title, ...inside) => {
+      const b = make('button', { type: 'button', className: 'call', title }, ...inside);
+      b.dataset.press = name;
+      return b;
+    };
+    const names = Elevator.Names, { Under } = Desk, row = (...of) => make('div', { className: 'row' }, ...of);
+    const inCar = (k) => call(`car${k}`, `Car call to the ${names[k - 1]} floor (${k})`, `${k}`);
+    const arrow = (way) => { const e = make('span', { textContent: way === 'up' ? '▲' : '▼' }); e.setAttribute('aria-label', way); return e; };
+    const up = (k) => call(`hall${k}U`, `Hall call at the ${names[k - 1]} floor, up (Shift+${k})`, `${k} `, arrow('up'));
+    const down = (k) => call(`hall${k}D`, `Hall call at the ${names[k - 1]} floor, down (${k === stops ? `Shift+${k} or ` : ''}Shift+${Under[k]})`, `${k} `, arrow('down'));
+    const every = lift.floors.map((_, i) => i + 1), lower = every.slice(0, -1), many = stops > 4;
+    $('stations').classList.toggle('many', many);
+    $('car-calls').append(...(stops === 4 ? [row(inCar(3), inCar(4)), row(inCar(1), inCar(2))] : [row(...every.map(inCar))]));
+    $('hall-calls').append(...(many ? [row(...lower.map(up), make('i')), row(make('i'), ...lower.map((k) => down(k + 1)))] : lower.reverse().map((k) => row(up(k), down(k + 1)))));
 
     for (const [name, title, tone, on] of desk.lamps) {
       const lamp = make('span', { className: `lamp ${tone}`, textContent: name, title });
@@ -220,13 +249,13 @@
     }
     $('factory').onclick = () => { for (const a of adjusters) a.set(a.factory); };
 
-    $('places').replaceChildren(...places.map(([name, label, hint]) => make('button', { type: 'button', textContent: label, title: `${label} (${hint})`, onclick: () => goTo(name) })));
+    $('places').replaceChildren(...places.map(([name, label, hint]) => make('button', { type: 'button', textContent: label, title: hint ? `${label} (${hint})` : label, onclick: () => goTo(name) })));
 
     // The relays, as they stand in the cabinet.
     const relays = lift.controller;
     const force = (r) => { relays.force(r.name, { '': 'out', out: 'in', in: '' }[r.forced]); lift.wake(); };
     let shownRelay = null;
-    for (const row of [...relays.rows, relays.contactors, relays.magnets]) {
+    for (const row of [...relays.rows, relays.contactors, relays.magnets || []]) {
       if (!row.length) continue;
       const line = make('div');
       for (const r of row) {
@@ -242,6 +271,14 @@
     text(() => Desk.relayNote(shownRelay), $('relay-note'));
     $('free').onclick = () => { for (const r of relays.relays) r.forced = ''; lift.wake(); };
     bind(() => relays.forced.length === 0, (none) => { $('free').disabled = none; });
+
+    // The programmer's tools, and what can be chosen to fail.
+    if (desk.tool) new ToolView($, lift, bind, refresh);
+    for (const [name, from] of Object.entries(desk.choices || {})) {
+      $(name).append(...from.map(([value, textContent]) => make('option', { value, textContent })));
+      $(name).onchange = (e) => lift.set(name, e.target.value);
+      bind(() => lift.settings[name], (v) => { $(name).value = v; });
+    }
 
     // Hands on the hoistway doors.
     const hands = lift.floors.map((_, i) => [['key', 'Key'], ['pry', 'Pry']].map(([what, name]) => make('button', { type: 'button', textContent: `${name}, ${Desk.Ordinals[i]}`, ariaLabel: `${name}, ${Desk.Ordinals[i]} floor’s hoistway door` })));
@@ -332,25 +369,41 @@
     turnTo(wanted('page', tabs.map(pageOf), 'run'));
   }
 
-  // One elevator or the other. Each is made when first wanted, and has the
-  // doors last chosen.
-  function choose(name, looked = false) {
-    if (desk?.key === name) return;
+  // So many floors: another elevator in place of this one, set up like it.
+  function setFloors(n) {
+    if (!mayHave(desk.key, n) || n === floors[desk.key]) return;
+    floors[desk.key] = n;
+    kept.set('floors', { ...floors });
+    choose(desk.key, desk.control, true);
+  }
+
+  // One elevator or the other, with relays or a computer. Each is made when
+  // first wanted, or wanted with other floors, and has the doors last chosen.
+  function choose(name, control = desk?.control || 'relay', looked = false) {
+    const id = `${name} ${control}`, stops = floors[name], was = desks[id];
+    if (was && desk === was && was.stops === stops) return;
+    const same = desk?.key === name && desk.stops === stops;
     lift?.release();
-    if (!desks[name]) {
-      desks[name] = new Desks[name](doors);
-      desks[name].lift.onchange = () => { if (desk === desks[name]) refresh(); };
+    if (was?.stops !== stops) {
+      const made = (desks[id] = new Desks[name][control](doors, stops));
+      made.lift.onchange = () => { if (desk === made) refresh(); };
+      if (was) {
+        made.lift.setLike(was.lift);
+        delete heard[id];
+        for (const known of [...buildings.keys()]) if (known.startsWith(`${id} `)) buildings.delete(known);
+        building = null;
+      }
     }
-    desk = desks[name];
+    desk = desks[id];
     ({ lift, places } = desk);
     if (lift.car.entrance.key !== doors) lift.fit(doors);
-    if (looked) kept.set('elevator', name);
+    if (looked) { kept.set('elevator', name); kept.set('control', control); }
     if (renderer) {
       try {
         setBuilding();
         camera = camera || new Viewer(building);
         camera.follow(lift.h);
-        camera.whole(!looked);
+        if (!same) camera.whole(!looked);
       } catch (error) {
         broken(error);
       }
@@ -569,11 +622,12 @@
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { readTheme(); refresh(); });
   new MutationObserver(() => { readTheme(); refresh(); }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'class'] });
   readTheme();
-  if (asked.has('elevator')) choose(asked.get('elevator') in Desks ? asked.get('elevator') : 'hydraulic');
-  else choose(kept.get('elevator') in Desks ? kept.get('elevator') : 'hydraulic');
+  const first = asked.has('elevator') ? (asked.get('elevator') in Desks ? asked.get('elevator') : 'hydraulic') : wanted('elevator', Object.keys(Desks), 'hydraulic');
+  if (mayHave(first, Number(asked.get('floors')))) floors[first] = Number(asked.get('floors'));
+  choose(first, wanted('control', ['relay', 'computer'], 'relay'));
 
-  // ?elevator=traction&load=1500&call=car2&after=12&look=machine starts there
-  // and stops, for a link or a screenshot. ?set=mode:inspection,pitStop:1 has
+  // ?elevator=traction&control=computer&floors=6&load=1500&call=car2&after=12
+  // &look=machine starts there and stops, for a link or a screenshot. ?set=mode:inspection,pitStop:1 has
   // settings of the elevator, and ?with=burst:1 of its machinery.
   const pairs = (name) => (asked.get(name) || '').split(',').filter(Boolean).map((p) => p.split(':')).map(([k, v]) => [k, v === '1' ? true : v === '0' ? false : Number.isNaN(Number(v)) ? v : Number(v)]);
   for (const name of ['labels', 'phantom', 'walls', 'cab', 'shadows']) if (asked.has(name)) show[name] = asked.get(name) !== '0';
@@ -594,7 +648,10 @@
     requestAnimationFrame(() => requestAnimationFrame(() => { settle(); refresh(); }));
   }
   refresh();
+  // The time of day is on one of the computer's displays, and goes on while
+  // the elevator rests.
+  setInterval(() => { if (desk.tool && !lift.running && !document.hidden) refresh(); }, 1000);
 
   // For the tests, and for looking into it from the console.
-  window.elevator = { renderer, show, paint, goTo, choose, Player, get desk() { return desk; }, get lift() { return lift; }, get camera() { return camera; }, get building() { return building; } };
+  window.elevator = { renderer, show, paint, goTo, choose, setFloors, Player, get desk() { return desk; }, get lift() { return lift; }, get camera() { return camera; }, get building() { return building; } };
 }

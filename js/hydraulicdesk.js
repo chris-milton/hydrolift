@@ -6,17 +6,15 @@ class HydraulicDesk extends Desk {
   key = 'hydraulic';
   capacity = Hydraulics.Capacity;
   pages = [['run', 'Run'], ['valve', 'Valve'], ['oil', 'Oil'], ['faults', 'Faults'], ['relays', 'Relays'], ['doors', 'Doors']];
-  modes = [['auto', 'Automatic'], ['independent', 'Independent service'], ['inspection', 'Inspection, from the car’s top'], ['access1', 'Hoistway access, first floor'], ['access3', 'Hoistway access, third floor']];
-  hint = 'Drag to turn it · scroll to zoom in on a part · 1 to 3 send the car · F1 for the keys';
 
-  constructor(kind) { super(new Lift(kind)); }
-  build(kind) { return new Building(kind); }
+  constructor(kind, stops = Hydraulics.Stops.set, lift = new Lift(kind, stops)) { super(lift); }
+  build(kind) { return new Building(kind, this.lift); }
 
   get lamps() {
     const c = () => this.c;
     return [
       ['Safety', 'Safety string: the stop switches and the top final limit', 'green', () => c().SAF],
-      ['Locks', 'Hoistway door interlocks, all three landings', 'green', () => c().IL],
+      ['Locks', 'Hoistway door interlocks, every landing', 'green', () => c().IL],
       ['Gate', 'Car gate switch', 'green', () => c().CG],
       ['Zone', 'Door zone', 'blue', () => c().DZ],
       ['Pump', 'The pump motor’s line contactor', 'amber', () => c().M],
@@ -106,35 +104,28 @@ class HydraulicDesk extends Desk {
     }));
   }
 
-  places = [
+  views = [
     ['whole', 'Whole', '0'], ['car', 'Car', '5'], ['doors', 'Operator', '6'], ['top', 'Car top', '7'], ['switches', 'Switches', 'N'], ['landing', 'Landing', '8'], ['pit', 'Pit', '9'], ['jack', 'Jack', 'J'],
     ['unit', 'Power unit', 'W'], ['valve', 'Valve', 'Y'], ['controller', 'Controller', 'G'],
   ];
   shortcuts = [
-    ['1 to 3', 'Car calls'], ['Shift+1 Shift+2', 'Hall calls up, from the first and second floors'], ['Shift+W Shift+E', 'Hall calls down, from the second and third: the keys under 2 and 3'], ...Desk.Running,
+    ...this.calling, ...Desk.Running,
     ['M', 'Hold: lower the car by hand at the valve'], ['Q', 'Warmer oil (Shift: colder)'], ['X', 'Burst the pipe, or mend it'], ...Desk.Viewing,
-    ['0', 'The whole elevator (or double-click)'], ['5 to 9', 'Look at the car, its door operator, its top, the landing, the pit'], ['J, N', 'Look at the jack, the hoistway switches'], ['W, Y', 'Look at the power unit, its valve'], ['G', 'Look at the controller'],
+    ['0', 'The whole elevator (or double-click)'], this.looking, ['J, N', 'Look at the jack, the hoistway switches'], ['W, Y', 'Look at the power unit, its valve'], ['G', 'Look at the controller'],
   ];
   get keys() {
     const { lift } = this, y = lift.hydraulics;
     return {
-      ...this.commonKeys(), ...Object.fromEntries([1, 2, 3].map((k) => [k, () => lift.press(`car${k}`)])),
+      ...this.commonKeys(),
       x: () => lift.configure({ burst: !this.worn.burst }), q: (e) => lift.setTemperature(Math.min(75, Math.max(5, y.temperature + (e.shiftKey ? -5 : 5) / 1.8))),
     };
   }
-  shifted = { Digit1: 'hall1U', Digit2: 'hall2U', Digit3: 'hall3D', KeyW: 'hall2D', KeyE: 'hall3D' };
   get held() { return { ...this.commonHeld(), m: () => 'manual' }; }
 
   get notes() {
     const { Inch } = Hydraulics;
     return {
-      mode: () => ({
-        auto: 'Calls are answered in the order the car comes to them, those up while it goes up and those down on its way back.',
-        independent: 'Only car calls are answered. The doors stay open; hold Close until they are shut.',
-        inspection: 'The car goes only while Up or Down is held at its top, with every door shut. It runs no slower than the valve has it.',
-        access1: 'Pry the first floor’s door open, or bring the car there with its doors open, and hold Up: the car moves with the doors open until its apron clears the opening.',
-        access3: 'With the third floor’s door open, hold Down: the car moves with the doors open until its top is at the floor.',
-      })[this.lift.settings.mode],
+      mode: () => this.modeNote('. It runs no slower than the valve has it.'),
       trip: () => {
         const t = this.trip;
         if (!t || !t.reached || t.levelAt === null || t.inspection) return 'Run the car and its ride is measured here, as one would to adjust the valve.';

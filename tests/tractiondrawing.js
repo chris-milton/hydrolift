@@ -3,7 +3,7 @@
 // The traction elevator's drawing against what it does, as the hydraulic one's
 // is tested, and both elevators' sides of the page.
 function TractionDrawingTests({ test, check }) {
-  const T = Traction, { Inch, Floors, Top } = T, { PI } = Math, near = (a, b, within, what) => check(Math.abs(a - b) <= within, `${what}: ${a.toFixed(4)}, not ${b.toFixed(4)}`);
+  const T = Traction, { Inch } = T, Floors = T.heights(4), Top = Floors[3], { PI } = Math, near = (a, b, within, what) => check(Math.abs(a - b) <= within, `${what}: ${a.toFixed(4)}, not ${b.toFixed(4)}`);
   const eye = [3, 8, 16], P = Hoistway.Paint;
   const every = (part, each, world = Matrix.identity()) => {
     if (!part.visible) return;
@@ -27,7 +27,7 @@ function TractionDrawingTests({ test, check }) {
 
   for (const kind of Entrance.all)
     test(`The traction elevator stands clear of itself, with ${kind.key} doors, wherever the car is`, () => {
-      const building = new TractionBuilding(kind), lift = new TractionLift(kind.key, 'gal'), { room, governor: g, rails } = building;
+      const building = new TractionBuilding(kind), lift = new TractionLift(kind.key), { room, governor: g, rails } = building;
       let points = 0;
       for (const h of [-0.15, 0, 1.8, Floors[1], 6.2, Floors[2], Top, Top + 0.15]) {
         place(building, lift, h);
@@ -47,7 +47,7 @@ function TractionDrawingTests({ test, check }) {
       const wheel = bounds(room.governorWheel), worm = bounds(room.worm), deflector = bounds(room.deflectorWheel);
       apart(worm, wheel, 0.01, 'the handwheel and the governor');
       check(room.cabinet.left > room.disconnect.at[0] + 0.02, 'the disconnect is behind the controller');
-      check(deflector.low[1] > TractionBuilding.Top, 'the deflector sheave hangs under the slab');
+      check(deflector.low[1] > building.top, 'the deflector sheave hangs under the slab');
       check(bounds(room.setShaft).high[0] < room.x1 && room.cabinet.cx + room.cabinet.half < room.x1, 'the room is too small');
       // Beside the car.
       for (const { x, r, z } of [g]) check(x - r > building.cab.x1 + 0.05 && x + r < building.right - 0.02 && Math.abs(z - building.middle[1]) > 0.1, 'a rope runs through something');
@@ -75,7 +75,7 @@ function TractionDrawingTests({ test, check }) {
     check(most < 0.02, `a corner of ${most} rad`);
     near(path.at(0)[0], building.middle[0], 1e-9, 'where they drop to the car');
     near(path.at(path.length)[0], building.counterX, 1e-9, 'where they drop to the counterweight');
-    near(path.at(0)[1] - TractionBuilding.Hitch, T.CarRopes, 0.02, 'the car’s ropes');
+    near(path.at(0)[1] - TractionBuilding.Hitch, lift.works.carRopes, 0.02, 'the car’s ropes');
     // However high the car is, no rope is made or lost.
     const total = (h) => { put(h); return building.ropes.car.local[5] + building.ropes.counter.local[5]; };
     for (const h of [3, 7, Top]) near(total(h), total(0), 0.02, `the ropes with the car at ${h} m`);
@@ -165,7 +165,7 @@ function TractionDrawingTests({ test, check }) {
     const [sx, sy] = room.stepperAt, wheel = () => Math.atan2(room.ratchet.local[1], room.ratchet.local[0]);
     for (const [k, h] of Floors.entries()) {
       put(h);
-      near(TractionRoom.stepAngle(0) + wheel(), TractionRoom.stepAngle(k), 1e-9, `the wiper at floor ${k + 1}`);
+      near(room.stepAngle(0) + wheel(), room.stepAngle(k), 1e-9, `the wiper at floor ${k + 1}`);
       check(lift.seen.step[k] && lift.seen.step.filter(Boolean).length === 1, 'the wrong contact');
     }
     put(0);
@@ -270,9 +270,9 @@ function TractionDrawingTests({ test, check }) {
     building.pose(lift, { eye });
   });
 
-  for (const D of [HydraulicDesk, TractionDesk])
-    test(`The ${D.key} elevator’s side of the page says something of everything, and no key does two things`, () => {
-      const desk = new D('center', 'gal'), { lift } = desk, taken = ['backspace', 'r', ' ', 't', 'f', 'a', 'v', 'u', 'z', 'd', '+', '=', '-', '?', 'f1'];
+  for (const D of [HydraulicDesk, TractionDesk, HydraulicComputerDesk, TractionComputerDesk])
+    test(`The ${D.key} elevator’s side${D.name.includes('Computer') ? ', with a computer,' : ''} of the page says something of everything, and no key does two things`, () => {
+      const desk = new D('center'), { lift } = desk, taken = ['backspace', 'r', ' ', 't', 'f', 'a', 'v', 'u', 'z', 'd', '+', '=', '-', '?', 'f1'];
       const read = () => {
         for (const rows of Object.values(desk.readings)) for (const [name, value, warn] of rows) { const v = value(); check(typeof v === 'string' && v && !/NaN|undefined|Infinity/.test(v), `${name}: ${v}`); if (warn) warn(); }
         for (const [name, note] of Object.entries(desk.notes)) check(note()?.length > 10, `no ${name} note`);

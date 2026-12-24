@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <title>Elevator Sim</title>
-<meta name="claude:search" content="A 3D physics simulation of two elevators in one page. One is hydraulic, of three stops: an in-ground jack and a dry belt-driven power unit with a Maxton-style control valve. The other is traction, of four stops: an overhead worm-geared machine, counterweight and ropes, a motor-generator set, a governor and safeties. Both have relay logic you can watch pull in and drop out, and working doors. Ride them, adjust them, load the car, block relays, and try their faults, inspection and fire service.">
+<meta name="claude:search" content="A 3D physics simulation of two elevators in one page. One is hydraulic, of two to four floors: an in-ground jack and a dry belt-driven power unit with a Maxton-style control valve. The other is traction, of four to eight floors: an overhead worm-geared machine, counterweight and ropes, a governor and safeties. Each comes with relay logic you can watch pull in and drop out, or with a microprocessor controller, a steel tape selector with magnets and a programmer’s tool; the traction one with a motor-generator set or a digital SCR drive. Ride them, adjust them, load the car, block relays, and try their faults, inspection and fire service.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="A 3D physics simulation of a three-stop hydraulic elevator and a four-stop geared traction elevator, with their machinery, relay controllers and doors working.">
+<meta name="description" content="A 3D physics simulation of a hydraulic elevator of two to four floors and a geared traction elevator of four to eight, with their machinery, relay or microprocessor controllers and doors working.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%231d2733'/%3E%3Cpath d='M8 4h16v13H8z' fill='%23b9c2cc'/%3E%3Cpath d='M15.4 4h1.2v13h-1.2z' fill='%231d2733'/%3E%3Cpath d='M14 17h4v6h-4z' fill='%23e8edf2'/%3E%3Cpath d='M12 23h8v6h-8z' fill='%23f0a23c'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="doors/css/style.css">
 <link rel="stylesheet" href="css/style.css">
@@ -37,33 +37,22 @@
 <aside id="panel" aria-label="Controls and readings"></aside>
 
 <!-- The panel, put together afresh for whichever elevator is chosen. What only
-     one of them has says so. -->
+     some of them have says which: hydraulic or traction, relay or computer. -->
 <template id="panel-parts">
   <div id="desk">
-    <div id="which" class="group" role="group" aria-label="Which elevator"><button type="button" data-elevator="hydraulic" title="The hydraulic elevator, of three stops">Hydraulic</button><button type="button" data-elevator="traction" title="The geared traction elevator, of four stops">Traction</button></div>
+    <div id="which" class="group" role="group" aria-label="Which elevator"><button type="button" data-elevator="hydraulic" title="The hydraulic elevator, of two to four floors">Hydraulic</button><button type="button" data-elevator="traction" title="The geared traction elevator, of four to eight floors">Traction</button></div>
+    <div id="control" class="group" role="group" aria-label="What controls it"><button type="button" data-control="relay" title="With a controller of relays">Relays</button><button type="button" data-control="computer" title="With a microprocessor controller, and a steel tape in the hoistway">Microprocessor</button></div>
+    <div id="height"><span id="floors-name">Floors</span><div id="floors" class="group" role="group" aria-labelledby="floors-name"></div></div>
     <h1 id="status" aria-live="polite">Standing at the first floor</h1>
     <div id="track" aria-hidden="true"><div id="travel"></div></div>
 
-    <div id="stations" data-only="hydraulic">
+    <div id="stations">
       <div role="group" aria-label="In the car"><h2>In the car</h2>
-        <div class="row"><button type="button" class="call" data-press="car1" title="Car call to the first floor (1)">1</button><button type="button" class="call" data-press="car2" title="Car call to the second floor (2)">2</button><button type="button" class="call" data-press="car3" title="Car call to the third floor (3)">3</button></div>
+        <div id="car-calls"></div>
         <div class="row"><button type="button" class="lights" data-hold="doorOpen" title="Hold to open the doors, or keep them open (O)">Open</button><button type="button" class="lights" data-hold="doorClose" title="Hold to close the doors (C)">Close</button></div>
       </div>
       <div role="group" aria-label="At the landings"><h2>At the landings</h2>
-        <div class="row"><button type="button" class="call" data-press="hall2U" title="Hall call at the second floor, up (Shift+2)">2 <span aria-label="up">▲</span></button><button type="button" class="call" data-press="hall3D" title="Hall call at the third floor, down (Shift+3 or Shift+E)">3 <span aria-label="down">▼</span></button></div>
-        <div class="row"><button type="button" class="call" data-press="hall1U" title="Hall call at the first floor, up (Shift+1)">1 <span aria-label="up">▲</span></button><button type="button" class="call" data-press="hall2D" title="Hall call at the second floor, down (Shift+W)">2 <span aria-label="down">▼</span></button></div>
-      </div>
-    </div>
-    <div id="stations" data-only="traction">
-      <div role="group" aria-label="In the car"><h2>In the car</h2>
-        <div class="row"><button type="button" class="call" data-press="car3" title="Car call to the third floor (3)">3</button><button type="button" class="call" data-press="car4" title="Car call to the fourth floor (4)">4</button></div>
-        <div class="row"><button type="button" class="call" data-press="car1" title="Car call to the first floor (1)">1</button><button type="button" class="call" data-press="car2" title="Car call to the second floor (2)">2</button></div>
-        <div class="row"><button type="button" class="lights" data-hold="doorOpen" title="Hold to open the doors, or keep them open (O)">Open</button><button type="button" class="lights" data-hold="doorClose" title="Hold to close the doors (C)">Close</button></div>
-      </div>
-      <div role="group" aria-label="At the landings"><h2>At the landings</h2>
-        <div class="row"><button type="button" class="call" data-press="hall3U" title="Hall call at the third floor, up (Shift+3)">3 <span aria-label="up">▲</span></button><button type="button" class="call" data-press="hall4D" title="Hall call at the fourth floor, down (Shift+4 or Shift+R)">4 <span aria-label="down">▼</span></button></div>
-        <div class="row"><button type="button" class="call" data-press="hall2U" title="Hall call at the second floor, up (Shift+2)">2 <span aria-label="up">▲</span></button><button type="button" class="call" data-press="hall3D" title="Hall call at the third floor, down (Shift+E)">3 <span aria-label="down">▼</span></button></div>
-        <div class="row"><button type="button" class="call" data-press="hall1U" title="Hall call at the first floor, up (Shift+1)">1 <span aria-label="up">▲</span></button><button type="button" class="call" data-press="hall2D" title="Hall call at the second floor, down (Shift+W)">2 <span aria-label="down">▼</span></button></div>
+        <div id="hall-calls"></div>
       </div>
     </div>
     <div class="row">
@@ -90,8 +79,10 @@
       <label class="field"><span>Phase II key, in the car</span><select id="fire2"><option value="off">Off</option><option value="on">On</option><option value="hold">Hold</option></select></label>
       <div class="row"><button type="button" data-press="cancel" title="Clears the car calls on phase II">Call cancel</button></div>
       <p class="note" id="fire-note"></p></section>
-    <p class="note" data-only="hydraulic">A 2,500 lb elevator of three stops 12 ft apart. The pump’s delivery, the plunger’s and oil’s figures and the valve’s sequence and adjusters follow their makers’ data; the relay circuit, the car and everything else are this simulation’s own, chosen to behave like the real thing. It is no guide to adjusting a real elevator.</p>
-    <p class="note" data-only="traction">A 2,500 lb elevator of four stops 12 ft apart, at up to 300 fpm. The governor’s speeds, the buffers’ stroke and the runbys follow the elevator code, and the ropes’ figures their makers’; the motor, the generator, the relay circuit, the car and everything else are this simulation’s own, chosen to behave like the real thing. It is no guide to adjusting a real elevator.</p>
+    <p class="note" data-only="hydraulic relay">A 2,500 lb elevator with floors 12 ft apart. The pump’s delivery, the plunger’s and oil’s figures and the valve’s sequence and adjusters follow their makers’ data; the relay circuit, the car and everything else are this simulation’s own, chosen to behave like the real thing. It is no guide to adjusting a real elevator.</p>
+    <p class="note" data-only="hydraulic computer">A 2,500 lb elevator with floors 12 ft apart. The pump’s delivery, the plunger’s and oil’s figures and the valve’s sequence and adjusters follow their makers’ data. The computer is modeled on what a real one’s manual says it does, but its program, like the car and everything else, is this simulation’s own. It is no guide to adjusting a real elevator.</p>
+    <p class="note" data-only="traction computer">A 2,500 lb elevator with floors 12 ft apart, at up to 300 fpm. The governor’s speeds, the buffers’ stroke and the runbys follow the elevator code, and the ropes’ figures their makers’. The computer is modeled on what a real one’s manual says it does, but its program, like the drive, the motor, the car and everything else, is this simulation’s own. It is no guide to adjusting a real elevator.</p>
+    <p class="note" data-only="traction relay">A 2,500 lb elevator with floors 12 ft apart, at up to 300 fpm. The governor’s speeds, the buffers’ stroke and the runbys follow the elevator code, and the ropes’ figures their makers’; the motor, the generator, the relay circuit, the car and everything else are this simulation’s own, chosen to behave like the real thing. It is no guide to adjusting a real elevator.</p>
   </div>
 
   <div class="page" role="tabpanel" data-only="hydraulic" id="page-valve" aria-labelledby="tab-valve">
@@ -124,6 +115,8 @@
   <div class="page" role="tabpanel" id="page-faults" aria-labelledby="tab-faults">
     <section><h2>Faults</h2>
       <div id="fault-switches"></div>
+      <label class="field wide" data-only="computer"><span>Sensor dead, on the tape’s head</span><select id="dead"></select></label>
+      <label class="field wide" data-only="computer"><span>Magnets gone from the tape</span><select id="gone"></select></label>
       <div id="fault-sliders"></div></section>
     <section><h2>Power, stops and safety</h2>
       <div id="safety-switches"></div>
@@ -136,8 +129,26 @@
       <p class="note" id="hands-note"></p></section>
   </div>
 
+  <div class="page" role="tabpanel" data-only="computer" id="page-tool" aria-labelledby="tab-tool">
+    <section><h2>The computer</h2>
+      <canvas id="tool-screen" class="lcd" role="img"></canvas>
+      <div class="row keys" id="screen-keys"><button type="button" data-button="mode">Mode</button><button type="button" data-button="up">Up</button><button type="button" data-button="down">Down</button><button type="button" data-button="enter">Enter</button></div>
+      <p class="note" id="tool-note"></p></section>
+    <section data-only="traction"><h2>The drive</h2>
+      <canvas id="tool-keypad" class="figures" role="img"></canvas>
+      <p class="note" id="keypad-name"></p>
+      <div class="row keys" id="keypad-keys"><button type="button" data-button="mode" title="Between a number and what is in it">Mode</button><button type="button" data-button="up">Up</button><button type="button" data-button="down">Down</button><button type="button" data-button="enter">Enter</button><button type="button" data-button="reset" title="Clears its fault">Reset</button></div></section>
+    <section><h2>The safety processor</h2>
+      <canvas id="tool-guard" class="lcd small" role="img"></canvas>
+      <div class="row keys" id="guard-keys"><button type="button" data-button="mode">Mode</button><button type="button" data-button="up">Up</button><button type="button" data-button="down">Down</button><button type="button" data-button="enter">Enter</button></div></section>
+    <section><h2>Switches on the board</h2>
+      <div id="board-switches"></div>
+      <p class="note">With a bypass on, the car goes only on inspection.</p></section>
+  </div>
+
   <div class="page" role="tabpanel" id="page-relays" aria-labelledby="tab-relays">
     <section><h2>The relays</h2>
+      <p class="note" data-only="computer" id="relay-page-note"></p>
       <p class="note" id="relay-note">Click a relay to block it out, again to hold it in, and again to free it.</p>
       <div id="relays"></div>
       <div class="row"><button type="button" id="free">Free them all</button></div></section>
@@ -187,10 +198,20 @@
 <script src="js/traction.js"></script>
 <script src="js/tractionrelays.js"></script>
 <script src="js/tractionlift.js"></script>
+<script src="js/tape.js"></script>
+<script src="js/computer.js"></script>
+<script src="js/hydrocomputer.js"></script>
+<script src="js/drive.js"></script>
+<script src="js/tractioncomputer.js"></script>
+<script src="js/programmer.js"></script>
+<script src="js/computerlift.js"></script>
 <script src="js/noises.js"></script>
 <script src="js/sound.js"></script>
 <script src="js/hoistway.js"></script>
 <script src="js/relayrack.js"></script>
+<script src="js/displays.js"></script>
+<script src="js/tapedrawing.js"></script>
+<script src="js/computercabinet.js"></script>
 <script src="js/building.js"></script>
 <script src="js/machineroom.js"></script>
 <script src="js/tractionbuilding.js"></script>
@@ -199,6 +220,8 @@
 <script src="js/desk.js"></script>
 <script src="js/hydraulicdesk.js"></script>
 <script src="js/tractiondesk.js"></script>
+<script src="js/computerdesk.js"></script>
+<script src="js/toolview.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>

@@ -8,7 +8,7 @@
 // The unit is laid out as such units are, a tank on a frame over the motor and
 // pump. Its tank's size is a Canton unit's; the rest is drawn to suit.
 class MachineRoom {
-  constructor(root, x1, back, behind) {
+  constructor(root, x1, back, behind, controller, ground) {
     const P = Building.Paint, { box } = Shapes;
     this.root = root;
     this.lamps = {};
@@ -21,12 +21,12 @@ class MachineRoom {
     this.wallZ = z1 + 0.18;
     const still = new Part(root);
     still.put(P.Concrete, box(x0 - 0.15, -0.2, z0, x1 - 0.001, 0, back + 0.1, 0.004));
-    still.put(P.Earth, box(x0 - 0.15, Hydraulics.CylinderFoot - 0.35, z0 - 0.5, x1, -0.2, z0, 0));
+    still.put(P.Earth, box(x0 - 0.15, ground, z0 - 0.5, x1, -0.2, z0, 0));
     this.wall = new Part(root).put(P.RoomWall, box(x0 - 0.15, 0, z0, x1 - 0.001, high, z1, 0.003));
     this.side = new Part(root).put(P.RoomWall, box(x0 - 0.15, 0, z1, x0, high, back + 0.1, 0.003));
 
     this.buildUnit(x0 + 1.02, z1 + 0.64);
-    this.buildCabinet(x1 - 0.7);
+    this.buildCabinet(x1 - 0.7, controller);
     this.buildSupplies(x1 - 1.42);
   }
 
@@ -205,20 +205,22 @@ class MachineRoom {
 
   // ---- The controller. ----
 
-  buildCabinet(cx) {
+  buildCabinet(cx, controller) {
     const { box, disc, tube } = Shapes, P = Building.Paint, { z1 } = this, still = new Part(this.root);
-    const controller = new Controller(), rows = controller.rows.length;
-    const half = 0.45, top = 2.1, foot = top - 0.465 - 0.137 * rows, face = z1 + 0.03, deep = 0.15, low = top - 0.14 - 0.137 * rows;
+    // A computer's boards go over its relays.
+    const computer = controller instanceof Computer, rows = controller.rows.length, first = 2.1 - (computer ? ComputerBoards.High + 0.03 : 0);
+    const half = 0.45, top = 2.1, foot = first - 0.465 - 0.137 * rows, face = z1 + 0.03, deep = 0.15, low = first - 0.14 - 0.137 * rows;
     this.cabinet = { cx, half, foot, top, face };
     // An open box on the wall, and its steel panel.
     still.put(P.CabinetGray, box(cx - half, foot, z1, cx + half, top, z1 + 0.006), box(cx - half, foot, z1, cx - half + 0.004, top, z1 + deep), box(cx + half - 0.004, foot, z1, cx + half, top, z1 + deep),
               box(cx - half, foot, z1, cx + half, foot + 0.004, z1 + deep), box(cx - half, top - 0.004, z1, cx + half, top, z1 + deep));
     still.put(P.PanelWhite, box(cx - half + 0.015, foot + 0.015, face - 0.004, cx + half - 0.015, top - 0.015, face));
 
-    const small = (i, j) => [cx + (i - 3.5) * 0.102, top - 0.095 - 0.137 * j], big = (i) => [cx - 0.29 + 0.16 * i, low];
+    if (computer) this.boards = new ComputerBoards(this.root, controller, face, cx, top - 0.03);
+    const small = (i, j) => [cx + (i - 3.5) * 0.102, first - 0.095 - 0.137 * j], big = (i) => [cx - 0.29 + 0.16 * i, low];
     this.rack = new RelayRack(this.root, controller, face, small, big);
     // Wiring duct between the rows, a transformer, fuses and terminals.
-    for (let j = 0; j < rows; ++j) still.put(P.GrayPaint, box(cx - half + 0.03, top - 0.17 - 0.137 * j, face, cx + half - 0.03, top - 0.157 - 0.137 * j, face + 0.03, 0.001));
+    for (let j = 0; j < rows; ++j) still.put(P.GrayPaint, box(cx - half + 0.03, first - 0.17 - 0.137 * j, face, cx + half - 0.03, first - 0.157 - 0.137 * j, face + 0.03, 0.001));
     still.put(P.BlackSteel, box(cx + 0.17, low - 0.06, face, cx + 0.31, low + 0.05, face + 0.08, 0.003));
     still.put(P.CoilWrap, box(cx + 0.185, low - 0.035, face + 0.02, cx + 0.295, low + 0.025, face + 0.095, 0.008));
     for (let k = 0; k < 3; ++k) {
@@ -286,6 +288,7 @@ class MachineRoom {
 
     const { cx, face } = this.cabinet;
     this.rack.pose(controller, eye, [cx, 1.4, face]);
+    if (this.boards) this.boards.pose(lift, eye);
     this.disconnect.set(s.power);
     this.lamps.ready.glow = s.battery ? 0.9 : 0;
     this.lamps.lowering.glow = lift.contacts.BL ? 1 : 0;
@@ -318,10 +321,10 @@ class MachineRoom {
     out.push({ text: 'manual lowering', at: this.manualAt }, { text: 'pressure gauge', at: this.gaugeAt });
     return out;
   }
-  cabinetLabels() {
+  cabinetLabels(lift) {
     const at = (name) => this.rack.at(name);
     const { cx, face, foot } = this.cabinet;
     return [{ text: 'line contactor', at: at('M') }, { text: 'star contactor', at: at('Y') }, { text: 'delta contactor', at: at('Δ') }, { text: 'control transformer', at: [cx + 0.24, at('M')[1], face + 0.12] },
-            { text: 'fuses', at: [cx + 0.37, at('M')[1], face + 0.03] }, { text: 'terminals', at: [cx + 0.1, foot + 0.075, face + 0.02] }, { text: 'safety string relay', at: at('SAF') }, { text: 'inspection relay', at: at('IN') }];
+            { text: 'fuses', at: [cx + 0.37, at('M')[1], face + 0.03] }, { text: 'terminals', at: [cx + 0.1, foot + 0.075, face + 0.02] }, ...(this.boards ? [{ text: 'safety string relay', at: at('SFC') }, { text: 'valve relays', at: at('UPF') }, ...this.boards.labels(lift)] : [{ text: 'safety string relay', at: at('SAF') }, { text: 'inspection relay', at: at('IN') }])];
   }
 }

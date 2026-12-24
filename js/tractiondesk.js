@@ -6,17 +6,15 @@ class TractionDesk extends Desk {
   key = 'traction';
   capacity = Traction.Capacity;
   pages = [['run', 'Run'], ['machine', 'Machine'], ['faults', 'Faults'], ['relays', 'Relays'], ['doors', 'Doors']];
-  modes = [['auto', 'Automatic'], ['independent', 'Independent service'], ['inspection', 'Inspection, from the car’s top'], ['access1', 'Hoistway access, first floor'], ['access4', 'Hoistway access, fourth floor']];
-  hint = 'Drag to turn it · scroll to zoom in on a part · 1 to 4 send the car · F1 for the keys';
 
-  constructor(kind) { super(new TractionLift(kind)); }
-  build(kind) { return new TractionBuilding(kind); }
+  constructor(kind, stops = Traction.Stops.set, lift = new TractionLift(kind, stops)) { super(lift); }
+  build(kind) { return new TractionBuilding(kind, this.lift); }
 
   get lamps() {
     const c = () => this.c;
     return [
       ['Safety', 'Safety string: stop switches, final limits, governor, safeties and overload', 'green', () => c().SAF],
-      ['Locks', 'Hoistway door interlocks, all four landings', 'green', () => c().IL],
+      ['Locks', 'Hoistway door interlocks, every landing', 'green', () => c().IL],
       ['Gate', 'Car gate switch', 'green', () => c().CG],
       ['Zone', 'Door zone', 'blue', () => c().DZ],
       ['Set', 'The motor-generator set, up to speed', 'amber', () => c().GR],
@@ -35,6 +33,7 @@ class TractionDesk extends Desk {
         ['Run', () => (trip() ? `${trip().way > 0 ? 'Up' : 'Down'} ${number(trip().gone / T.Pitch, trip().reached ? 0 : 1)} ${trip().gone / T.Pitch > 1.05 || trip().gone / T.Pitch < 0.95 ? 'floors' : 'floor'}, ${number(trip().load / Pound)} lb, ${number(trip().time, 1)} s` : '—')],
         ['Full speed', () => (trip() ? `${number(trip().top / Fpm)} fpm` : '—'), () => trip()?.top > 1.1 * T.RatedSpeed],
         ['Hardest starting, slowing', () => (trip() ? `${number(trip().gain / Foot, 1)}, ${number(trip().loss / Foot, 1)} ft/s²` : '—'), () => trip() && Math.max(trip().gain, trip().loss) > 7 * Foot],
+        ['Rolled back at the start', () => (trip() ? `${number(trip().back / Inch, 2)} in.` : '—')],
         ['Slowdown', () => (floorRun() && trip().slowAt ? `${number(trip().slowAt / Inch)} in. out` : '—')],
         ['Into leveling at', () => (floorRun() && trip().levelAt !== null ? `${number(trip().levelAt / Fpm)} fpm` : '—'), () => floorRun() && trip().levelAt > 75 * Fpm],
         ['Slid on the brake', () => (trip() ? (trip().slid < 0.3 * Foot ? `${number(trip().slid / Inch, 2)} in.` : Desk.feet(trip().slid)) : '—')],
@@ -82,47 +81,40 @@ class TractionDesk extends Desk {
 
   static What = {
     full: 'the generator’s field with every accelerating relay in. The slowdown vanes and terminal switches are moved to suit', level: 'the generator’s field from 9 in. out to 3', land: 'the generator’s field for the last 3 in.', accel: 'how long each dashpot holds its relay back', slow: 'how far before each landing the notching vane ends and the slowdown starts',
-    series: 'makes up for what a load takes off the speed: too strong and a heavy car runs away with it', spring: 'how hard the brake holds, and how suddenly', soft: 'how slowly the magnet lets the shoes down',
+    series: 'makes up for what a load takes off the speed: too strong and a heavy car runs away with it', spring: 'how hard the brake holds, and how suddenly', soft: 'how slowly the magnet lets the shoes down', wait: 'how long after the shoes are off the motor has its power. Until then the car drifts the way its load takes it, up with it empty and down with it full. Below nothing, the motor pulls before they are off. Rolling off an end landing cuts it short',
   };
   get adjusters() {
     const { lift } = this, { number } = Desk;
     return Object.entries(Traction.Adjusters).map(([name, a]) => {
       const k = a.unit === '%' ? 100 : 1, decimals = a.unit === 's' ? 2 : 0;
       return {
-        where: `${['spring', 'soft'].includes(name) ? 'brake' : 'speed'}-adjusters`, id: name, name: a.name, title: `${a.name}: ${TractionDesk.What[name]}`, least: a.least, most: a.most, step: a.step || (a.most - a.least) / 28, fine: a.fine || (a.most - a.least) / 140, ends: a.ends,
+        where: `${['spring', 'soft', 'wait'].includes(name) ? 'brake' : 'speed'}-adjusters`, id: name, name: a.name, title: `${a.name}: ${TractionDesk.What[name]}`, least: a.least, most: a.most, step: a.step || (a.most - a.least) / 28, fine: a.fine || (a.most - a.least) / 140, ends: a.ends,
         // The vanes' in inches from the landing, which go by the speed too.
         shown: name === 'slow' ? (v) => `${number((v * lift.works.slowing) / Traction.Inch)} in.` : (v) => `${number(k * v, decimals)}${a.unit === '%' ? '%' : ` ${a.unit}`}`, get: () => lift.works.adjusted[name], set: (v) => lift.adjust(name, v), factory: a.set,
       };
     });
   }
 
-  places = [
+  views = [
     ['whole', 'Whole', '0'], ['car', 'Car', '5'], ['doors', 'Operator', '6'], ['top', 'Car top', '7'], ['switches', 'Switches', 'N'], ['landing', 'Landing', '8'], ['pit', 'Pit', '9'], ['safeties', 'Safeties', 'J'],
     ['machine', 'Machine', 'W'], ['brake', 'Brake', 'Y'], ['governor', 'Governor', 'Q'], ['stepper', 'Stepper', ';'], ['set', 'MG set', 'M'], ['controller', 'Controller', 'G'],
   ];
   shortcuts = [
-    ['1 to 4', 'Car calls'], ['Shift+1 Shift+2 Shift+3', 'Hall calls up, from the first, second and third floors'], ['Shift+W Shift+E Shift+R', 'Hall calls down, from the second, third and fourth: the keys under 2, 3 and 4'], ...Desk.Running,
+    ...this.calling, ...Desk.Running,
     [', .', 'Hold: wind the car down or up on the machine’s handwheel, the brake let off'], ['/', 'Hold: let the brake off by hand'], ['X', 'Part the hoist ropes, or mend them'], ...Desk.Viewing,
-    ['0', 'The whole elevator (or double-click)'], ['5 to 9', 'Look at the car, its door operator, its top, the landing, the pit'], ['J, N', 'Look at the car’s safeties, the hoistway switches'], ['W, Y', 'Look at the machine, its brake'], ['Q, ;', 'Look at the governor, the stepper'],
+    ['0', 'The whole elevator (or double-click)'], this.looking, ['J, N', 'Look at the car’s safeties, the hoistway switches'], ['W, Y', 'Look at the machine, its brake'], ['Q, ;', 'Look at the governor, the stepper'],
     ['M, G', 'Look at the motor-generator set, the controller'],
   ];
   get keys() {
     const { lift } = this;
-    return { ...this.commonKeys(), ...Object.fromEntries([1, 2, 3, 4].map((k) => [k, () => lift.press(`car${k}`)])), x: () => lift.configure({ ropes: !this.worn.ropes }) };
+    return { ...this.commonKeys(), x: () => lift.configure({ ropes: !this.worn.ropes }) };
   }
-  shifted = { Digit1: 'hall1U', Digit2: 'hall2U', Digit3: 'hall3U', Digit4: 'hall4D', KeyW: 'hall2D', KeyE: 'hall3D', KeyR: 'hall4D' };
   get held() { return { ...this.commonHeld(), ',': () => 'windDown', '.': () => 'windUp', '/': () => 'lever' }; }
 
   get notes() {
     const { Inch, Fpm, Foot } = Traction, { lift } = this, y = lift.works;
     return {
-      mode: () => ({
-        auto: 'Calls are answered in the order the car comes to them, those up while it goes up and those down on its way back.',
-        independent: 'Only car calls are answered. The doors stay open; hold Close until they are shut.',
-        inspection: 'The car goes only while Up or Down is held at its top, with every door shut, and slowly.',
-        access1: 'Pry the first floor’s door open, or bring the car there with its doors open, and hold Up: the car moves with the doors open until its apron clears the opening.',
-        access4: 'With the fourth floor’s door open, hold Down: the car moves with the doors open until its top is at the floor.',
-      })[lift.settings.mode],
+      mode: () => this.modeNote(', and slowly.'),
       trip: () => {
         const t = this.trip;
         if (!t || t.hand || t.short) return 'Run the car and its ride is measured here, as one would to adjust it.';

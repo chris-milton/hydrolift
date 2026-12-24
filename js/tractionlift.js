@@ -2,13 +2,12 @@
 
 // The traction elevator, whole: the machinery, the relays, the stepper they
 // count floors on, the car's switches and the vanes they pass, and the doors at
-// four landings, run together.
+// every landing, run together.
 const TractionLift = (() => {
-  const T = Traction, { Inch, Floors, Top, Fpm, Pound } = T;
+  const T = Traction, { Inch, Fpm } = T;
   const { abs, max, min, sign } = Math;
   const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
-  const { Step } = Elevator, Every = [0, 1, 2, 3];
-  const Names = ['first', 'second', 'third', 'fourth'];
+  const { Step, Names } = Elevator;
 
   // Where the vanes and cams in the hoistway stand, from each floor.
   const LevelReach = 9 * Inch, Inner = 3 * Inch, DoorZone = 2.75 * Inch;
@@ -33,28 +32,26 @@ const TractionLift = (() => {
 
   const Settings = {
     power: true, carStop: false, topStop: false, pitStop: false,
-    mode: 'auto',  // or independent, inspection, access1, access4
+    mode: 'auto',  // or independent, inspection, and access at the first floor, access1, or the top one
     fire: 'off', fire2: 'off', lightCurtain: true,
     advance: false,  // the doors open as soon as it is in the door zone
   };
 
   class TractionLift extends Elevator {
-    static Floors = Floors;
-    static Names = Names;
     static Marks = { LevelReach, Inner, DoorZone, LevelOn, LevelOff, Limit, FinalLimit };
     static vanes = vanes;
     static settings() { return { ...Settings }; }
 
-    constructor(kind = 'center') {
-      super(Floors, new Traction(), new TractionController());
-      this.settings = TractionLift.settings();
+    // With doors of this kind, and so many floors.
+    constructor(kind = 'center', stops = T.Stops.set, works = new Traction(stops), controller = new TractionController(stops)) {
+      super(works, controller);
+      this.settings = this.constructor.settings();
       this.fit(kind);
     }
 
     get machine() { return this.works; }
     // How far from either end each terminal slowdown switch is.
     get slowdowns() { return Terminals.map((part) => max(LastTerminal, part * this.works.slowing)); }
-    get callRelays() { return TractionLift.CallRelays; }
 
     // Which way the arrows in the car point: the way it is going, or will go
     // on from the landing it stands at; run by hand, the way it is driven.
@@ -77,6 +74,7 @@ const TractionLift = (() => {
       this.last = null;
       this.wasLevel = true;
       this.relevels = 0;
+      this.freed = 0;     // how long the brake has been off the drum, and fed
       this.strained = 0;  // since when it has been driven, its brake off, and not moved
       this.apply();
       // The relays that stand in with the car at rest pull in before anyone
@@ -91,7 +89,7 @@ const TractionLift = (() => {
 
     // Everything back to how it was installed.
     restore() {
-      this.settings = TractionLift.settings();
+      this.settings = this.constructor.settings();
       this.works.settings = Traction.defaults();
       this.works.adjusted = Traction.adjustment();
       for (const r of this.controller.relays) r.forced = '';
@@ -101,7 +99,7 @@ const TractionLift = (() => {
 
     apply() {
       super.apply();
-      this.controller.setDashpots(this.works.adjusted.accel);
+      this.controller.setDashpots?.(this.works.adjusted.accel, this.works.adjusted.wait);
     }
     adjust(name, value) {
       const { least, most } = T.Adjusters[name];
@@ -138,45 +136,49 @@ const TractionLift = (() => {
       for (const r of this.controller.relays) r.forced = '';
       this.configureDoors({ ...this.car.settings, debris, stickyLock });
       // The stepper put where the car is, if it is anywhere.
-      if (abs(this.h - Floors[this.near]) < LevelReach) this.stepper.at = this.stepper.turn = this.near;
+      if (abs(this.h - this.floors[this.near]) < LevelReach) this.stepper.at = this.stepper.turn = this.near;
       this.stepper.lost = false;
       this.wake();
     }
 
     // The switches the relays see, with the car and the stepper where they are.
     switches() {
-      const { settings: s, works: y, stepper } = this, h = y.h;
-      const on = (name) => this.on(name), from = h - Floors[this.near];
+      const { settings: s, works: y, stepper, floors, top } = this, h = y.h, last = floors.length - 1;
+      const on = (name) => this.on(name), from = h - floors[this.near];
       // The leveling switches, on their vanes: on when the car is off level,
       // and off again nearer than that.
       const beyond = (was, off) => off < LevelReach && off > (was ? LevelOff : LevelOn);
       this.below = beyond(this.below, -from);
       this.above = beyond(this.above, from);
-      const locked = Every.map((i) => { const m = this.at(i); return m.doorLock && m.hatchContact; });
-      const access = this.accessFloor, { notch, slow } = vanes(y.slowdown), slowdowns = this.slowdowns;
+      const locked = floors.map((_, i) => { const m = this.at(i); return m.doorLock && m.hatchContact; });
+      const access = this.accessFloor, { notch, slow } = vanes(y.slowdown), slowdowns = this.slowdowns, { wait } = y.adjusted, within = h < top + LevelOn && h > -LevelOn;
       // Whether the car is where a vane before one of the landings, this way,
       // is in its switch.
-      const passing = (way, [from, to]) => Every.some((k) => { const off = way * (Floors[k] - h); return k !== (way > 0 ? 0 : 3) && off <= from && off >= to; });
+      const passing = (way, [from, to]) => floors.some((f, k) => { const off = way * (f - h); return k !== (way > 0 ? 0 : last) && off <= from && off >= to; });
       const calls = {};
-      for (const name of Object.keys(TractionLift.CallRelays)) calls[name] = on(name);
+      for (const name of Object.keys(this.callRelays)) calls[name] = on(name);
       return {
         ...calls,
         power: s.power,
-        stops: !s.carStop && !s.topStop && !s.pitStop, topFinal: h < Top + FinalLimit, bottomFinal: h > -FinalLimit,
+        stops: !s.carStop && !s.topStop && !s.pitStop, topFinal: h < top + FinalLimit, bottomFinal: h > -FinalLimit,
         governor: !y.governorOpen, plank: !y.plank, overload: this.overload,
         interlocks: locked.every(Boolean), gate: this.car.gateSwitch,
         ready: y.setReady > 0.9 && y.set > 0.93 * T.SetSpeed, field: y.fieldProved, lifted: y.brakeLifted,
+        // The loop kept waiting once the brake is off, which is lifted without
+        // it. Off the end landings' leveling vanes and on toward the pit or
+        // the roof, the wait is cut short, or it could roll onto a final limit.
+        past: !within, waiting: wait > 0 && this.freed < wait && within, brakeFirst: wait > 0 && this.freed < wait + 0.1,
         advance: s.advance, doorZone: abs(from) < DoorZone, zone: abs(from) < LevelReach, inner: abs(from) < Inner, below: this.below, above: this.above,
         notchUp: passing(1, notch), notchDown: passing(-1, notch), slowUp: passing(1, slow), slowDown: passing(-1, slow),
-        step: Every.map((k) => abs(stepper.turn - k) < 0.6),  // its wiper bridges two on the way
-        upSlow: slowdowns.map((d) => h < Top - d), downSlow: slowdowns.map((d) => h > d),
-        upLimit: h < Top + Limit, downLimit: h > -Limit,
+        step: floors.map((_, k) => abs(stepper.turn - k) < 0.6),  // its wiper bridges two on the way
+        upSlow: slowdowns.map((d) => h < top - d), downSlow: slowdowns.map((d) => h > d),
+        upLimit: h < top + Limit, downLimit: h > -Limit,
         doorOpen: on('doorOpen'), doorClose: on('doorClose'), cancel: on('cancel') || s.fire2 === 'hold',
         openLimit: this.sim.power && this.control.openLimit, closeLimit: this.sim.power && this.control.closeLimit,
         curtain: this.car.obstructionIn && s.lightCurtain,
         inspection: s.mode === 'inspection', independent: s.mode === 'independent',
         access: access >= 0, accessOk: access >= 0 && locked.every((is, i) => is || i === access),
-        handUp: on('up') && (access !== 0 || h < AccessUp), handDown: on('down') && (access !== 3 || h > Top - AccessDown),
+        handUp: on('up') && (access !== 0 || h < AccessUp), handDown: on('down') && (access !== last || h > top - AccessDown),
         fire: s.fire, fire2: s.fire2,
       };
     }
@@ -189,6 +191,7 @@ const TractionLift = (() => {
       if (y.heat > 1.6) this.overload = true;
       else if (this.overload && y.heat < 0.6) this.overload = false;
       const { notch, way } = controller, wind = this.held.windUp ? 1 : this.held.windDown ? -1 : 0;
+      this.freed = c.BK && y.brakeLifted ? this.freed + dt : 0;
       this.field = way * Fpm * (notch === -2 ? a.land : notch === -1 ? a.level : a.full * TractionController.Steps[notch]);
       const hands = !c.BK && !c.P;
       y.step(dt, { set: s.power ? controller.motor : 'off', speed: this.field, loop: c.P, field: c.FF, brake: c.BK, suicide: !c.U && !c.D,
@@ -206,7 +209,7 @@ const TractionLift = (() => {
       for (const [side, name, way] of [['up', 'SNU', 1], ['down', 'SND', -1]]) {
         if (c[name] && !s[side]) {
           ++s.pulls;
-          if (!this.works.settings.pawl || s.pulls % 3) s.at = clamp(s.at + way, 0, 3);
+          if (!this.works.settings.pawl || s.pulls % 3) s.at = clamp(s.at + way, 0, this.floors.length - 1);
         }
         s[side] = c[name];
       }
@@ -229,19 +232,20 @@ const TractionLift = (() => {
       }
       if (t.state !== 'running') {
         if (driven) {
-          this.trip = { state: 'running', way: c.U ? 1 : -1, from: y.h, start: y.time, floor: this.near, top: 0, peak: 0, gain: 0, loss: 0, slowAt: 0, levelAt: null, levelSpeed: 0, slid: 0, at: y.h, load: y.load,
+          this.trip = { state: 'running', way: c.U ? 1 : -1, from: y.h, start: y.time, floor: this.near, top: 0, back: 0, peak: 0, gain: 0, loss: 0, slowAt: 0, levelAt: null, levelSpeed: 0, slid: 0, at: y.h, load: y.load,
                         slipped: y.slipped, short: !c.RN, hand: c.IN || c.AC };
         }
         return;
       }
       const speed = abs(y.v), quicker = y.a * sign(y.v || t.way);
       t.top = max(t.top, speed);
+      t.back = max(t.back, t.way * (t.from - y.h));
       t.peak = max(t.peak, abs(y.current));
       t.gain = max(t.gain, quicker);
       if (!c.SAF && t.emergency === undefined) t.emergency = y.h;
       if (t.emergency === undefined) t.loss = max(t.loss, -quicker);
       // Where the slowdown starts, from the landing ahead.
-      if (c.ST && !t.slowAt && !this.seen.notchUp && !this.seen.notchDown) t.slowAt = min(...Floors.map((f) => t.way * (f - y.h)).filter((d) => d > 0), 9);
+      if (c.ST && !t.slowAt && !this.seen.notchUp && !this.seen.notchDown) t.slowAt = min(...this.floors.map((f) => t.way * (f - y.h)).filter((d) => d > 0), 9);
       if (c.LZ && c.ST && t.levelAt === null) t.levelAt = speed;
       if (t.levelAt !== null && !c.LN && driven) t.levelSpeed = speed;
       if (driven) t.at = y.h;
@@ -249,7 +253,7 @@ const TractionLift = (() => {
         t.state = 'done';
         t.time = y.time - t.start;
         t.slid = abs(y.h - (t.emergency === undefined ? t.at : t.emergency));
-        t.stop = y.h - Floors[this.near];
+        t.stop = y.h - this.floors[this.near];
         t.gone = abs(y.h - t.from);
         t.reached = abs(t.stop) < LevelReach;
         t.slipped = y.slipped - t.slipped;
@@ -261,7 +265,7 @@ const TractionLift = (() => {
 
     get status() {
       const c = this.contacts, s = this.settings, y = this.works, speed = abs(y.v), moving = y.worm !== 0 || speed > 0.06, way = (y.worm || y.v) > 0 ? 'up' : 'down';
-      const off = abs(y.h - Floors[this.near]) > LevelReach, where = off ? 'between floors' : `at the ${Names[this.near]} floor`;
+      const off = abs(y.h - this.floors[this.near]) > LevelReach, where = off ? 'between floors' : `at the ${Names[this.near]} floor`;
       if (y.settings.ropes && y.v < -0.3) return [y.wedges ? 'The safeties are stopping it' : 'Falling: the ropes have parted', 'bad'];
       if (y.carBufferForce > 1500) return ['Down on the car’s buffer', 'bad'];
       if (y.wedges) return ['Held by the safeties', 'bad'];
@@ -296,11 +300,5 @@ const TractionLift = (() => {
     }
   }
   const recalling = (c) => c.FS && !c.F2;
-
-  // The buttons, and the relays that remember them.
-  TractionLift.CallRelays = {
-    ...Object.fromEntries(Every.map((i) => [`car${i + 1}`, `${i + 1}C`])),
-    ...Object.fromEntries(['1U', '2U', '3U', '2D', '3D', '4D'].map((name) => [`hall${name}`, name])),
-  };
   return TractionLift;
 })();

@@ -21,11 +21,19 @@ const Elevator = (() => {
   return class Elevator {
     static SlowRate = 0.2;
     static Step = Step;
+    static Names = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth'];
 
-    // The landings' heights, from the bottom one, what moves the car, and its
-    // relays.
-    constructor(floors, works, controller) {
+    // What moves the car, which says how high each landing is, and its relays.
+    constructor(works, controller) {
+      const { floors } = works, last = floors.length - 1;
       this.floors = floors;
+      // The buttons, and the relays that remember them: one in the car for each
+      // floor, one at each landing for going up, and one for going down.
+      this.callRelays = Object.fromEntries([
+        ...floors.map((_, k) => [`car${k + 1}`, `${k + 1}C`]),
+        ...floors.slice(0, last).map((_, k) => [`hall${k + 1}U`, `${k + 1}U`]),
+        ...floors.slice(1).map((_, k) => [`hall${k + 2}D`, `${k + 2}D`]),
+      ]);
       this.works = works;
       this.controller = controller;
       this.sim = new Simulation();
@@ -50,6 +58,15 @@ const Elevator = (() => {
     fit(kind) {
       this.sim.fit(kind);
       this.landings.forEach((m, i) => { m.fit(kind); this.idles[i].fit(m); });
+      this.reset();
+    }
+
+    // Set up as another was that had more floors or fewer: loaded and adjusted
+    // like it, but with nothing wrong.
+    setLike(other) {
+      for (const name of ['advance', 'lightCurtain']) this.settings[name] = other.settings[name];
+      this.works.settings.load = other.works.settings.load;
+      for (const name of ['turns', 'adjusted']) if (other.works[name]) this.works[name] = { ...other.works[name] };
       this.reset();
     }
 

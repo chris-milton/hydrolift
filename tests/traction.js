@@ -3,7 +3,7 @@
 // The traction elevator put through its paces: its machinery against the
 // code's figures, ordinary trips, and everything that can go wrong.
 const TractionTests = ({ test, check }) => {
-  const T = Traction, { Inch, Fpm, Pound, Foot, Floors, Top, Gravity } = T, Rated = T.RatedSpeed, Full = T.Adjusters.full.set * Fpm;
+  const T = Traction, { Inch, Fpm, Pound, Foot, Gravity } = T, Floors = T.heights(4), Top = Floors[3], Rated = T.RatedSpeed, Full = T.Adjusters.full.set * Fpm;
   const inches = (v) => `${(v / Inch).toFixed(2)} in.`, fpm = (v) => `${(v / Fpm).toFixed(0)} fpm`;
 
   const start = ({ load = 0, kind = 'center', ...settings } = {}) => {
@@ -46,7 +46,7 @@ const TractionTests = ({ test, check }) => {
     check(T.Adjusters.full.least === 100 && T.Adjusters.full.most * Fpm === Rated, 'speeds');
     check(T.BufferStroke >= (1.15 * Rated) ** 2 / (2 * Gravity) && T.Runby <= 24 * Inch, 'buffers');
     check(2 * T.SheaveRadius >= 40 * T.RopeDiameter, 'sheave');
-    const factor = (T.Ropes * 14500 * Pound) / (T.CarMass + T.Capacity + T.Ropes * 0.36 * Pound / Foot * T.CarRopes);
+    const factor = (T.Ropes * 14500 * Pound) / (T.CarMass + T.Capacity + T.Ropes * 0.36 * Pound / Foot * new T().carRopes);
     check(factor > 9.5, `rope factor of safety ${factor}`);
     return `ropes ${factor.toFixed(1)} times as strong as they need to be`;
   });
@@ -111,7 +111,7 @@ const TractionTests = ({ test, check }) => {
       return stops.length === 4 && shut(l);
     }, 120);
     check(stops.join(' ') === '2▲ 4▼ 3▼ 2▼', stops.join(' '));
-    check(!Object.keys(TractionLift.CallRelays).some((name) => lift.lit(name)), 'a call left');
+    check(!Object.keys(lift.callRelays).some((name) => lift.lit(name)), 'a call left');
     return stops.join(' ');
   });
 
@@ -126,7 +126,7 @@ const TractionTests = ({ test, check }) => {
   });
 
   test('Traction: never both ways at once, and never off with the doors open, whatever is pressed', () => {
-    const lift = start({ load: 900 }), names = [...Object.keys(TractionLift.CallRelays), 'doorOpen', 'doorClose'];
+    const lift = start({ load: 900 }), names = [...Object.keys(lift.callRelays), 'doorOpen', 'doorClose'];
     let seed = 7, runs = 0;
     const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
     for (let k = 0; k < 24000; ++k) {
@@ -320,6 +320,37 @@ const TractionTests = ({ test, check }) => {
       return lift.relevels;
     });
     check(crept[1] > crept[0], crept.join(', '));
+  });
+
+  test('Traction: the longer its motor waits for its power, the further it drifts as the brake lifts', () => {
+    const said = [];
+    // Empty the counterweight takes it up, and full it sinks.
+    for (const [load, call] of [[0, 0], [2500, 2]]) {
+      const drifts = [-0.5, 0, 0.2, 0.5].map((wait) => {
+        const lift = start({ load });
+        lift.adjust('wait', wait);
+        go(lift, 1);
+        rest(lift);
+        const { back } = go(lift, call);
+        check(level(lift, call) && !lift.faults.length, `${wait} s: ${lift.faults.join(', ') || lift.status[0]}`);
+        return back;
+      });
+      check(drifts[0] < 0.05 * Inch && drifts[1] < 0.05 * Inch, `${inches(drifts[1])} with no wait`);
+      check(drifts[2] > 0.5 * Inch && drifts[3] > 2 * drifts[2] && drifts[3] < 6 * Inch, drifts.map(inches).join(', '));
+      said.push(drifts.slice(1).map(inches).join(', '));
+    }
+    return said.join('; ');
+  });
+
+  test('Traction: the wait for its power never rolls it past a final limit, whatever it carries', () => {
+    for (const [load, from, to] of [[3125, 0, 1], [2500, 0, 1], [0, 3, 2]]) {
+      const lift = start({ load });
+      lift.adjust('wait', T.Adjusters.wait.most);
+      if (from) go(lift, from);
+      rest(lift);
+      go(lift, to);
+      check(level(lift, to, 0.6) && !lift.faults.length, `${load} lb: ${lift.faults.join(', ') || lift.status[0]}`);
+    }
   });
 
   test('Traction: with no series field it stalls and says so, and goes on once that is put back', () => {

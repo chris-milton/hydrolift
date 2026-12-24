@@ -15,17 +15,18 @@ const Hydraulics = (() => {
 
   // ---- The car and its jack. ----
 
-  const Pitch = 12 * Foot, Floors = [0, Pitch, 2 * Pitch], Rise = Floors[2];
+  const Pitch = 12 * Foot;
+  // How many landings it may have, and has to begin with.
+  const Stops = { least: 2, most: 4, set: 3 };
+  const heights = (stops) => Array.from({ length: stops }, (_, k) => k * Pitch);
   const PlungerDiameter = 5.5 * Inch, Area = (PI / 4) * PlungerDiameter * PlungerDiameter;
   // The plunger hangs from the car's bolster, this far under its floor, and
   // its stop ring meets the cylinder's head this far over the top landing.
   const Bolster = 0.45, TopRunby = 0.2, Head = -1.0, RingUnder = 0.1;
-  const PlungerLength = -Bolster + Rise + TopRunby - (Head - RingUnder);
   // The buffers stand this far under the car at the bottom landing.
   const BottomRunby = 6 * Inch, BufferStroke = 2.5 * Inch;
-  const CylinderFoot = -Bolster - BottomRunby - BufferStroke - PlungerLength - 0.2;
   const CylinderArea = (PI / 4) * (7.625 * Inch) ** 2;
-  const Capacity = 2500 * Pound, CarMass = 3300 * Pound, PlungerMass = 17 * (Pound / Foot) * PlungerLength;
+  const Capacity = 2500 * Pound, CarMass = 3300 * Pound, PlungerWeight = 17 * (Pound / Foot);
   const PackingFriction = 330, GuideFriction = 170, GuideViscous = 260;
   const BufferRate = 6.5e5, SolidRate = 2e7, SolidDamping = 1.2e5;
 
@@ -111,7 +112,14 @@ const Hydraulics = (() => {
     }
     static turns() { return Object.fromEntries(Object.entries(Adjusters).map(([k, a]) => [k, a.turns])); }
 
-    constructor() {
+    // For so many landings. The plunger is as long as the car goes up, and the
+    // cylinder as deep.
+    constructor(stops = Stops.set) {
+      this.floors = heights(stops);
+      this.rise = this.floors[stops - 1];
+      this.plungerLength = -Bolster + this.rise + TopRunby - (Head - RingUnder);
+      this.plungerMass = PlungerWeight * this.plungerLength;
+      this.cylinderFoot = -Bolster - BottomRunby - BufferStroke - this.plungerLength - 0.2;
       this.settings = Hydraulics.defaults();
       this.turns = Hydraulics.turns();
       this.reset();
@@ -175,12 +183,12 @@ const Hydraulics = (() => {
       if (this.settings.tank !== tank) this.inTank = max(0, this.inTank + TankOil * (this.settings.tank - tank));
     }
 
-    get mass() { return CarMass + PlungerMass + this.load; }
+    get mass() { return CarMass + this.plungerMass + this.load; }
     // The oil the plunger stands in bears some of it.
-    get immersed() { return max(0, Head - (this.h - Bolster - PlungerLength)); }
+    get immersed() { return max(0, Head - (this.h - Bolster - this.plungerLength)); }
     get weight() { return this.mass * Gravity - Density * Gravity * Area * this.immersed; }
     resting() { return this.weight / Area; }
-    get cylinderOil() { return CylinderArea * (Head - CylinderFoot) - Area * this.immersed; }
+    get cylinderOil() { return CylinderArea * (Head - this.cylinderFoot) - Area * this.immersed; }
     get viscosity() { return viscosityAt(this.temperature); }
     get oilLevel() { return this.inTank / TankArea; }  // in the tank, over its floor
     get relief() { return (375 + 55 * (3 - this.turns.RELIEF)) * Psi; }
@@ -301,7 +309,7 @@ const Hydraulics = (() => {
       this.lost += dt * (ground + burst);
 
       // The car, on its plunger, its buffers or its stop ring.
-      const under = -BottomRunby - this.h, over = this.h - Rise - TopRunby;
+      const under = -BottomRunby - this.h, over = this.h - this.rise - TopRunby;
       this.buffer = under > 0 ? max(0, BufferRate * under + (under > BufferStroke ? SolidRate * (under - BufferStroke) - SolidDamping * this.v : -6000 * this.v)) : 0;
       this.ring = over > 0 ? max(0, SolidRate * over + SolidDamping * this.v) : 0;
       const before = this.v;
@@ -389,7 +397,7 @@ const Hydraulics = (() => {
   }
 
   return Object.assign(Hydraulics, {
-    Pitch, Floors, Rise, Area, PlungerDiameter, PlungerLength, Bolster, Head, CylinderFoot, TopRunby, BottomRunby, BufferStroke, Capacity, CarMass, PlungerMass,
+    Pitch, Stops, heights, Area, PlungerDiameter, Bolster, Head, TopRunby, BottomRunby, BufferStroke, Capacity, CarMass,
     Belting, RatedCurrent, TankOil, TankArea, PumpInlet, viscosityAt, Inch, Foot, Pound, Psi, Gallon, Gpm, Fpm,
   });
 })();

@@ -10,12 +10,15 @@
 // the landings toward the car. The building is cut away on the car's side.
 // Sizes are this simulation's own unless they are said to be someone's.
 class Hoistway {
-  // A building gives its floors, where its switches and vanes stand, how deep
-  // its pit is and how high its hoistway goes, how far down the ground is
-  // drawn, how far its walls stand from the rails, and the cam that works the
-  // terminal switches, by its ends' heights on the car.
-  constructor(kind, { floors, marks, pit, top, ground, clear, cam }) {
-    Object.assign(this, { kind, floors, marks, pit, top, ground, cam });
+  // A building gives what moves its car, which has the floors' heights, where
+  // its switches and vanes stand, how deep its pit is and how high its hoistway
+  // goes, how far down the ground is drawn, how far its walls stand from the
+  // rails, and the cam that works the terminal switches, by its ends' heights
+  // on the car. One whose controller is a computer has a tape in place of
+  // vanes.
+  constructor(kind, { works, marks, pit, top, ground, clear, cam, controller, tape = null }) {
+    const { floors } = works;
+    Object.assign(this, { kind, works, floors, marks, pit, top, ground, cam, controller, tape });
     this.root = new Part();
     this.scenes = floors.map((y, floor) => {
       const scene = new Scene(kind);
@@ -43,11 +46,22 @@ class Hoistway {
     this.lamps = {};
 
     this.buildHoistway(behind);
+    this.buildLanterns();
     this.buildCar();
     this.buildPanel();
-    this.buildSwitches();
+    if (tape) this.taped = new TapeDrawing(this, tape);
+    else this.buildVaneSwitches();
+    this.buildTerminals();
     this.build(behind);
+    // How far the light reaches, and from how far off the names of the whole of
+    // it are shown.
+    const { middle, wide, high } = this.frame;
+    this.light = { middle: [...middle, 0.6], radius: Math.hypot(wide, high) * 0.98, deep: Math.max(22, 2 * high), whole: 1.3 * high, beyond: Math.max(26, 2 * high + 4) };
+    this.afar = 11;
   }
+
+  // The buttons at a landing.
+  hallCalls(floor) { return [...(floor < this.floors.length - 1 ? [`hall${floor + 1}U`] : []), ...(floor ? [`hall${floor + 1}D`] : [])]; }
 
   lamp(name, color) { return (this.lamps[name] = Look.lamp(color)); }
   // A button's cap and the ring round it: dull until it lights.
@@ -145,6 +159,20 @@ class Hoistway {
     still.put(Hoistway.Paint.GrayPaint, ...[-0.09, 0.08].map((dz) => Shapes.box(x0, y, zr + dz, x1, y + 0.09, zr + dz + 0.01, 0.001)));
   }
 
+  // In place of each landing's lantern, one for either way it can go on from
+  // there.
+  buildLanterns() {
+    const { plate } = Shapes, y = Entrance.Height + 0.235, last = this.floors.length - 1;
+    this.lanterns = this.scenes.map((scene, floor) => {
+      scene.walls.shapes.delete(scene.lamps.lantern);
+      const up = Look.lamp(Hoistway.ButtonOff), down = Look.lamp(Hoistway.ButtonOff), aside = floor > 0 && floor < last ? 0.065 : 0;
+      const arrow = (x, way) => plate([[-0.036, -0.026 * way], [0.036, -0.026 * way], [0, 0.034 * way]], -0.277, -0.27, { bevel: 0.001 }).move(x, y);
+      if (floor < last) scene.walls.put(up, arrow(-aside, 1));
+      if (floor > 0) scene.walls.put(down, arrow(aside, -1));
+      return { up, down };
+    });
+  }
+
   // ---- The car's frame. ----
 
   buildCar() {
@@ -202,25 +230,28 @@ class Hoistway {
   buildPanel() {
     const { box, plate, rect } = Shapes, { GrayPaint, Bright, Stainless, DialInk, StopRed, Tag, Insulator } = Hoistway.Paint, { car, cab, rails, floors } = this;
     const px = Entrance.Half + 0.2, f = cab.z1 + 0.009, panel = (this.panel = new Part(car));
+    // The floors' buttons one over the other, or where there are more than
+    // three, two and two. Past three rows of them the lamp goes up, and the
+    // panel with it.
+    const across = floors.length < 4 ? 1 : 2, taller = 0.07 * Math.max(0, Math.ceil(floors.length / across) - 3), sy = 1.383 + taller;
     panel.airy = true;
-    panel.put(Stainless, box(px - 0.102, 0.62, cab.z1, px + 0.102, 1.5, f, 0.0014));
-    panel.put(DialInk, box(px - 0.058, 1.335, f - 0.0004, px + 0.058, 1.43, f + 0.001, 0.0004));
-    const digit = (outline) => plate(outline, f + 0.0008, f + 0.0018, { bevel: 0.0001 }).move(px + 0.02, 1.383);
+    panel.put(Stainless, box(px - 0.102, 0.62, cab.z1, px + 0.102, 1.5 + taller, f, 0.0014));
+    panel.put(DialInk, box(px - 0.058, sy - 0.048, f - 0.0004, px + 0.058, sy + 0.047, f + 0.001, 0.0004));
+    const digit = (outline) => plate(outline, f + 0.0008, f + 0.0018, { bevel: 0.0001 }).move(px + 0.02, sy);
     const amber = [1, 0.35, 0.06];
     const sign = (name, ...shapes) => { this.signs[name] = new Part(panel).put(this.lamp(name, amber), ...shapes); };
     this.signs = {};
     sign('floor1', digit([[-0.004, -0.028], [0.005, -0.028], [0.005, 0.028], [-0.001, 0.028], [-0.013, 0.016], [-0.009, 0.011], [-0.004, 0.0165]]));
-    const s = (p, q) => plate([[Math.min(p[0], q[0]) - 0.0042, Math.min(p[1], q[1]) - 0.0042], [Math.max(p[0], q[0]) + 0.0042, Math.min(p[1], q[1]) - 0.0042], [Math.max(p[0], q[0]) + 0.0042, Math.max(p[1], q[1]) + 0.0042], [Math.min(p[0], q[0]) - 0.0042, Math.max(p[1], q[1]) + 0.0042]], f + 0.0008, f + 0.0018, { bevel: 0.0001 }).move(px + 0.02, 1.383);
+    const s = (p, q) => plate([[Math.min(p[0], q[0]) - 0.0042, Math.min(p[1], q[1]) - 0.0042], [Math.max(p[0], q[0]) + 0.0042, Math.min(p[1], q[1]) - 0.0042], [Math.max(p[0], q[0]) + 0.0042, Math.max(p[1], q[1]) + 0.0042], [Math.min(p[0], q[0]) - 0.0042, Math.max(p[1], q[1]) + 0.0042]], f + 0.0008, f + 0.0018, { bevel: 0.0001 }).move(px + 0.02, sy);
     // The seven strokes a figure is made of, and the ones each needs.
     const strokes = { a: [[-0.012, 0.024], [0.012, 0.024]], b: [[0.012, 0.024], [0.012, 0]], c: [[0.012, 0], [0.012, -0.024]], d: [[-0.012, -0.024], [0.012, -0.024]], e: [[-0.012, 0], [-0.012, -0.024]], f: [[-0.012, 0.024], [-0.012, 0]], g: [[-0.012, 0], [0.012, 0]] };
-    ['abged', 'abgcd', 'fgbc'].slice(0, floors.length - 1).forEach((figure, k) => sign(`floor${k + 2}`, ...[...figure].map((name) => s(...strokes[name]))));
-    for (const [name, way] of [['up', 1], ['down', -1]]) sign(name, plate(way > 0 ? [[-0.014, -0.009], [0.014, -0.009], [0, 0.014]] : [[-0.014, 0.009], [0, -0.014], [0.014, 0.009]], f + 0.0008, f + 0.0018, { bevel: 0.0001 }).move(px - 0.028, 1.383 + 0.021 * way));
+    ['abged', 'abgcd', 'fgbc', 'afgcd', 'afgedc', 'abc', 'abcdefg'].slice(0, floors.length - 1).forEach((figure, k) => sign(`floor${k + 2}`, ...[...figure].map((name) => s(...strokes[name]))));
+    for (const [name, way] of [['up', 1], ['down', -1]]) sign(name, plate(way > 0 ? [[-0.014, -0.009], [0.014, -0.009], [0, 0.014]] : [[-0.014, 0.009], [0, -0.014], [0.014, 0.009]], f + 0.0008, f + 0.0018, { bevel: 0.0001 }).move(px - 0.028, sy + 0.021 * way));
     const button = (x, y, name) => {
       panel.put(Bright, Shapes.discAt(x, y, 0.019, f - 0.0005, f + 0.003, { bore: 0.0158 }));
       panel.put(this.lamp(name, Hoistway.ButtonOff), Shapes.discAt(x, y, 0.0155, f - 0.0005, f + 0.0042, { bevel: 0.001 }), Shapes.discAt(x, y, 0.024, f - 0.0005, f + 0.002, { bore: 0.0193 }));
     };
-    // One over the other, or where there are more than three, two and two.
-    floors.forEach((_, k) => (floors.length < 4 ? button(px, 1.165 + 0.07 * k, `car${k + 1}`) : button(px + (k % 2 ? 0.036 : -0.036), 1.165 + 0.07 * (k >> 1), `car${k + 1}`)));
+    floors.forEach((_, k) => (across < 2 ? button(px, 1.165 + 0.07 * k, `car${k + 1}`) : button(px + (k % 2 ? 0.036 : -0.036), 1.165 + 0.07 * (k >> 1), `car${k + 1}`)));
     button(px - 0.036, 1.07, 'doorOpen');
     button(px + 0.036, 1.07, 'doorClose');
     // The fire service key, its hat lamp, and the stop switch.
@@ -248,8 +279,8 @@ class Hoistway {
 
   // ---- What tells the relays where the car is. ----
 
-  buildSwitches() {
-    const { box } = Shapes, { Tag, GrayPaint, Zinc, VanePaint, Rubber } = Hoistway.Paint, { marks } = this, still = new Part(this.root);
+  buildVaneSwitches() {
+    const { box } = Shapes, { Tag, GrayPaint, Zinc, VanePaint } = Hoistway.Paint, { marks } = this, still = new Part(this.root);
     const x = this.rails[0], z = this.middle[1];
     // On the car, by its top: three switches, each passing its own vanes.
     const y = 2.0, unit = { x: x + 0.075, y, lanes: { up: z + 0.17, zone: z + 0.21, down: z + 0.25 } };
@@ -267,9 +298,12 @@ class Hoistway {
       still.put(Zinc, box(x - 0.05, floor + y - 0.26, z + 0.145, x - 0.045, floor + y + 0.26, z + 0.26));
       for (const s of [-0.2, 0.2]) still.put(Zinc, box(x - 0.05, floor + y + s - 0.015, z + 0.05, x - 0.045, floor + y + s + 0.015, z + 0.16));
     }
-    // The terminal switches, on the rail's other side, worked by the ends of
-    // a long cam on the car.
-    const cz = z - 0.2, [foot, top] = this.cam;
+  }
+
+  // The terminal switches, on the rail's other side, worked by the ends of a
+  // long cam on the car.
+  buildTerminals() {
+    const { box } = Shapes, { GrayPaint, Zinc, Rubber } = Hoistway.Paint, x = this.rails[0], cz = this.middle[1] - 0.2, [foot, top] = this.cam;
     this.car.put(Zinc, box(x + 0.02, foot, cz - 0.03, x + 0.024, top, cz + 0.03, 0.001), ...[foot + 0.1, top - 0.1].map((h) => box(x + 0.024, h, cz - 0.015, x + 0.12, h + 0.02, cz + 0.015)));
     // Each is given as its name, where the car is as the cam comes onto it, what
     // it is called, how far aside it stands, whether it is open until then,
@@ -333,7 +367,8 @@ class Hoistway {
       lit(t.name, made || !t.open, 0.8);
       this.lamps[t.name].color = made ? [0.1, 0.8, 0.25] : t.open ? Hoistway.ButtonOff : [0.9, 0.08, 0.05];
     }
-    lit('vane-up', i.below); lit('vane-down', i.above); lit('vane-zone', i.doorZone);
+    if (this.taped) this.taped.pose(lift);
+    else { lit('vane-up', i.below); lit('vane-down', i.above); lit('vane-zone', i.doorZone); }
     const supply = controller.live;
     this.floors.forEach((_, floor) => lit(`floor${floor + 1}`, supply && lift.indicated(floor), 1));
     lit('up', lift.goingUp); lit('down', lift.goingDown);
@@ -346,6 +381,14 @@ class Hoistway {
     this.stopKnob.at(0, 0, this.stopZ + (s.carStop ? -0.007 : 0));
     this.pitButton.at(this.pitStopAt[0] - (s.pitStop ? 0.009 : 0), this.pitStopAt[1], this.pitStopAt[2]);
     this.fireKey.at(this.panelAt[0] - 0.035, 0.915, 0, { off: 0.8, hold: 0, on: -0.8 }[s.fire2]);
+    // Which way passengers are told it will go, at the landing it is coming to
+    // or stands at, by what the elevator goes by.
+    const stops = c.ST || !c.RN;
+    this.lanterns.forEach(({ up, down }, floor) => {
+      const here = stops && lift.indicated(floor);
+      Hoistway.light(up, here && c.HU, [0.95, 0.95, 0.82], [0.3, 0.3, 0.27]);
+      Hoistway.light(down, here && c.HD, [1, 0.1, 0.05], [0.16, 0.03, 0.025]);
+    });
     this.poseWorks(lift, { eye, walls });
     this.room.pose(lift, eye, { walls });
   }
@@ -357,6 +400,7 @@ class Hoistway {
   switchLabels(lift, at) {
     const { h } = lift, out = [], u = this.unit, i = lift.seen;
     for (const t of this.terminals) if (Math.abs(t.at[1] - at[1]) < 1.3) out.push({ text: `${t.title}: ${this.madeIn(i, t.name) ? 'made' : 'open'}`, at: t.at, tone: this.madeIn(i, t.name) ? 'made' : t.open ? undefined : 'open' });
+    if (this.taped) return [...out, ...this.taped.labels(lift, at)];
     out.push({ text: 'leveling and door zone switches', at: [u.x, h + u.y, u.lanes.zone] });
     for (const floor of this.floors) if (Math.abs(floor + u.y - at[1]) < 1.3) {
       out.push({ text: 'level-up vane', at: [this.rails[0] - 0.02, floor + u.y - 0.15, u.lanes.up] }, { text: 'door zone vane', at: [this.rails[0] - 0.02, floor + u.y + 0.03, u.lanes.zone] }, { text: 'level-down vane', at: [this.rails[0] - 0.02, floor + u.y + 0.15, u.lanes.down] });
@@ -406,7 +450,7 @@ class Hoistway {
       car: { at: [mx, h + 1.25, 0.5], wide: 1.5, high: 1.75, turn: 0.42, rise: 0.12, rides: true },
       doors: { at: [handing, h + Entrance.Height + 0.02, 0.1], wide: 0.95, high: 0.6, turn: 0.28, rise: 0.1, rides: true },
       top: { at: [mx, h + Cab.Height + 0.25, mz], wide: 1.35, high: 0.75, turn: 0.55, rise: 0.5, rides: true },
-      switches: { at: [this.rails[0] + 0.03, h + 1.72, mz + 0.12], wide: 0.42, high: 0.5, turn: -0.5, rise: 0.12, rides: true },
+      switches: this.taped ? { at: [this.taped.x + 0.03, h + TapeDrawing.At, this.taped.z], wide: 0.2, high: 0.26, turn: -0.16, rise: 0.06, rides: true } : { at: [this.rails[0] + 0.03, h + 1.72, mz + 0.12], wide: 0.42, high: 0.5, turn: -0.5, rise: 0.12, rides: true },
       landing: { at: [0, near + 1.25, -0.2], wide: 1.4, high: 1.5, turn: Math.PI + 0.35, rise: 0.08 },
       pit: { at: [mx, -0.72, mz], wide: 1.25, high: 0.62, turn: 0.4, rise: 0.22 },
     };
@@ -446,6 +490,20 @@ class Hoistway {
     SetPaint: { color: [0.17, 0.18, 0.19], rough: 0.42, pattern: 4 },
     SlowPaint: { color: [0.42, 0.13, 0.02], rough: 0.5, pattern: 4 },
     Bronze: { color: [0.78, 0.47, 0.18], metal: 1, rough: 0.3 },
+    // The computer's boards and displays, the drive, and the tape.
+    Board: { color: [0.012, 0.085, 0.045], rough: 0.38 },
+    DisplayInk: { color: [0.012, 0.02, 0.008], rough: 0.7 },
+    LampOff: { color: [0.13, 0.13, 0.12], rough: 0.3 },
+    LampGreen: { color: [0.12, 1, 0.25], rough: 0.3, glow: 1 },
+    LampAmber: { color: [1, 0.42, 0.05], rough: 0.3, glow: 1 },
+    LampRed: { color: [1, 0.07, 0.03], rough: 0.3, glow: 1 },
+    DriveCover: { color: [0.46, 0.475, 0.48], rough: 0.45, pattern: 4 },
+    TapeSteel: { color: [0.52, 0.53, 0.55], metal: 1, rough: 0.3 },
+    Hole: { color: [0.004, 0.004, 0.005], rough: 1 },
+    ZoneMagnet: { color: [0.75, 0.5, 0.02], rough: 0.5 },
+    SlowMagnet: { color: [0.55, 0.12, 0.02], rough: 0.5 },
+    PresetMagnet: { color: [0.03, 0.2, 0.55], rough: 0.5 },
+    HeadClear: { color: [0.5, 0.55, 0.6], rough: 0.2, phantom: true },
     Lining: { color: [0.2, 0.13, 0.08], rough: 0.85 },
   };
 }

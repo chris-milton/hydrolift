@@ -6,23 +6,29 @@
 // tank and the pump.
 class Building extends Hoistway {
   static Pit = -1.2192;
-  static Top = Hydraulics.Rise + 3.69;
+  // From the top landing to the roof.
+  static Headroom = 3.69;
 
   // The cam on the car is as long as a floor's switch is to be made for, coming
   // up to it, standing there and going on.
   static Cam = [0.3, 0.3 + 2 * Lift.Marks.FloorReach];
 
-  constructor(kind) {
-    super(kind, { floors: Lift.Floors, marks: Lift.Marks, pit: Building.Pit, top: Building.Top, ground: Hydraulics.CylinderFoot - 0.35, clear: [0.16, 0.16], cam: Building.Cam });
+  // For this elevator: its hydraulics, its controller, and a tape if it has one.
+  constructor(kind, { works, controller, tape = null } = new Lift(kind.key)) {
+    super(kind, { works, marks: Lift.Marks, pit: Building.Pit, top: works.rise + Building.Headroom, ground: works.cylinderFoot - 0.35, clear: [0.16, 0.16], cam: Building.Cam, controller, tape });
   }
 
-  hallCalls(floor) { return [['hall1U'], ['hall2U', 'hall2D'], ['hall3D']][floor]; }
   terminalSwitches() {
+    if (this.tape) {
+      const { rise } = this.works, { Limit, FinalLimit } = this.marks, { up, down, emergency } = HydroComputerLift.Ends;
+      return [['upTerminal', rise - up, 'up terminal slowdown, UT'], ['upEmergency', rise - emergency, 'up emergency slowdown, UTS'], ['upLimit', rise + Limit, 'up limit, UN', 0.018], ['topFinal', rise + FinalLimit, 'final limit', -0.018],
+              ['downTerminal', down, 'down terminal slowdown, DT'], ['downEmergency', emergency, 'down emergency slowdown, DTS', 0.018], ['downLimit', -Limit, 'down limit, DN', -0.018]];
+    }
     // A floor's switch is worked by one end of the cam or the other, as the
     // car comes up to it or down, and is made while the cam is on it.
-    const { Rise } = Hydraulics, { marks, floors } = this, open = true;
-    return [['at3', Rise - marks.FloorReach, 'third floor switch', 0, { open }], ['upSlow', Rise - marks.UpTerminal, 'up terminal slowdown'], ['upLimit', Rise + marks.Limit, 'up limit', 0.018], ['topFinal', Rise + marks.FinalLimit, 'final limit', -0.018],
-            ['at2', floors[1] - marks.FloorReach, 'second floor switch', 0, { open, down: false }],
+    const { rise } = this.works, { marks, floors } = this, open = true;
+    return [['upSlow', rise - marks.UpTerminal, 'up terminal slowdown'], ['upLimit', rise + marks.Limit, 'up limit', 0.018], ['topFinal', rise + marks.FinalLimit, 'final limit', -0.018],
+            ...floors.slice(1).map((floor, k) => [`at${k + 2}`, floor - marks.FloorReach, `${Elevator.Names[k + 1]} floor switch`, 0, { open, down: false }]),
             ['at1', marks.FloorReach, 'first floor switch', 0, { open }], ['downSlow', marks.DownTerminal, 'down terminal slowdown'], ['downLimit', -marks.Limit, 'down limit']];
   }
   madeIn(i, name) { return /^at\d$/.test(name) ? i.at[name[2] - 1] : i[name]; }
@@ -31,18 +37,15 @@ class Building extends Hoistway {
     const H = Hydraulics, { left, right, back } = this, { box } = Shapes;
     // The roof over it.
     new Part(this.root).put(Building.Paint.Concrete, box(left - 0.2, this.top, -0.25 - behind, right + 0.2, this.top + 0.18, back + 0.1, 0.004));
-    this.buildSlowdowns();
+    if (!this.tape) this.buildSlowdowns();
     this.buildBuffers();
     this.buildJack(H);
-    this.room = new MachineRoom(this.root, left - 0.2, back, behind);
+    this.room = new MachineRoom(this.root, left - 0.2, back, behind, this.controller, this.ground);
     this.buildPipe();
-    // What to see all of it by, where the view may go, and how far the light
-    // reaches.
+    // What to see all of it by, and where the view may go.
     const low = this.ground, wide = right + 0.2 - (this.room.x0 - 0.1);
     this.frame = { middle: [(right + this.room.x0) / 2, (this.top + low) / 2], wide: wide / 2 + 0.6, high: (this.top - low) / 2 + 0.6 };
-    this.limits = [[this.room.x0 - 0.3, right + 0.3], [H.CylinderFoot - 0.3, this.top + 0.2], [-2.5, back + 0.3]];
-    this.light = { middle: [...this.frame.middle, 0.6], radius: Math.hypot(this.frame.wide, this.frame.high) * 0.98, deep: 22, whole: 14, beyond: 26 };
-    this.afar = 11;
+    this.limits = [[this.room.x0 - 0.3, right + 0.3], [low + 0.05, this.top + 0.2], [-2.5, back + 0.3]];
   }
 
   // Beside the leveling switches on the car, one for slowing on the way up and
@@ -61,7 +64,7 @@ class Building extends Hoistway {
         still.put(SlowPaint, box(x - 0.045, from, lane - 0.012, x + 0.045, to, lane - 0.0095, 0.0006));
         // Its two arms, from the rail.
         for (const h of [from + 0.03, to - 0.03]) still.put(Zinc, box(x - 0.05, h - 0.013, z + 0.05, x - 0.045, h + 0.013, lane + 0.002, 0.0006), box(x - 0.052, h - 0.013, z + 0.045, x - 0.02, h + 0.013, z + 0.05, 0.0006));
-        return [{ name, title: `${up ? 'up' : 'down'} slowdown vane, ${Lift.Names[k]} floor`, from, to, lane }];
+        return [{ name, title: `${up ? 'up' : 'down'} slowdown vane, ${Elevator.Names[k]} floor`, from, to, lane }];
       });
     });
   }
@@ -87,17 +90,17 @@ class Building extends Hoistway {
 
   buildJack(H) {
     const { box, disc, lathe } = Shapes, { Chrome, Casing, Barrel, OilClear, Casting, Bright, Zinc, Copper, Galvanized, Oil } = Building.Paint, { upright, Pit } = Building;
-    const [x, z] = this.middle, r = H.PlungerDiameter / 2, still = new Part(this.root);
+    const [x, z] = this.middle, r = H.PlungerDiameter / 2, still = new Part(this.root), { plungerLength: long, cylinderFoot: deep } = this.works;
     // The plunger goes with the car; its stop ring is at its foot.
-    this.car.put(Chrome, upright(r, -H.Bolster - H.PlungerLength + 0.02, -H.Bolster, x, z, { segments: 64 }));
-    this.car.put(Casting, upright(r + 0.012, -H.Bolster - H.PlungerLength, -H.Bolster - H.PlungerLength + 0.03, x, z, { segments: 48 }), upright(0.11, -0.47, -0.45, x, z, { segments: 48 }));
+    this.car.put(Chrome, upright(r, -H.Bolster - long + 0.02, -H.Bolster, x, z, { segments: 64 }));
+    this.car.put(Casting, upright(r + 0.012, -H.Bolster - long, -H.Bolster - long + 0.03, x, z, { segments: 48 }), upright(0.11, -0.47, -0.45, x, z, { segments: 48 }));
     // The cylinder, down its cased hole, with its head and packing gland in
     // the pit. Below the pit it can be seen into.
     const out = 0.1095, head = H.Head;
-    still.put(Barrel, upright(out, H.CylinderFoot, Pit - 0.2, x, z, { bore: out - 0.012, segments: 48 }));
-    still.put(Casting, upright(out, H.CylinderFoot - 0.03, H.CylinderFoot, x, z, { segments: 48 }));
-    still.put(OilClear, upright(out - 0.013, H.CylinderFoot + 0.001, Pit - 0.2, x, z, { bore: r + 0.014, segments: 40 }));
-    still.put(Casing, upright(0.2, H.CylinderFoot - 0.2, Pit - 0.2, x, z, { bore: 0.19, segments: 48 }));
+    still.put(Barrel, upright(out, deep, Pit - 0.2, x, z, { bore: out - 0.012, segments: 48 }));
+    still.put(Casting, upright(out, deep - 0.03, deep, x, z, { segments: 48 }));
+    still.put(OilClear, upright(out - 0.013, deep + 0.001, Pit - 0.2, x, z, { bore: r + 0.014, segments: 40 }));
+    still.put(Casing, upright(0.2, deep - 0.2, Pit - 0.2, x, z, { bore: 0.19, segments: 48 }));
     still.put(Casting, upright(out, Pit - 0.2, head - 0.07, x, z, { bore: out - 0.012, segments: 48 }), upright(0.155, head - 0.07, head - 0.045, x, z, { bore: r + 0.004, segments: 48 }),
               upright(0.145, head - 0.045, head - 0.018, x, z, { bore: r + 0.003, segments: 48 }));
     still.put(Copper, upright(r + 0.02, head - 0.018, head, x, z, { bore: r + 0.0008, segments: 48, bevel: 0.004 }));
@@ -143,7 +146,7 @@ class Building extends Hoistway {
   // ---- Where the elevator has it. ----
 
   poseWorks(lift) {
-    for (const name of ['slowUp', 'slowDown']) this.lamps[`vane-${name}`].glow = lift.seen[name] ? 0.9 : 0;
+    if (this.slowing) for (const name of ['slowUp', 'slowDown']) this.lamps[`vane-${name}`].glow = lift.seen[name] ? 0.9 : 0;
     const y = lift.hydraulics, press = Math.max(0, this.bufferTop - (y.h - Hydraulics.Bolster));
     for (const { x, spring, cap, foot } of this.buffers) {
       const top = this.bufferTop - press;
@@ -168,12 +171,13 @@ class Building extends Hoistway {
     add('car', [cab.x1, h + 1.3, cab.z2]);
     add('car frame', [cab.x0 - 0.07, h + 2.66, mz + 0.1]);
     add('guide rail', [rails[1], 5.9, mz]);
-    this.floors.forEach((y, k) => add(`${Lift.Names[k]} floor`, [-0.9, y + 0.02, -1.2]));
+    this.floors.forEach((y, k) => add(`${Elevator.Names[k]} floor`, [-0.9, y + 0.02, -1.2]));
     add('plunger', [mx, Math.max(-0.95, h - 1.2), mz + 0.07]);
     add('cylinder', [mx + 0.1, -2.7, mz]);
     add('cased hole', [mx + 0.19, -4.2, mz]);
     add('buffer', [this.buffers[1].x, -0.8, mz + 0.06]);
     add('controller', room.cabinetAt);
+    if (this.taped) add('steel tape', [this.taped.x, 4.6, this.taped.z]);
     add('power unit', room.unitAt);
     add('traveling cable', [this.cable.x, Math.max(-1, (this.cable.from + h - 0.25 - this.cable.length) / 2), this.cable.z]);
     return out;
@@ -191,10 +195,12 @@ class Building extends Hoistway {
     add(lift.hydraulics.settings.burst ? 'oil line: burst' : 'oil line', lift.hydraulics.settings.burst ? this.burstAt : this.lineAt, lift.hydraulics.settings.burst ? 'open' : undefined);
     add(lift.settings.pitStop ? 'pit stop switch: pushed' : 'pit stop switch', this.pitStopAt, lift.settings.pitStop ? 'open' : undefined);
     add('ladder', this.ladderAt);
+    if (this.taped) add('tape’s spring', this.taped.springAt);
     add('guide shoe rollers', [this.rails[1], h - 0.52, mz]);
     return out;
   }
   switchLabels(lift, at) {
+    if (!this.slowing) return super.switchLabels(lift, at);
     const { x, y, lanes } = this.slowing, vanes = this.slowVanes.map(({ title, from, to, lane }) => ({ text: title, at: [this.rails[0] - 0.02, (from + to) / 2, lane] }));
     return [...super.switchLabels(lift, at), { text: 'slowdown switches', at: [x, lift.h + y, lanes.slowDown] }, ...vanes.filter((v) => Math.abs(v.at[1] - at[1]) < 1.3)];
   }
@@ -210,13 +216,14 @@ class Building extends Hoistway {
   }
 
   places(lift) {
-    const { room } = this, [mx, mz] = this.middle, [vx, vy] = room.valveAt, { cx, foot, top } = room.cabinet;
+    const { room } = this, [mx, mz] = this.middle, [vx, vy] = room.valveAt, { cx, foot, top } = room.cabinet, down = -this.works.cylinderFoot / 2;
     return {
       ...this.commonPlaces(lift),
-      jack: { at: [mx, Hydraulics.CylinderFoot / 2 - 0.15, mz], wide: 1.6, high: 5.1, turn: 0.3, rise: 0.05 },
+      jack: { at: [mx, -down - 0.15, mz], wide: 1.6, high: down + 0.58, turn: 0.3, rise: 0.05 },
       unit: { at: [room.unit.u + 0.12, 0.74, room.unit.cz], wide: 1.05, high: 0.86, turn: 0.3, rise: 0.16 },
       valve: { at: [vx - 0.05, vy + 0.03, room.unit.cz + 0.38], wide: 0.32, high: 0.16, turn: 0.12, rise: 0.12 },
       controller: { at: [cx, (foot + top) / 2, room.cabinet.face], wide: 0.5, high: 0.76, turn: 0.1, rise: 0.06 },
+      ...(room.boards ? { boards: { at: [...room.boards.middle.slice(0, 2), room.cabinet.face], wide: 0.52, high: 0.25, turn: 0, rise: 0 } } : {}),
     };
   }
 

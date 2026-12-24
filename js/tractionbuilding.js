@@ -1,31 +1,34 @@
 'use strict';
 
-// The traction elevator's building: a hoistway of four landings with the
-// counterweight on rails of its own at the left of it, ropes up to the machine
-// room on top, the governor's rope at the right, before each landing the vanes
+// The traction elevator's building: a tall hoistway with the counterweight on
+// rails of its own at the left of it, ropes up to the machine room on top, the governor's rope at the right, before each landing the vanes
 // that notch the stepper and slow the car, and in the pit an oil buffer under
 // the car and another under the counterweight.
 class TractionBuilding extends Hoistway {
   static Pit = -1.45;
-  // Under the machine room's floor, and on it.
-  static Top = 15;
-  static Floor = 15.2;
-  // Above the car's floor, where its ropes are made fast; the counterweight's
-  // height; and how high it hangs with the car at the first floor.
+  // From the top landing to under the machine room's floor.
+  static Headroom = 4.03;
+  // Above the car's floor, where its ropes are made fast; and the
+  // counterweight's height.
   static Hitch = Cab.Height + 0.034 + 0.5;
   static CounterHeight = 2.6;
-  static CounterFoot = Traction.Top - Traction.Bolster;
 
-  constructor(kind) {
-    super(kind, { floors: Traction.Floors, marks: TractionLift.Marks, pit: TractionBuilding.Pit, top: TractionBuilding.Top, ground: TractionBuilding.Pit - 1.1, clear: [0.64, 0.34], cam: [-0.3, 2.25] });
+  // For this elevator: its machinery, its controller, and a tape if it has one.
+  constructor(kind, { works, controller, tape = null } = new TractionLift(kind.key)) {
+    super(kind, { works, marks: TractionLift.Marks, pit: TractionBuilding.Pit, top: works.top + TractionBuilding.Headroom, ground: TractionBuilding.Pit - 1.1, clear: [0.64, 0.34], cam: [-0.3, 2.25], controller, tape });
   }
 
-  hallCalls(floor) { return [['hall1U'], ['hall2U', 'hall2D'], ['hall3U', 'hall3D'], ['hall4D']][floor]; }
+  // The machine room's floor, and how high the counterweight hangs with the car
+  // at the first floor.
+  get roomFloor() { return this.top + 0.2; }
+  get counterFoot() { return this.works.top - Traction.Bolster; }
+
   terminalSwitches() {
     // The slowdown switches go where the car's speed needs them.
-    const { Limit, FinalLimit } = this.marks, { Top } = Traction, names = ['first', 'second', 'third'];
+    const { Limit, FinalLimit } = this.marks, { top } = this.works, names = this.tape ? [] : ['first', 'second', 'third'];
     return [
-      ...names.map((name, k) => [`up${k}`, Top - 0.5, `up slowdown, ${name}`]), ['upLimit', Top + Limit, 'up limit', 0.018], ['topFinal', Top + FinalLimit, 'top final limit', -0.018],
+      ...(this.tape ? [['upTerminal', top - 0.5, 'up terminal slowdown, UT'], ['upEmergency', top - 0.3, 'up emergency slowdown, UTS'], ['downTerminal', 0.5, 'down terminal slowdown, DT'], ['downEmergency', 0.3, 'down emergency slowdown, DTS']] : []),
+      ...names.map((name, k) => [`up${k}`, top - 0.5, `up slowdown, ${name}`]), ['upLimit', top + Limit, 'up limit', 0.018], ['topFinal', top + FinalLimit, 'top final limit', -0.018],
       ...names.map((name, k) => [`down${k}`, 0.5, `down slowdown, ${name}`]), ['downLimit', -Limit, 'down limit', 0.018], ['bottomFinal', -FinalLimit, 'bottom final limit', -0.018],
     ];
   }
@@ -43,16 +46,14 @@ class TractionBuilding extends Hoistway {
     this.buildCounterweight();
     this.buildHitch(mx, mz);
     this.buildSafeties(mz);
-    this.buildLanterns();
-    this.buildVanes(mz);
+    if (this.tape) this.vanes = [];
+    else this.buildVanes(mz);
     this.buildPit(mx, mz);
     this.room = new TractionRoom(this, behind);
     this.buildLines();
-    const low = this.ground, high = TractionBuilding.Floor + 2.75, { x0, x1 } = this.room;
+    const low = this.ground, high = this.roomFloor + 2.75, { x0, x1 } = this.room;
     this.frame = { middle: [(x0 + x1) / 2, (high + low) / 2], wide: (x1 - x0) / 2 + 0.8, high: (high - low) / 2 + 0.7 };
     this.limits = [[x0 - 0.3, x1 + 0.3], [low, high + 0.4], [-2.5, back + 0.3]];
-    this.light = { middle: [...this.frame.middle, 0.6], radius: Math.hypot(this.frame.wide, this.frame.high) * 0.98, deep: 22, whole: 14, beyond: 26 };
-    this.afar = 11;
   }
 
   // The car's rail beside the counterweight hangs on a channel that goes round
@@ -136,20 +137,6 @@ class TractionBuilding extends Hoistway {
     car.put(this.lamp('plank', [0.1, 0.8, 0.25]), disc(0.007, g.z + 0.019, g.z + 0.023, { segments: 14 }).move(cab.x1 - 0.12, -0.28));
   }
 
-  // In place of each landing's lantern, one for either way it can go on from
-  // there.
-  buildLanterns() {
-    const { plate } = Shapes, y = Entrance.Height + 0.235, last = this.floors.length - 1;
-    this.lanterns = this.scenes.map((scene, floor) => {
-      scene.walls.shapes.delete(scene.lamps.lantern);
-      const up = Look.lamp(Hoistway.ButtonOff), down = Look.lamp(Hoistway.ButtonOff), aside = floor > 0 && floor < last ? 0.065 : 0;
-      const arrow = (x, way) => plate([[-0.036, -0.026 * way], [0.036, -0.026 * way], [0, 0.034 * way]], -0.277, -0.27, { bevel: 0.001 }).move(x, y);
-      if (floor < last) scene.walls.put(up, arrow(-aside, 1));
-      if (floor > 0) scene.walls.put(down, arrow(aside, -1));
-      return { up, down };
-    });
-  }
-
   // ---- The vanes that count the floors. ----
 
   // Another set of switches on the car, beside the leveling ones, for four
@@ -231,18 +218,18 @@ class TractionBuilding extends Hoistway {
   // ---- Where the elevator has it. ----
 
   pose(lift, shown) {
-    const off = lift.slowdowns, { Top } = Traction;
+    const off = lift.slowdowns, { top } = this.works;
     for (const t of this.terminals) {
-      const [, way, k] = t.name.match(/^(up|down)(\d)$/) || [];
+      const [, way, which] = t.name.match(/^(up|down)(\d|Terminal|Emergency)$/) || [], k = { Terminal: 0, Emergency: 1 }[which] ?? which;
       if (!way) continue;
-      t.at[1] = t.cam + (way === 'up' ? Top - off[k] : off[k]);
+      t.at[1] = t.cam + (way === 'up' ? top - off[k] : off[k]);
       t.seat.at(0, t.at[1]);
     }
     super.pose(lift, shown);
   }
 
   poseWorks(lift) {
-    const y = lift.works, { h } = y, mz = this.middle[1], foot = TractionBuilding.CounterFoot + y.counterHeight;
+    const y = lift.works, { h } = y, mz = this.middle[1], foot = this.counterFoot + y.counterHeight;
     this.counterweight.at(0, foot);
     const { car, counter, round } = this.ropes, there = !y.settings.ropes;
     for (const part of [car, counter, round, ...this.chalk]) part.visible = there;
@@ -274,29 +261,23 @@ class TractionBuilding extends Hoistway {
       lane.arms.forEach((arm, k) => arm.at(0, k ? to - 0.03 : from + 0.03));
       this.lamps[`vane-${lane.name}`].glow = lift.seen[lane.name] ? 0.9 : 0;
     }
-    // Which way passengers are told it will go, at the landing it is coming to
-    // or stands at, by the stepper.
-    const c = lift.contacts, to = c.ST || !c.RN ? lift.stepper.at : -1;
-    this.lanterns.forEach(({ up, down }, floor) => {
-      Hoistway.light(up, floor === to && c.HU, [0.95, 0.95, 0.82], [0.3, 0.3, 0.27]);
-      Hoistway.light(down, floor === to && c.HD, [1, 0.1, 0.05], [0.16, 0.03, 0.025]);
-    });
   }
 
   // ---- Names, and the places to look from. ----
 
   labels(lift) {
-    const { h } = lift, [, mz] = this.middle, { cab, rails, room } = this, F = TractionBuilding.Floor, out = [];
+    const { h } = lift, [, mz] = this.middle, { cab, rails, room, roomFloor: F } = this, { top } = this.works, out = [];
     const add = (text, at, tone) => out.push({ text, at, tone });
     add('car', [cab.x1, h + 1.3, cab.z2]);
-    add('counterweight', [this.counterX, TractionBuilding.CounterFoot + lift.works.counterHeight + 1.2, mz + 0.5]);
-    add('guide rail', [rails[1], 12.4, mz]);
-    ['first', 'second', 'third', 'fourth'].forEach((name, k) => add(`${name} floor`, [-0.9, this.floors[k] + 0.02, -1.2]));
+    add('counterweight', [this.counterX, this.counterFoot + lift.works.counterHeight + 1.2, mz + 0.5]);
+    add('guide rail', [rails[1], top + 1.43, mz]);
+    this.floors.forEach((y, k) => add(`${Elevator.Names[k]} floor`, [-0.9, y + 0.02, -1.2]));
     if (!lift.works.settings.ropes) add('hoist ropes', [this.ropeTop.car[0], (h + TractionBuilding.Hitch + F) / 2, mz]);
-    add('governor rope', [this.governor.x + this.governor.r, 8.4, this.governor.z]);
+    add('governor rope', [this.governor.x + this.governor.r, top - 2.57, this.governor.z]);
     add('machine', room.machineAt);
     add('controller', room.controllerAt);
-    add('motor-generator set', room.setAt);
+    if (this.taped) add('steel tape', [this.taped.x, top - 4.07, this.taped.z]);
+    add(this.tape ? 'SCR drive' : 'motor-generator set', this.tape ? room.drive.at : room.setAt);
     add('buffers', [this.buffers.car.x, -0.8, mz]);
     add('traveling cable', [this.cable.x, (this.cable.from + h - 0.25 - this.cable.length) / 2, this.cable.z]);
     return out;
@@ -309,6 +290,7 @@ class TractionBuilding extends Hoistway {
     add('governor rope’s tension sheave', [g.at[0] + 0.1, g.at[1], g.at[2]]);
     add(lift.settings.pitStop ? 'pit stop switch: pushed' : 'pit stop switch', this.pitStopAt, lift.settings.pitStop ? 'open' : undefined);
     add('ladder', this.ladderAt);
+    if (this.taped) add('tape’s spring', this.taped.springAt);
     add('guide shoe rollers', [this.rails[1], h - 0.52, mz]);
     return out;
   }
@@ -328,10 +310,11 @@ class TractionBuilding extends Hoistway {
   }
 
   switchLabels(lift, at) {
+    if (this.tape) return super.switchLabels(lift, at);
     const u = this.notching, x = this.rails[0] - 0.02, out = [...super.switchLabels(lift, at), { text: 'notching and slowdown switches', at: [u.x, lift.h + u.y, u.lanes.slowUp] }];
     for (const lane of this.vanes) {
       const [from, to] = this.vaneAt(lane, lift), way = lane.way > 0 ? 'up' : 'down', middle = (from + to) / 2;
-      for (const { floor } of lane.strips) if (Math.abs(floor + middle - at[1]) < 1.3) out.push({ text: `${way} ${lane.slow ? 'slowdown' : 'notching'} vane, ${TractionLift.Names[this.floors.indexOf(floor)]} floor`, at: [x, floor + middle, lane.lane] });
+      for (const { floor } of lane.strips) if (Math.abs(floor + middle - at[1]) < 1.3) out.push({ text: `${way} ${lane.slow ? 'slowdown' : 'notching'} vane, ${Elevator.Names[this.floors.indexOf(floor)]} floor`, at: [x, floor + middle, lane.lane] });
     }
     return out;
   }
@@ -341,7 +324,7 @@ class TractionBuilding extends Hoistway {
   }
 
   ownLabels(lift, [x, h, z], distance) {
-    if (h > TractionBuilding.Floor - 0.25) return this.room.labelsAt(lift, [x, h, z], distance);
+    if (h > this.roomFloor - 0.25) return this.room.labelsAt(lift, [x, h, z], distance);
     if (x > this.cab.x1 - 0.45 && distance < 3 && Math.abs(h - lift.h + 0.4) < 0.45) return this.safetyLabels(lift);
     return h < -0.2 ? this.pitLabels(lift) : null;
   }
@@ -350,7 +333,7 @@ class TractionBuilding extends Hoistway {
     const [, mz] = this.middle, { rails, room, governor: g } = this, common = this.commonPlaces(lift);
     return {
       ...common,
-      switches: { ...common.switches, turn: -0.3 },
+      switches: { ...common.switches, ...(this.tape ? {} : { turn: -0.3 }) },
       pit: { ...common.pit, at: [(this.counterX + this.right) / 2, -0.8, mz], wide: 1.7 },
       safeties: { at: [rails[1] - 0.06, lift.h - 0.36, mz + 0.15], wide: 0.34, high: 0.26, turn: 0.35, rise: 0.06, rides: true },
       ...room.places(),

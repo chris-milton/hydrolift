@@ -3,7 +3,7 @@
 // The drawing against what the elevator does: what is seen to touch is what
 // touches in the simulation. Nothing is drawn here, only posed.
 function DrawingTests({ test, check }) {
-  const H = Hydraulics, near = (a, b, within, what) => check(Math.abs(a - b) <= within, `${what}: ${a.toFixed(4)}, not ${b.toFixed(4)}`);
+  const H = Hydraulics, { rise: Rise, plungerLength: Long, cylinderFoot: Deep } = new H(), near = (a, b, within, what) => check(Math.abs(a - b) <= within, `${what}: ${a.toFixed(4)}, not ${b.toFixed(4)}`);
   const eye = [2, 3, 9];
   const every = (part, each, world = Matrix.identity()) => {
     if (!part.visible) return;
@@ -24,7 +24,7 @@ function DrawingTests({ test, check }) {
     test(`Everything stands somewhere, with ${kind.key} doors, wherever the car is`, () => {
       const building = new Building(kind), lift = new Lift(kind.key);
       let points = 0;
-      for (const h of [-0.2, 0, 1.8, 1.9, H.Pitch, 1.6 * H.Pitch, H.Rise, H.Rise + 0.2]) {
+      for (const h of [-0.2, 0, 1.8, 1.9, H.Pitch, 1.6 * H.Pitch, Rise, Rise + 0.2]) {
         lift.hydraulics.h = h;
         lift.near = lift.nearest(h);
         building.pose(lift, { eye });
@@ -53,7 +53,7 @@ function DrawingTests({ test, check }) {
     const marks = Lift.Marks, [foot, top] = Building.Cam;
     const at = Object.fromEntries(building.terminals.map((t) => [t.name, t.at[1]])), made = (name, h) => { put(h); return building.madeIn(lift.seen, name); };
     for (const [name, end, where] of [
-      ['at3', top, H.Rise - marks.FloorReach], ['upSlow', top, H.Rise - marks.UpTerminal], ['upLimit', top, H.Rise + marks.Limit], ['topFinal', top, H.Rise + marks.FinalLimit], ['at1', foot, marks.FloorReach], ['downSlow', foot, marks.DownTerminal], ['downLimit', foot, -marks.Limit],
+      ['at3', top, Rise - marks.FloorReach], ['upSlow', top, Rise - marks.UpTerminal], ['upLimit', top, Rise + marks.Limit], ['topFinal', top, Rise + marks.FinalLimit], ['at1', foot, marks.FloorReach], ['downSlow', foot, marks.DownTerminal], ['downLimit', foot, -marks.Limit],
       // The middle floor's by either end, coming up to it and coming down.
       ['at2', top, H.Pitch - marks.FloorReach], ['at2', foot, H.Pitch + marks.FloorReach],
     ]) {
@@ -61,17 +61,17 @@ function DrawingTests({ test, check }) {
       check(made(name, where - 0.002) !== made(name, where + 0.002), `${name} does not change there`);
     }
     // A floor's arm is pushed over while the cam is on it, and upright else.
-    for (const [h, on] of [[H.Pitch, true], [1.5 * H.Pitch, false], [H.Rise, false]]) { put(h); check((building.terminals.find((t) => t.name === 'at2').arm.local[1] !== 0) === on, `the second floor’s arm, with the car at ${h}`); }
+    for (const [h, on] of [[H.Pitch, true], [1.5 * H.Pitch, false], [Rise, false]]) { put(h); check((building.terminals.find((t) => t.name === 'at2').arm.local[1] !== 0) === on, `the second floor’s arm, with the car at ${h}`); }
   });
 
   test('The plunger bears on the car, and its stop ring meets the head at the end of its run', () => {
     put(0);
     const [foot, top] = reach(building.car, Chrome);
     near(top, -H.Bolster, 1e-3, 'its top');
-    near(top - foot + 0.02, H.PlungerLength, 2e-3, 'its length');
-    check(foot > H.CylinderFoot && foot - H.BottomRunby - H.BufferStroke > H.CylinderFoot, 'it goes through the bottom of the cylinder');
+    near(top - foot + 0.02, Long, 2e-3, 'its length');
+    check(foot > Deep && foot - H.BottomRunby - H.BufferStroke > Deep, 'it goes through the bottom of the cylinder');
     // The ring's top, at the foot of the plunger, under the head's flange.
-    near(H.Rise + H.TopRunby - H.Bolster - H.PlungerLength + 0.03, H.Head - 0.07, 1e-9, 'the ring');
+    near(Rise + H.TopRunby - H.Bolster - Long + 0.03, H.Head - 0.07, 1e-9, 'the ring');
   });
 
   test('The buffers stand their runby under the car, and give as it comes down on them', () => {
@@ -169,7 +169,7 @@ function DrawingTests({ test, check }) {
   test('Every button drawn lights with its own call, and no other', () => {
     const lift = new Lift(), { ButtonLit } = Building;
     const { car1, car2, car3, doorOpen, doorClose } = building.lamps, drawn = { car1, car2, car3, doorOpen, doorClose, ...Object.fromEntries(building.scenes.flatMap((s) => s.calls.map(({ name, lamp }) => [name, lamp]))) };
-    check(Object.keys(Lift.CallRelays).every((name) => drawn[name]) && Object.keys(drawn).length === 9, 'not every button is drawn');
+    check(Object.keys(lift.callRelays).every((name) => drawn[name]) && Object.keys(drawn).length === 9, 'not every button is drawn');
     const lit = () => { building.pose(lift, { eye }); return Object.keys(drawn).filter((k) => drawn[k].glow > 0 && drawn[k].color === ButtonLit).join(); };
     check(lit() === '', `${lit()} lit with nothing pressed`);
     for (const name of Object.keys(drawn)) {

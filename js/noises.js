@@ -133,7 +133,7 @@ class Noises {
   }
 
   hearMachine() {}
-  static of(lift) { return lift instanceof TractionLift ? new TractionNoises(lift) : new HydraulicNoises(lift); }
+  static of(lift) { return lift instanceof TractionComputerLift ? new DriveNoises(lift) : lift instanceof TractionLift ? new TractionNoises(lift) : new HydraulicNoises(lift); }
 }
 
 class HydraulicNoises extends Noises {
@@ -165,15 +165,20 @@ class HydraulicNoises extends Noises {
 }
 
 class TractionNoises extends Noises {
-  hearMachine(y) {
-    const { SetSpeed, SetCurrent, RatedCurrent, Ratio, SheaveRadius } = Traction, Synchronous = 60 * Math.PI, turn = 2 * Math.PI;
-    // The motor-generator set: its motor's hum, and its fans and slots, which
-    // climb as it runs up and take a while to run down.
-    const set = y.set / SetSpeed, whole = set * set;
+  // What feeds the hoist motor. Here it is the motor-generator set: its
+  // motor's hum, and its fans and slots, which climb as it runs up and take a
+  // while to run down.
+  hearSupply(y) {
+    const { SetSpeed, SetCurrent } = Traction, Synchronous = 60 * Math.PI, turn = 2 * Math.PI, set = y.set / SetSpeed, whole = set * set;
     this.hum('setHum', this.slipping(y.set, Synchronous, y.setAmps > 0) * Math.min(1, 0.25 + 0.13 * (y.setAmps / SetCurrent)));
     this.hum('rotor', whole, y.set / turn);
     this.hum('whine', whole, (24 * y.set) / turn);
     this.hum('wind', whole, 200 + 500 * set);
+  }
+
+  hearMachine(y) {
+    const { RatedCurrent, Ratio, SheaveRadius } = Traction, turn = 2 * Math.PI;
+    this.hearSupply(y);
     // The hoist motor, by how fast it turns and what it draws, and its worm.
     const turns = Math.abs(y.worm) / turn, quick = Math.min(1, turns / 12);
     this.hum('armature', quick * Math.min(1, 0.25 + 0.6 * Math.abs(y.current / RatedCurrent)), 60 + 26 * turns);
@@ -192,6 +197,18 @@ class TractionNoises extends Noises {
     this.hit('home', y.wedges > 0, 'safeties', 'bang', speed);
     this.hit('parted', y.settings.ropes, 'machine', 'bang', 1);
     this.hit('carBuffer', y.h < -Traction.Runby, 'pit', 'bang', speed);
-    this.hit('counterBuffer', y.w < -Traction.Top - Traction.Runby, 'pit', 'bang', counter);
+    this.hit('counterBuffer', y.w < -y.top - Traction.Runby, 'pit', 'bang', counter);
+  }
+}
+
+// With an SCR drive nothing turns but its fan. It gives the motor current in
+// six pulses to each cycle of the supply, and the motor and the drive's
+// transformer both sing with them, the louder the more it draws.
+class DriveNoises extends TractionNoises {
+  hearSupply({ drive, current }) {
+    const pulsing = drive.gating ? Math.min(1.2, 0.12 + 0.6 * Math.abs(current / Traction.RatedCurrent)) : 0;
+    this.hum('pulses', pulsing);
+    this.hum('choke', pulsing);
+    this.hum('driveFan', drive.gating ? 1 : 0);
   }
 }

@@ -20,8 +20,8 @@ const NoiseTests = ({ test, check }) => {
   const started = (Kind) => { const lift = new Kind(), noises = Noises.of(lift); noises.listen(); return [lift, noises]; };
   const rings = (heard, which) => heard.filter(({ name }) => name === which).map(({ name, floor }) => `${name} ${floor + 1}`).join(', ');
 
-  for (const Kind of [Lift, TractionLift]) {
-    const traction = Kind === TractionLift, which = traction ? 'Traction' : 'Hydraulic', top = traction ? 4 : 3;
+  for (const Kind of [Lift, TractionLift, HydroComputerLift, TractionComputerLift]) {
+    const traction = new Kind() instanceof TractionLift, stepped = Kind === TractionLift, which = `${traction ? 'Traction' : 'Hydraulic'}${Kind.name.includes('Computer') ? ' computer' : ''}`, top = traction ? 4 : 3;
 
     test(`${which}: every relay is heard each time it pulls in, and nothing before it is called`, () => {
       const [lift, noises] = started(Kind);
@@ -30,7 +30,7 @@ const NoiseTests = ({ test, check }) => {
       const count = (...names) => heard.filter(({ name }) => names.includes(name)).length;
       const magnets = lift.controller.magnets.reduce((sum, r) => sum + r.operations, 0), released = heard.filter(({ name, place }) => name === 'click' && place === 'stepper').length;
       check(count('click', 'slam', 'notch') - released === pulled, `${count('click', 'slam', 'notch') - released} heard of ${pulled}`);
-      check(count('notch') === magnets && (magnets > 0) === traction, `${count('notch')} notches for ${magnets}`);
+      check(count('notch') === magnets && (magnets > 0) === stepped, `${count('notch')} notches for ${magnets}`);
       return `${pulled} pulled in`;
     });
 
@@ -69,7 +69,7 @@ const NoiseTests = ({ test, check }) => {
     });
 
     test(`${which}: everything heard has a sound and a place, whatever goes wrong`, () => {
-      const names = new Set(), places = new Set(), building = traction ? new TractionBuilding(Entrance.all[0]) : new Building(Entrance.all[0]);
+      const names = new Set(), places = new Set(), building = new (traction ? TractionBuilding : Building)(Entrance.all[0], new Kind());
       const wrong = traction ? [{ ropes: true }, { wear: 1, grooves: 1 }, { brakeStuck: true, lining: 1 }] : [{ burst: true, rupture: false }, { burst: true }, { tank: 0.3 }, { belts: true }];
       for (const failing of wrong) {
         const [lift, noises] = started(Kind);

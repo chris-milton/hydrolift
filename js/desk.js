@@ -26,9 +26,35 @@ class Desk {
   }
   static pounds(v) { return `${Desk.number(v / Traction.Pound)} lb`; }
   static amount(v) { return v < 0.005 ? 'none' : `${Desk.number(100 * v)}%`; }
-  static Ordinals = ['1st', '2nd', '3rd', '4th'];
+  static Numbers = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight'];
+  static Ordinals = ['1st', '2nd', '3rd', '4th', '5th', '6th', '7th', '8th'];
+
+  // What it is controlled by: relays, or a computer.
+  control = 'relay';
 
   constructor(lift) { this.lift = lift; }
+  get id() { return `${this.key} ${this.control}`; }
+  get stops() { return this.lift.floors.length; }
+
+  // How it is run. Hoistway access is from the bottom landing or the top one.
+  get modes() {
+    const { stops } = this;
+    return [['auto', 'Automatic'], ['independent', 'Independent service'], ['inspection', 'Inspection, from the car’s top'], ['access1', 'Hoistway access, first floor'], [`access${stops}`, `Hoistway access, ${Elevator.Names[stops - 1]} floor`]];
+  }
+  modeNote(inspecting) {
+    const { stops } = this;
+    return {
+      auto: 'Calls are answered in the order the car comes to them, those up while it goes up and those down on its way back.',
+      independent: 'Only car calls are answered. The doors stay open; hold Close until they are shut.',
+      inspection: `The car goes only while Up or Down is held at its top, with every door shut${inspecting}`,
+      access1: 'Pry the first floor’s door open, or bring the car there with its doors open, and hold Up: the car moves with the doors open until its apron clears the opening.',
+      [`access${stops}`]: `With the ${Elevator.Names[stops - 1]} floor’s door open, hold Down: the car moves with the doors open until its top is at the floor.`,
+    }[this.lift.settings.mode];
+  }
+  get hint() { return `Drag to turn it · scroll to zoom in on a part · 1 ${this.stops > 2 ? 'to' : 'and'} ${this.stops} send the car · F1 for the keys`; }
+  // The places to look at and their keys, but for those whose figures are
+  // floors'.
+  get places() { return this.views.map(([place, label, k]) => [place, label, Number(k) && k <= this.stops ? '' : k]); }
 
   // The things in a page's lines, short to write.
   get c() { return this.lift.contacts; }
@@ -91,6 +117,33 @@ class Desk {
     return 'Turn the phase I key and the car is recalled to the first floor.';
   }
 
+  // The keys for calls: the figures from the car, and with Shift from the
+  // landings, up, those for down being the keys under the figures.
+  static Under = ['', '', 'W', 'E', 'R', 'T', 'Y', 'U', 'I'];
+  get calling() {
+    const { stops: n } = this, { Under } = Desk, names = Elevator.Names;
+    const keys = (from, to) => (n === 2 ? `Shift+${from}` : `Shift+${from}${n > 3 ? ' to' : ''} Shift+${to}`);
+    return [
+      [n > 2 ? `1 to ${n}` : '1 2', 'Car calls'],
+      [keys(1, n - 1), n > 2 ? `Hall calls up, from the first floor to the ${names[n - 2]}` : 'Hall call up, from the first floor'],
+      [keys('W', Under[n]), n > 2 ? `Hall calls down, from the second floor to the ${names[n - 1]}: the keys under 2 to ${n}` : 'Hall call down, from the second floor: the key under 2'],
+    ];
+  }
+  // By where the key is, since what it types with Shift differs by keyboard.
+  get shifted() {
+    const { stops: n } = this, out = {};
+    for (let k = 1; k <= n; ++k) {
+      out[`Digit${k}`] = `hall${k}${k < n ? 'U' : 'D'}`;
+      if (k > 1) out[`Key${Desk.Under[k]}`] = `hall${k}D`;
+    }
+    return out;
+  }
+  // The places that figures stand for, as far as they are not floors'.
+  get looking() {
+    const left = [[5, 'the car'], [6, 'its door operator', 'the car’s door operator'], [7, 'its top', 'the car’s top'], [8, 'the landing'], [9, 'the pit']].filter(([k]) => k > this.stops);
+    return [left.length > 2 ? `${left[0][0]} to 9` : left.map(([k]) => k).join(' '), `Look at ${left.map(([, what, first], i) => (i ? what : first || what)).join(', ')}`];
+  }
+
   // What the keys do on any elevator, as listed for the reader and as done.
   // The page adds those that work the view.
   static Running = [
@@ -104,12 +157,11 @@ class Desk {
     ['\\', 'Sound on or off'], ['[ ]', 'Quieter, louder'],
     ['+ −', 'Zoom in, out (or scroll, toward the pointer)'], ['F1, ?', 'Show or hide these keys'],
   ];
-  // Those with Shift, a call at a landing each, are `shifted`, by where the key
-  // is, since what it types then differs by keyboard.
   commonKeys() {
     const { lift } = this, Things = ['none', 'hand', 'gauge'], modes = this.modes.map(([mode]) => mode);
     const next = (list, v) => list[(list.indexOf(v) + 1) % list.length], flip = (name) => () => lift.set(name, !lift.settings[name]);
     return {
+      ...Object.fromEntries(lift.floors.map((_, k) => [k + 1, () => lift.press(`car${k + 1}`)])),
       s: flip('carStop'), p: flip('power'), e: flip('lightCurtain'), i: () => lift.set('mode', next(modes, lift.settings.mode)),
       h: (e) => this.load((e.shiftKey ? -250 : 250) * Traction.Pound), b: () => this.obstruct(next(Things, lift.car.obstruction)),
     };
