@@ -19,10 +19,12 @@ class Relay {
     this.wait = 0;
     this.travel = 0;  // of its armature, for the drawing
     this.operations = 0;
+    this.since = 0;  // it last moved
   }
   // The coil fed or not for this long.
   step(dt, fed) {
     this.fed = fed;
+    this.since += dt;
     const want = this.forced ? this.forced === 'in' : fed;
     if (want === this.in) {
       this.wait = 0;
@@ -30,7 +32,7 @@ class Relay {
       this.wait += dt;
       if (this.forced || this.wait >= (want ? this.pick : this.drop)) {
         this.in = want;
-        this.wait = 0;
+        this.wait = this.since = 0;
         if (want) ++this.operations;
       }
     }
@@ -143,7 +145,7 @@ const Controller = (() => {
       ['DR', 'Doors proved, or bypassed for hoistway access', (c, i) => i.live && c.SAF && ((c.IL && c.CG) || (c.AC && i.accessOk))],
       ['RN', 'Run', (c, i) => i.live && c.DR && !byHand(c) && !c.DO && (c.RN || !here(c)) && (c.UP || c.DN) && !(c.ST && c.LZ), { pick: 0.04, drop: 0.03 }],
       ['ST', 'Stop: it is coming to a floor with a call, or to the top or bottom one', (c, i) => i.live && c.SAF && ((c.RN && (stopHere(c, i) || (c.HM && !c.DA && i.slowDown) || (c.UP && !i.upSlow) || (c.DN && !i.downSlow)))
-        || (c.ST && (c.RN || c.P || c.DL || (c.LZ && (c.LU || c.LD))))), { pick: 0.02 }],
+        || (c.ST && (c.RN || c.P || c.DL || (c.LZ && !c.LV)))), { pick: 0.02 }],
       ['AW', 'Between floors: slow to let go, and only while it is still in can the next floor’s switch stop the car', (c, i) => i.live && c.RN && !i.at.some(Boolean), { drop: 0.12 }],
       ['HM', 'Stopped between floors with nowhere to go: down to the next', (c, i) => i.live && c.DR && !c.LZ && !byHand(c) && !low(c) && (c.HM || (!c.UP && !c.DN)), { pick: 2, timer: 'on' }],
     ],

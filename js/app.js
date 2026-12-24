@@ -125,6 +125,55 @@
   const reset = () => { lift.restore(); desk.obstruct('none'); };
   const clear = () => lift.clearFaults();
 
+  // ---- Its sound. ----
+
+  // A browser lets a page make none until it has been clicked on or a key
+  // pressed, so it starts with the first of either.
+  const Player = window.AudioContext && { on: kept.get('sound', true), volume: kept.get('volume', 0.6), sound: null, resting: 0 };
+  const heard = {};
+  const begin = () => {
+    if (!Player?.on) return;
+    if (!Player.sound) Player.sound = new Sound(new AudioContext(), Player.volume);
+    if (Player.sound.context.state === 'suspended') Player.sound.context.resume().catch(() => { /* not yet, then */ });
+  };
+  for (const type of ['pointerdown', 'pointerup', 'keydown']) document.addEventListener(type, begin, true);
+  const setSound = (on) => {
+    if (!Player) return;
+    kept.set('sound', (Player.on = on));
+    if (on) begin();
+    else Player.sound?.context.suspend();
+    refresh();
+  };
+  const setVolume = (level) => {
+    if (!Player) return;
+    kept.set('volume', (Player.volume = Math.round(100 * Math.min(1, Math.max(0, level))) / 100));
+    if (Player.sound) Player.sound.volume = Player.volume;
+    if (!Player.on) setSound(true);
+    refresh();
+  };
+  // What the elevator has done since the last frame, as heard from where it is
+  // seen. Once it has been at rest a while, with nothing left ringing, the
+  // sound is put to sleep.
+  const hear = () => {
+    const { sound, on } = Player || {};
+    if (!sound) return;
+    const now = (heard[desk.key] = heard[desk.key] || Noises.of(lift)).listen();
+    if (!on) return;
+    if (lift.running && sound.context.state === 'suspended') sound.context.resume().catch(() => {});
+    clearTimeout(Player.resting);
+    if (!lift.running) Player.resting = setTimeout(() => { if (!lift.running) sound.context.suspend(); }, 4000);
+    const { turn } = camera ? camera.now : { turn: 0 };
+    sound.play(now, { rate: lift.slow ? Elevator.SlowRate : 1, ...(camera && { places: building.places(lift), eye: camera.eye, distance: camera.distance, right: [Math.cos(turn), 0, -Math.sin(turn)] }) });
+  };
+  if (Player) {
+    $('sound').onclick = () => setSound(!Player.on);
+    $('volume').oninput = (e) => setVolume(Number(e.target.value));
+    bind(() => Player.on, (on) => { $('sound').setAttribute('aria-pressed', on); $('loudness').hidden = !on; });
+    bind(() => Player.volume, (v) => { $('volume').value = v; });
+  } else {
+    $('sound').parentElement.remove();
+  }
+
   // The panel put together for the elevator chosen, in place of the other's.
   const panel = $('panel');
   for (const b of document.querySelectorAll('[data-show]')) {
@@ -330,12 +379,13 @@
 
   const Common = {
     backspace: clear, r: reset, ' ': pause, t: slowly, f: ride, a: () => toggleShow('labels'), v: () => toggleShow('phantom'), u: () => toggleShow('cab'), z: () => toggleShow('walls'), d: () => toggleShow('shadows'),
+    '\\': () => setSound(!Player?.on), '[': () => setVolume(Player?.volume - 0.05), ']': () => setVolume(Player?.volume + 0.05),
     '+': () => zoomBy(1 / 1.5), '=': () => zoomBy(1 / 1.5), '-': () => zoomBy(1.5), '?': toggleHelp, f1: toggleHelp,
   };
   let commands = {}, hands = {};
   const holding = {};
   // These may be held down to go on.
-  const Repeats = new Set(['h', 'q', '+', '=', '-']);
+  const Repeats = new Set(['h', 'q', '+', '=', '-', '[', ']']);
   document.addEventListener('keydown', (e) => {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     const k = e.key.toLowerCase();
@@ -498,6 +548,7 @@
     camera?.follow(lift.h);
     const easing = camera ? camera.ease(Math.min(seconds, 0.05)) : false;
     paint();
+    hear();
     if (moving) keepUp(seconds);
     moving = lift.running || easing;
     if (moving) due = requestAnimationFrame(tick);
@@ -549,5 +600,5 @@
   refresh();
 
   // For the tests, and for looking into it from the console.
-  window.elevator = { renderer, show, paint, goTo, choose, get desk() { return desk; }, get lift() { return lift; }, get camera() { return camera; }, get building() { return building; } };
+  window.elevator = { renderer, show, paint, goTo, choose, Player, get desk() { return desk; }, get lift() { return lift; }, get camera() { return camera; }, get building() { return building; } };
 }

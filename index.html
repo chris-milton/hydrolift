@@ -25,6 +25,10 @@
       <button type="button" data-show="shadows" title="Shadows: turn them off if the picture is slow (D)">Shadows</button>
     </div>
     <button type="button" id="ride" title="Keep the view with the car (F)">Ride along</button>
+    <div class="group" role="group" aria-label="Sound">
+      <button type="button" id="sound" title="Sound (\)">Sound</button>
+      <label id="loudness" title="Volume ([ and ])"><input type="range" id="volume" min="0" max="1" step="0.01" aria-label="Volume"></label>
+    </div>
   </div>
   <p id="pace" aria-live="polite"></p>
   <p id="hint"></p>
@@ -183,6 +187,8 @@
 <script src="js/traction.js"></script>
 <script src="js/tractionrelays.js"></script>
 <script src="js/tractionlift.js"></script>
+<script src="js/noises.js"></script>
+<script src="js/sound.js"></script>
 <script src="js/hoistway.js"></script>
 <script src="js/relayrack.js"></script>
 <script src="js/building.js"></script>

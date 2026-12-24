@@ -66,7 +66,7 @@ const Lift = (() => {
       this.apply();
       // The relays that stand in with the car at rest pull in before anyone
       // looks.
-      for (let k = 0; k < 200; ++k) this.controller.step(Step, (this.seen = this.switches(Step)));
+      for (let k = 0; k < 400; ++k) this.controller.step(Step, (this.seen = this.switches(Step)));
       for (const r of this.controller.relays) r.operations = 0;
       this.wake();
     }

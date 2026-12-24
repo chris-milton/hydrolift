@@ -86,7 +86,7 @@ const TractionController = (() => {
       ['FP', 'Hoist motor’s field proved', (c, i) => i.live && i.field],
       ['RN', 'Run', (c, i) => i.live && c.DR && c.GR && !c.FT && !byHand(c) && !c.DO && (c.RN || (!here(c) && inStep(c))) && (c.UP || c.DN) && !(c.ST && c.LZ), { pick: 0.04, drop: 0.03 }],
       ['ST', 'Stop: the stepper has come to a floor with a call', (c, i) => i.live && c.SAF && ((c.RN && (stopHere(c) || (c.U && !i.upSlow[2]) || (c.D && !i.downSlow[2])))
-        || (c.ST && (c.RN || c.U || c.D || (c.LZ && (c.LU || c.LD))))), { pick: 0.02 }],
+        || (c.ST && (c.RN || c.U || c.D || (c.LZ && !c.LV)))), { pick: 0.02 }],
     ],
     [...Every.map(carCall), ...Every.map(floor)],
     [

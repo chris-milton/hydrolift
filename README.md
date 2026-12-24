@@ -32,6 +32,7 @@ git clone --recurse-submodules https://github.com/chris-milton/hydrolift.git
 | Keep the view with the car | `F` |
 | Part labels | `A` |
 | Shadows, off for a slower graphics card | `D` |
+| Sound on or off, quieter, louder | `\`, `[`, `]` |
 
 The hydraulic one's own:
 
@@ -82,6 +83,12 @@ The traction one's own:
 
 The doors, advance opening, load, inspection, hoistway access and fire service are as on the hydraulic one.
 
+## What is heard
+
+Each sound comes from the part that makes it, at the moment it moves: every relay as it pulls in and drops out, the contactors, the motors by their speed and current, the pump by its pressure, oil through the valve, the brake, the stepper, the door operator, the locks and the doors against their stops. Low oil can be heard in the pump, and so can loose belts. The hall lantern's gong rings once for up and twice for down, and once where the car has nowhere to go on to. A chime in the car marks each floor it passes, and a buzzer sounds while the doors nudge closed or the car is recalled on fire service.
+
+What is nearer to the view is louder, so looking at the controller is the way to hear its relays. The sounds are all worked out by the page, with no recordings. A browser keeps a page silent until it is clicked on or a key is pressed.
+
 ## How it runs
 
 The machinery and relays take 1,000 steps a second and the doors 10,000, in SI units. The page shows Imperial ones.
@@ -106,6 +113,7 @@ It is no guide to adjusting a real elevator.
 | `js/traction.js` | the traction one's set, machine, brake, ropes, governor, safeties and buffers |
 | `js/tractionrelays.js` | its controller's circuit |
 | `js/tractionlift.js` | the traction elevator: all of it run together, with its stepper |
+| `js/noises.js`, `js/sound.js` | what there is to hear of either, and what plays it |
 | `js/hoistway.js`, `js/relayrack.js` | the drawing both share: hoistway, car frame, switches and relays |
 | `js/building.js`, `js/machineroom.js` | the hydraulic one's drawing |
 | `js/tractionbuilding.js`, `js/tractionroom.js` | the traction one's drawing |

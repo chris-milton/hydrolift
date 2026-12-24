@@ -95,6 +95,7 @@ class Desk {
   static Viewing = [
     ['Backspace', 'Clear the faults, and leave the rest as it is'], ['R', 'Reset everything'], ['Space', 'Pause or resume'], ['T', 'Slow motion'], ['F', 'Keep the view with the car, or not'],
     ['A', 'Part labels on or off'], ['V', 'See through the car door, the cab and the covers, or not'], ['U', 'Cab shown or hidden'], ['Z', 'Walls shown or hidden'], ['D', 'Shadows on or off: off is easier on the graphics card'],
+    ['\\', 'Sound on or off'], ['[ ]', 'Quieter, louder'],
     ['+ −', 'Zoom in, out (or scroll, toward the pointer)'], ['F1, ?', 'Show or hide these keys'],
   ];
   // Those with Shift, a call at a landing each, are `shifted`, by where the key

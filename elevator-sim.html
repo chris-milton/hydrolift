@@ -176,6 +176,12 @@ h3 { margin: 12px 0 4px; font-size: 14px; font-weight: 650; }
   .page { flex: 1; min-height: 0; overflow-y: auto; padding: 0 20px 24px; }
 }
 
+/* The volume, joined to the button that turns the sound on. */
+#loudness { display: flex; align-items: center; margin-left: -1px; padding: 0 10px; border: 1px solid var(--stroke); border-radius: 0 6px 6px 0; background: var(--panel); }
+#loudness input { width: 84px; margin: 0; }
+#loudness[hidden] { display: none; }
+#sound:has(+ [hidden]) { border-radius: 6px; }
+
 /* Which elevator. */
 #which { display: flex; margin: 0 0 10px; }
 #which button { flex: 1; min-height: 32px; font-weight: 600; }
@@ -227,6 +233,10 @@ h3 { margin: 12px 0 4px; font-size: 14px; font-weight: 650; }
       <button type="button" data-show="shadows" title="Shadows: turn them off if the picture is slow (D)">Shadows</button>
     </div>
     <button type="button" id="ride" title="Keep the view with the car (F)">Ride along</button>
+    <div class="group" role="group" aria-label="Sound">
+      <button type="button" id="sound" title="Sound (\)">Sound</button>
+      <label id="loudness" title="Volume ([ and ])"><input type="range" id="volume" min="0" max="1" step="0.01" aria-label="Volume"></label>
+    </div>
   </div>
   <p id="pace" aria-live="polite"></p>
   <p id="hint"></p>
@@ -4610,10 +4620,12 @@ class Relay {
     this.wait = 0;
     this.travel = 0;  // of its armature, for the drawing
     this.operations = 0;
+    this.since = 0;  // it last moved
   }
   // The coil fed or not for this long.
   step(dt, fed) {
     this.fed = fed;
+    this.since += dt;
     const want = this.forced ? this.forced === 'in' : fed;
     if (want === this.in) {
       this.wait = 0;
@@ -4621,7 +4633,7 @@ class Relay {
       this.wait += dt;
       if (this.forced || this.wait >= (want ? this.pick : this.drop)) {
         this.in = want;
-        this.wait = 0;
+        this.wait = this.since = 0;
         if (want) ++this.operations;
       }
     }
@@ -4734,7 +4746,7 @@ const Controller = (() => {
       ['DR', 'Doors proved, or bypassed for hoistway access', (c, i) => i.live && c.SAF && ((c.IL && c.CG) || (c.AC && i.accessOk))],
       ['RN', 'Run', (c, i) => i.live && c.DR && !byHand(c) && !c.DO && (c.RN || !here(c)) && (c.UP || c.DN) && !(c.ST && c.LZ), { pick: 0.04, drop: 0.03 }],
       ['ST', 'Stop: it is coming to a floor with a call, or to the top or bottom one', (c, i) => i.live && c.SAF && ((c.RN && (stopHere(c, i) || (c.HM && !c.DA && i.slowDown) || (c.UP && !i.upSlow) || (c.DN && !i.downSlow)))
-        || (c.ST && (c.RN || c.P || c.DL || (c.LZ && (c.LU || c.LD))))), { pick: 0.02 }],
+        || (c.ST && (c.RN || c.P || c.DL || (c.LZ && !c.LV)))), { pick: 0.02 }],
       ['AW', 'Between floors: slow to let go, and only while it is still in can the next floor’s switch stop the car', (c, i) => i.live && c.RN && !i.at.some(Boolean), { drop: 0.12 }],
       ['HM', 'Stopped between floors with nowhere to go: down to the next', (c, i) => i.live && c.DR && !c.LZ && !byHand(c) && !low(c) && (c.HM || (!c.UP && !c.DN)), { pick: 2, timer: 'on' }],
     ],
@@ -5102,7 +5114,7 @@ const Lift = (() => {
       this.apply();
       // The relays that stand in with the car at rest pull in before anyone
       // looks.
-      for (let k = 0; k < 200; ++k) this.controller.step(Step, (this.seen = this.switches(Step)));
+      for (let k = 0; k < 400; ++k) this.controller.step(Step, (this.seen = this.switches(Step)));
       for (const r of this.controller.relays) r.operations = 0;
       this.wake();
     }
@@ -5813,7 +5825,7 @@ const TractionController = (() => {
       ['FP', 'Hoist motor’s field proved', (c, i) => i.live && i.field],
       ['RN', 'Run', (c, i) => i.live && c.DR && c.GR && !c.FT && !byHand(c) && !c.DO && (c.RN || (!here(c) && inStep(c))) && (c.UP || c.DN) && !(c.ST && c.LZ), { pick: 0.04, drop: 0.03 }],
       ['ST', 'Stop: the stepper has come to a floor with a call', (c, i) => i.live && c.SAF && ((c.RN && (stopHere(c) || (c.U && !i.upSlow[2]) || (c.D && !i.downSlow[2])))
-        || (c.ST && (c.RN || c.U || c.D || (c.LZ && (c.LU || c.LD))))), { pick: 0.02 }],
+        || (c.ST && (c.RN || c.U || c.D || (c.LZ && !c.LV)))), { pick: 0.02 }],
     ],
     [...Every.map(carCall), ...Every.map(floor)],
     [
@@ -6230,6 +6242,455 @@ const TractionLift = (() => {
   };
   return TractionLift;
 })();
+</script>
+<script>
+'use strict';
+
+// What there is to hear of an elevator, taken from what it is doing: the steady
+// noises, as loud and as high as the speeds, currents and flows behind them, and
+// the strikes, each from something that moved, a relay's armature or a brake's
+// shoes. Nothing here makes a sound; sound.js does, from this.
+//
+// A steady noise is its name with how loud it is, 0 to about 1, and its pitch
+// in Hz where that changes. A strike is its name, where it is, how loud, how
+// high (1 for as it is) and how long ago, in the simulation's time.
+class Noises {
+  // Out of step with the elevator by more than this, it was set or run ahead
+  // unheard, and what changed meanwhile is let go by.
+  static Lapse = 0.25;
+  static Decide = 0.12;  // for the relays to settle whether it stops
+  static Strokes = 0.55;  // between the two for down
+
+  constructor(lift) {
+    this.lift = lift;
+    this.time = -1;
+    this.was = {};
+    this.relays = new Map();
+    this.due = [];
+    this.strikes = [];
+    this.beat = 0;
+  }
+
+  // What has happened since last asked, and what is going on now.
+  listen() {
+    const { lift } = this, { time } = lift.works, past = time - this.time;
+    this.time = time;
+    this.past = past;
+    this.strikes = [];
+    this.steady = {};
+    this.fresh = !(past >= 0 && past <= Noises.Lapse);  // nothing to compare with
+    if (this.fresh) this.due = [];
+    this.hearRelays();
+    this.hearSignals();
+    this.hearDoors();
+    this.hearCar();
+    this.hearMachine(lift.works);
+    if (!lift.running) this.steady = {};
+    return this;
+  }
+
+  strike(name, place, loud = 1, pitch = 1, ago = 0) { if (!this.fresh && loud > 0.02) this.strikes.push({ name, place, loud, pitch, ago: Math.min(ago, this.past) }); }
+  hum(name, loud, pitch) { if (loud > 0.002) this.steady[name] = { loud, pitch }; }
+  // What something was when last heard.
+  last(name, now) {
+    const was = name in this.was && !this.fresh ? this.was[name] : now;
+    this.was[name] = now;
+    return was;
+  }
+  // Whether it has just begun, and just ended.
+  began(name, now) { return !this.last(name, !!now) && !!now; }
+
+  // Every relay, contactor and magnet as it pulls in and drops out. No two of
+  // them sound quite alike.
+  hearRelays() {
+    const { controller } = this.lift, big = new Set(controller.contactors), magnets = new Set(controller.magnets);
+    controller.relays.forEach((r, k) => {
+      const was = this.relays.get(r);
+      this.relays.set(r, r.in);
+      if (was === undefined || was === r.in) return;
+      const pitch = 0.88 + 0.26 * ((k * 0.618) % 1);
+      if (magnets.has(r)) this.strike(r.in ? 'notch' : 'click', 'stepper', 1, r.in ? 1 : 0.8, r.since);
+      else if (big.has(r)) this.strike(r.in ? 'slam' : 'unslam', 'controller', 1, pitch, r.since);
+      else this.strike(r.in ? 'click' : 'clack', 'controller', 1, pitch, r.since);
+    });
+  }
+
+  // The hall lantern's gong, one stroke for up and two for down, and one where
+  // the car has stopped with nowhere to go on to; the chime in the car as it
+  // passes a floor; and the car's buzzer.
+  hearSignals() {
+    const { lift } = this, c = lift.contacts, { time } = this, { Decide, Strokes } = Noises;
+    const serving = !c.IN && !c.AC && !c.FS && !c.LO && !c.BL;
+    const gong = (strokes) => { this.stopping = false; for (let k = 0; k < strokes; ++k) this.due.push([time + k * Strokes, () => this.strike('gong', 'landing')]); };
+    const up = this.began('HU', c.HU), down = this.began('HD', c.HD);
+    if (this.fresh) this.stopping = false;
+    if (this.began('ST', c.ST) && c.RN) this.stopping = true;
+    if (serving && up) gong(1);
+    if (serving && down) gong(2);
+    if (this.began('DO', c.DO) && this.stopping) this.due.push([time + Decide, () => { if (serving && this.stopping) gong(1); }]);
+
+    const at = lift.floors.findIndex((_, i) => lift.indicated(i));
+    if (at !== this.last('floor', at) && at >= 0) this.due.push([time + Decide, () => { const now = lift.contacts; if (now.RN && !now.ST) this.strike('chime', 'car'); }]);
+
+    // Those whose time has come. One may set others.
+    for (let next; (next = this.due.findIndex(([when]) => when <= time)) >= 0;) this.due.splice(next, 1)[0][1]();
+
+    const nudging = lift.sim.power && lift.control.state === 'closing' && lift.control.nudging;
+    const recalled = c.FS && !c.F2 && !(c['1F'] && c.LV);
+    this.hum('buzzer', nudging || recalled ? 1 : 0);
+  }
+
+  // The operator's motor, the panels on their tracks, the lock, the gate switch
+  // and the doors coming up against their stops.
+  hearDoors() {
+    const { lift } = this, m = lift.car, turning = lift.sim.power ? Math.abs(lift.control.frequency) : 0;
+    this.hum('operator', turning > 2.5 ? Math.min(1, 0.35 + turning / 60) : 0, 40 + 11 * turning);
+    let rolling = Math.abs(m.carV[0]) + Math.abs(m.carV[1]);
+    lift.floors.forEach((_, i) => {
+      const d = lift.at(i), locked = d.doorLock, was = this.last(`lock${i}`, locked);
+      if (was !== locked) this.strike(locked ? 'latch' : 'unlatch', 'landing', i === lift.near ? 1 : 0.5);
+      rolling += Math.abs(d.hatchV[0]) + Math.abs(d.hatchV[1]);
+      this.meet(`hatch${i}`, d.hatch[0], d.hatchV[0], d.hatchTravel[0], 'landing');
+    });
+    this.hum('panels', Math.min(1, rolling / 1.4), 300 + 160 * rolling);
+    this.hum('grit', m.settings.debris ? Math.min(1, Math.abs(m.hatchV[0]) / 0.3) : 0);
+    if (this.last('gate', m.gateSwitch) !== m.gateSwitch) this.strike('gate', 'doors');
+    this.meet('panel', m.car[0], m.carV[0], m.carTravel[0], 'doors');
+  }
+  // A panel meeting its stop at either end of its travel.
+  meet(name, x, v, travel, place) {
+    const speed = Math.abs(this.last(`${name}V`, v));
+    if (this.began(name, x < 0.001 || x > travel - 0.001)) this.strike('bump', place, Math.min(1, speed / 0.3));
+  }
+
+  // Its rollers on the rails.
+  hearCar() {
+    const speed = Math.abs(this.lift.v);
+    this.hum('ride', Math.min(1.3, speed / 0.8), 170 + 170 * speed);
+  }
+
+  // What comes up against something solid: the first of it, by how fast.
+  hit(name, on, place, sound, speed) { if (this.began(name, on)) this.strike(sound, place, Math.min(1, 0.15 + speed), 1); }
+
+  // An induction motor's hum rises and falls as it slips behind the supply.
+  slipping(speed, most, on) {
+    this.beat = (this.beat + 120 * Math.max(0, 1 - speed / most) * Math.max(0, Math.min(this.past, 0.1))) % 1;
+    return on ? 1 + 0.22 * Math.sin(2 * Math.PI * this.beat) : 0;
+  }
+
+  hearMachine() {}
+  static of(lift) { return lift instanceof TractionLift ? new TractionNoises(lift) : new HydraulicNoises(lift); }
+}
+
+class HydraulicNoises extends Noises {
+  hearMachine(y) {
+    const { Psi, Gpm, Fpm, Area, RatedCurrent, Belting } = Hydraulics, Synchronous = 60 * Math.PI, turn = 2 * Math.PI;
+    const run = y.motor / Synchronous, pumping = Math.min(1.1, y.shaft / (Synchronous * Belting));
+    // The motor, then the pump, whose screws whine the harder it is pushed.
+    this.hum('unitHum', this.slipping(y.motor, Synchronous, y.current > 0) * Math.min(1, 0.3 + 0.13 * (y.current / RatedCurrent)));
+    this.hum('motor', run * run, y.motor / turn);
+    this.hum('fan', run * run, 250 + 450 * run);
+    this.hum('pump', pumping * (0.25 + (0.75 * y.pump) / (300 * Psi)), (3 * y.shaft) / turn);
+    // Oil throttled through the bypass and over the relief, or let down through
+    // the valve, and any that gets out.
+    const spent = (flow, pressure) => Math.sqrt(Math.max(0, flow * pressure) / (100 * Gpm * 200 * Psi));
+    this.hum('oil', Math.min(1.2, spent(y.bypassFlow + 1.5 * y.reliefFlow, y.pump)), 500 + 500 * pumping);
+    const down = y.downFlow / (100 * Fpm * Area);
+    this.hum('valve', Math.min(1.2, spent(y.downFlow, y.line)), 700 + 900 * Math.min(1.5, down));
+    this.hum('spray', y.settings.burst ? Math.min(1, Math.sqrt(y.line / (150 * Psi))) : 0);
+    // Air going through the pump, and belts that slip.
+    this.hum('gargle', y.starved ? pumping * (0.15 + 0.85 * (1 - y.wet)) : 0, 700 + 900 * (1 - y.wet));
+    this.hum('squeal', y.slipping ? Math.min(1, Math.abs(y.motor * Belting - y.shaft) / 40) : 0, 700 + 2.2 * y.motor);
+
+    for (const [name, open] of Object.entries(y.solenoids)) if (this.last(name, open) !== open) this.strike('solenoid', 'valve', open ? 1 : 0.6, open ? 1 : 0.85);
+    const speed = Math.abs(this.last('speed', y.v));
+    this.hit('buffer', y.buffer > 0, 'pit', 'bang', speed);
+    this.hit('ring', y.ring > 0, 'jack', 'clank', speed);
+    this.hit('ruptured', y.tripped, 'jack', 'clank', 1);
+  }
+}
+
+class TractionNoises extends Noises {
+  hearMachine(y) {
+    const { SetSpeed, SetCurrent, RatedCurrent, Ratio, SheaveRadius } = Traction, Synchronous = 60 * Math.PI, turn = 2 * Math.PI;
+    // The motor-generator set: its motor's hum, and its fans and slots, which
+    // climb as it runs up and take a while to run down.
+    const set = y.set / SetSpeed, whole = set * set;
+    this.hum('setHum', this.slipping(y.set, Synchronous, y.setAmps > 0) * Math.min(1, 0.25 + 0.13 * (y.setAmps / SetCurrent)));
+    this.hum('rotor', whole, y.set / turn);
+    this.hum('whine', whole, (24 * y.set) / turn);
+    this.hum('wind', whole, 200 + 500 * set);
+    // The hoist motor, by how fast it turns and what it draws, and its worm.
+    const turns = Math.abs(y.worm) / turn, quick = Math.min(1, turns / 12);
+    this.hum('armature', quick * Math.min(1, 0.25 + 0.6 * Math.abs(y.current / RatedCurrent)), 60 + 26 * turns);
+    this.hum('gears', quick, 2 * turns);
+    this.hum('ropes', y.sliding ? Math.min(1, Math.abs(y.ropeV - (y.worm / Ratio) * SheaveRadius) / 0.3) : 0);
+    this.hum('governor', y.jaws ? 0 : Math.min(1, Math.abs(y.v) / 1.5), 30 + 60 * Math.abs(y.v));
+    const speed = Math.abs(this.last('speed', y.v)), counter = Math.abs(this.last('counter', y.counterV));
+    this.hum('wedges', y.wedges * Math.min(1, Math.abs(y.v) / 0.8), 1500 + 700 * Math.min(1, Math.abs(y.v)));
+
+    // The brake's shoes off its drum, and back on it.
+    const was = this.last('shoes', y.shoes);
+    if (was < 0.95 && y.shoes >= 0.95) this.strike('lift', 'brake');
+    if (was > 0.05 && y.shoes <= 0.05) this.strike('set', 'brake', 1 - 0.55 * y.adjusted.soft);
+    this.hit('switched', y.governorOpen, 'governor', 'gate', 1);
+    this.hit('jaws', y.jaws, 'governor', 'clank', 1);
+    this.hit('home', y.wedges > 0, 'safeties', 'bang', speed);
+    this.hit('parted', y.settings.ropes, 'machine', 'bang', 1);
+    this.hit('carBuffer', y.h < -Traction.Runby, 'pit', 'bang', speed);
+    this.hit('counterBuffer', y.w < -Traction.Top - Traction.Runby, 'pit', 'bang', counter);
+  }
+}
+</script>
+<script>
+'use strict';
+
+// Makes the noises heard, with no recordings: the steady ones from tones and
+// filtered hiss, and the strikes from a few rings and a burst of hiss each,
+// worked out once. Each comes from where it is in the building, so it is
+// louder, clearer and to one side by where the building is seen from.
+class Sound {
+  // The steady noises: where each is, how loud, and what it is made of. A tone
+  // has its harmonics' strengths from the first up; a hiss is let through
+  // around its pitch, the more narrowly the higher `q`. `at` is the pitch of
+  // one whose pitch does not change.
+  static Steady = {
+    operator: { place: 'doors', loud: 0.036, tone: [1, 0.3, 0.5, 0.1, 0.18] },
+    panels: { place: 'doors', loud: 0.21, q: 0.8 },
+    grit: { place: 'landing', loud: 0.2, q: 1.5, at: 2700 },
+    ride: { place: 'car', loud: 0.22, q: 0.7 },
+    buzzer: { place: 'car', loud: 0.07, tone: [0.5, 0.35, 0.8, 0.4, 1, 0.5, 0.9, 0.3, 0.6, 0.2, 0.4, 0.15, 0.25], at: 165 },
+    // The hydraulic's.
+    unitHum: { place: 'unit', loud: 0.1, tone: [1, 0.42, 0.24, 0.1, 0.07, 0.04], at: 120 },
+    motor: { place: 'unit', loud: 0.07, tone: [0.5, 1, 0.45, 0.8, 0.3, 0.5, 0.2, 0.3, 0.12, 0.2] },
+    fan: { place: 'unit', loud: 0.12, q: 0.7 },
+    pump: { place: 'unit', loud: 0.09, tone: [1, 0.55, 0.6, 0.35, 0.2, 0.22, 0.1, 0.08] },
+    oil: { place: 'valve', loud: 0.24, q: 0.6 },
+    valve: { place: 'valve', loud: 0.34, q: 0.6 },
+    spray: { place: 'jack', loud: 0.7, q: 0.35, at: 1400 },
+    gargle: { place: 'unit', loud: 0.75, q: 1.1 },
+    squeal: { place: 'unit', loud: 0.06, tone: [1, 0.7, 0.5, 0.3, 0.2, 0.1] },
+    // The traction one's.
+    setHum: { place: 'set', loud: 0.07, tone: [1, 0.42, 0.24, 0.1, 0.07, 0.04], at: 120 },
+    rotor: { place: 'set', loud: 0.06, tone: [0.6, 1, 0.5, 0.7, 0.3, 0.4, 0.2, 0.2] },
+    whine: { place: 'set', loud: 0.016, tone: [1, 0.25, 0.1] },
+    wind: { place: 'set', loud: 0.085, q: 0.9 },
+    armature: { place: 'machine', loud: 0.05, tone: [1, 0.4, 0.3, 0.12, 0.1] },
+    gears: { place: 'machine', loud: 0.1, tone: [0.4, 0.7, 1, 0.8, 0.9, 0.5, 0.6, 0.3, 0.35, 0.2, 0.2, 0.1] },
+    ropes: { place: 'machine', loud: 0.3, q: 4, at: 520 },
+    governor: { place: 'governor', loud: 0.05, tone: [0.4, 1, 0.6, 0.7, 0.4, 0.3, 0.2] },
+    wedges: { place: 'safeties', loud: 0.9, q: 2.2 },
+  };
+  // The strikes: how loud, how long, their rings as [Hz, strength, how long
+  // each takes to die to about a third], their burst of hiss as [strength, how
+  // long, how dull, 0 to 1], and when else they land, as [after, strength].
+  static Struck = {
+    click: { loud: 0.2, long: 0.06, rings: [[1850, 0.5, 0.005], [3100, 0.6, 0.004], [4700, 0.35, 0.003], [430, 0.45, 0.009]], hiss: [0.8, 0.0018, 0.2], again: [[0.0042, 0.35], [0.0075, 0.14]] },
+    clack: { loud: 0.12, long: 0.05, rings: [[1350, 0.6, 0.006], [2450, 0.4, 0.004], [360, 0.5, 0.009]], hiss: [0.5, 0.002, 0.45], again: [[0.006, 0.25]] },
+    slam: { loud: 0.55, long: 0.22, rings: [[135, 1, 0.03], [310, 0.8, 0.02], [820, 0.5, 0.012], [1900, 0.35, 0.007], [3300, 0.2, 0.004]], hiss: [0.7, 0.004, 0.4], again: [[0.009, 0.4], [0.017, 0.15]] },
+    unslam: { loud: 0.36, long: 0.18, rings: [[165, 0.8, 0.024], [390, 0.7, 0.016], [980, 0.45, 0.01], [2300, 0.2, 0.005]], hiss: [0.5, 0.004, 0.5], again: [[0.012, 0.35]] },
+    notch: { loud: 0.42, long: 0.2, rings: [[240, 0.7, 0.02], [690, 0.8, 0.016], [1650, 0.6, 0.012], [2900, 0.4, 0.008]], hiss: [0.7, 0.003, 0.3], again: [[0.028, 0.6], [0.036, 0.2]] },
+    solenoid: { loud: 0.22, long: 0.1, rings: [[620, 0.8, 0.01], [1480, 0.6, 0.008], [2700, 0.25, 0.004]], hiss: [0.4, 0.002, 0.4], again: [] },
+    lift: { loud: 0.5, long: 0.4, rings: [[96, 1, 0.045], [235, 0.8, 0.04], [540, 0.5, 0.03], [1230, 0.3, 0.018], [2150, 0.15, 0.01]], hiss: [0.5, 0.005, 0.5], again: [[0.014, 0.3]] },
+    set: { loud: 0.7, long: 0.45, rings: [[78, 1, 0.055], [185, 0.9, 0.045], [430, 0.55, 0.035], [1010, 0.35, 0.02], [1800, 0.15, 0.012]], hiss: [0.7, 0.007, 0.55], again: [[0.011, 0.45]] },
+    latch: { loud: 0.36, long: 0.25, rings: [[760, 0.6, 0.02], [1720, 0.8, 0.024], [2950, 0.5, 0.018], [4300, 0.25, 0.01]], hiss: [0.6, 0.002, 0.2], again: [[0.021, 0.45]] },
+    unlatch: { loud: 0.28, long: 0.2, rings: [[640, 0.6, 0.018], [1450, 0.8, 0.018], [2600, 0.4, 0.012]], hiss: [0.5, 0.003, 0.3], again: [[0.034, 0.35]] },
+    gate: { loud: 0.14, long: 0.05, rings: [[2200, 0.6, 0.004], [3900, 0.4, 0.003]], hiss: [0.6, 0.0015, 0.1], again: [] },
+    bump: { loud: 0.5, long: 0.3, rings: [[88, 1, 0.04], [172, 0.7, 0.03], [410, 0.3, 0.014]], hiss: [0.35, 0.012, 0.85], again: [] },
+    bang: { loud: 1, long: 0.9, rings: [[52, 1, 0.12], [97, 0.9, 0.09], [210, 0.7, 0.07], [470, 0.5, 0.05], [1130, 0.25, 0.03]], hiss: [0.9, 0.04, 0.6], again: [[0.03, 0.5], [0.075, 0.25]] },
+    clank: { loud: 0.7, long: 0.8, rings: [[330, 0.6, 0.09], [870, 0.8, 0.11], [1590, 0.6, 0.08], [2740, 0.4, 0.05]], hiss: [0.7, 0.003, 0.2], again: [[0.045, 0.35]] },
+    gong: { loud: 0.42, long: 2.6, rings: [[784, 1, 0.75], [786.2, 0.35, 0.7], [1568, 0.22, 0.4], [2161, 0.3, 0.22], [4234, 0.12, 0.07]], hiss: [0.06, 0.002, 0.2], again: [] },
+    chime: { loud: 0.2, long: 1.2, rings: [[1175, 1, 0.3], [2350, 0.18, 0.15], [3240, 0.16, 0.09]], hiss: [0.05, 0.0015, 0.2], again: [] },
+  };
+  static Lull = 0.4;   // with no word for this long, the steady noises stop
+  // How far off a thing is half as loud as close by: at least this, and farther
+  // the farther back the whole is seen from, or little would reach there.
+  static Near = 2.5;
+  static Back = 0.32;
+
+  constructor(context, volume = 0.6) {
+    this.context = context;
+    const c = context;
+    this.chance = 11;
+    this.places = {};
+    this.voices = {};
+    this.struck = {};
+    this.awake = -1;
+
+    // Everything meets here, and what is too loud is rounded off, not cut.
+    this.master = c.createGain();
+    this.volume = volume;
+    const limit = c.createWaveShaper(), Points = 1025, knee = 0.6;
+    limit.curve = Float32Array.from({ length: Points }, (_, i) => {
+      const x = 3 * ((2 * i) / (Points - 1) - 1), a = Math.abs(x);
+      return Math.sign(x) * (a < knee ? a : knee + (0.98 - knee) * Math.tanh((a - knee) / (0.98 - knee)));
+    });
+    const share = c.createGain();
+    share.gain.value = 1 / 3;
+    this.master.connect(share).connect(limit).connect(c.destination);
+    // The hoistway's and machine room's bare walls.
+    this.hiss = this.buffer(3, () => this.random());
+    const Tail = 1.1;
+    let dull = [0, 0];
+    const echo = c.createBuffer(2, Math.ceil(Tail * c.sampleRate), c.sampleRate);
+    for (const side of [0, 1]) {
+      const data = echo.getChannelData(side);
+      for (let i = 0; i < data.length; ++i) {
+        const t = i / c.sampleRate;
+        dull[side] += 0.35 * (this.random() - dull[side]);
+        data[i] = t < 0.006 ? 0 : dull[side] * Math.exp(-t / 0.19);
+      }
+    }
+    this.echo = c.createConvolver();
+    this.echo.buffer = echo;
+    const wet = c.createGain();
+    wet.gain.value = 0.35;
+    this.echo.connect(wet).connect(this.master);
+  }
+
+  get volume() { return this.level; }
+  set volume(level) {
+    this.level = level;
+    this.master.gain.setTargetAtTime(4 * level * level, this.context.currentTime, 0.03);
+  }
+
+  // From -1 to 1, the same ones each time.
+  random() { return ((this.chance = (this.chance * 16807) % 2147483647) / 2147483647) * 2 - 1; }
+  buffer(seconds, sample) {
+    const { context: c } = this, b = c.createBuffer(1, Math.ceil(seconds * c.sampleRate), c.sampleRate), data = b.getChannelData(0);
+    for (let i = 0; i < data.length; ++i) data[i] = sample(i / c.sampleRate, i);
+    return b;
+  }
+
+  // ---- What it is made of. ----
+
+  // A strike worked out, as loud at its loudest as 1.
+  strikeOf(name) {
+    if (this.struck[name]) return this.struck[name];
+    const { long, rings, hiss: [strength, dies, dull], again } = Sound.Struck[name], { sampleRate } = this.context;
+    const once = this.buffer(long, (t) => {
+      let v = 0;
+      for (const [hz, a, fade] of rings) if (t < 9 * fade) v += a * Math.exp(-t / fade) * Math.sin(2 * Math.PI * hz * t);
+      return v;
+    }), data = once.getChannelData(0);
+    let soft = 0;
+    for (let i = 0; i < Math.min(data.length, 9 * dies * sampleRate); ++i) {
+      soft += (1 - dull) * (this.random() - soft);
+      data[i] += strength * soft * Math.exp(-i / sampleRate / dies);
+    }
+    const first = data.slice();
+    for (const [after, a] of again) for (let i = Math.round(after * sampleRate), j = 0; i < data.length; ++i, ++j) data[i] += a * first[j];
+    const most = data.reduce((m, v) => Math.max(m, Math.abs(v)), 0), end = Math.round(0.01 * sampleRate);
+    for (let i = 0; i < data.length; ++i) data[i] *= Math.min(1, (data.length - i) / end) / most;
+    return (this.struck[name] = once);
+  }
+
+  // Somewhere in the building. The steady noises there pass a gate that shuts
+  // by itself unless it is held open, so that none drones on when the page
+  // stops running.
+  place(name) {
+    if (this.places[name]) return this.places[name];
+    const { context: c } = this, gain = c.createGain(), far = c.createBiquadFilter(), side = c.createStereoPanner(), gate = c.createGain();
+    far.type = 'lowpass';
+    far.Q.value = 0.3;
+    gain.gain.value = 0.5;
+    far.frequency.value = 9000;
+    gate.gain.value = 0;
+    gate.connect(gain).connect(far).connect(side).connect(this.master);
+    side.connect(this.echo);
+    this.hold(gate.gain);
+    return (this.places[name] = { strikes: gain, steady: gate, gate: gate.gain, gain: gain.gain, far: far.frequency, side: side.pan, set: false });
+  }
+
+  voice(name) {
+    if (this.voices[name]) return this.voices[name];
+    const { context: c } = this, { place, tone, q, at = 200 } = Sound.Steady[name], out = c.createGain();
+    out.gain.value = 0;
+    let pitch, source;
+    if (tone) {
+      source = c.createOscillator();
+      const most = Math.sqrt(tone.reduce((sum, v) => sum + v * v, 0) / 2);
+      // Each harmonic starts elsewhere in its turn, or they would all peak as one.
+      const real = new Float32Array(tone.length + 1), imaginary = new Float32Array(tone.length + 1);
+      tone.forEach((v, k) => { real[k + 1] = (v / most) * Math.cos(2.4 * k * k); imaginary[k + 1] = (v / most) * Math.sin(2.4 * k * k); });
+      source.setPeriodicWave(c.createPeriodicWave(real, imaginary, { disableNormalization: true }));
+      source.connect(out);
+      pitch = source.frequency;
+    } else {
+      source = c.createBufferSource();
+      source.buffer = this.hiss;
+      source.loop = true;
+      const band = c.createBiquadFilter();
+      band.type = 'bandpass';
+      band.Q.value = q;
+      source.connect(band).connect(out);
+      pitch = band.frequency;
+    }
+    pitch.value = at;
+    source.start(c.currentTime, tone ? 0 : (Object.keys(this.voices).length * 0.37) % 2.5);
+    out.connect(this.place(place).steady);
+    return (this.voices[name] = { loud: out.gain, pitch, level: 0, hz: at, set: false });
+  }
+
+  // ---- Playing. ----
+
+  // What Noises heard, where things are now, and who is listening: their eye,
+  // which way is right to them and how far off is what they look at. With no
+  // picture everything is at a middling
+  // distance, in the middle. The time passed was `past` seconds of the
+  // simulation's, at `rate` of its to one of ours.
+  play({ steady, strikes, past }, { places = null, eye = null, right = null, distance = 0, rate = 1 } = {}) {
+    this.near = Sound.Near + Sound.Back * distance;
+    const { context: c } = this, now = c.currentTime;
+    for (const [name, { loud, pitch }] of Object.entries(steady)) {
+      const v = this.voice(name), { loud: most, at } = Sound.Steady[name], level = most * loud;
+      if (Math.abs(level - v.level) > 1e-4) v.loud.setTargetAtTime((v.level = level), now, 0.03);
+      const hz = at || Math.min(12000, Math.max(10, pitch));
+      if (Math.abs(hz - v.hz) > 0.001 * hz) {
+        // One that was silent begins at its pitch, and does not slide to it.
+        if (v.set) v.pitch.setTargetAtTime(hz, now, 0.03);
+        else v.pitch.setValueAtTime(hz, now);
+        v.hz = hz;
+      }
+      v.set = true;
+    }
+    for (const [name, v] of Object.entries(this.voices)) if (!(name in steady) && v.set) { v.loud.setTargetAtTime((v.level = 0), now, 0.04); v.set = false; }
+    // Held open a while longer.
+    if (now > this.awake + Sound.Lull / 4) {
+      this.awake = now;
+      for (const { gate } of Object.values(this.places)) this.hold(gate);
+    }
+
+    for (const [name, p] of Object.entries(this.places)) this.put(p, places?.[name]?.at, eye, right, now);
+    for (const { name, place, loud, pitch, ago } of strikes) {
+      const source = c.createBufferSource(), gain = c.createGain(), p = this.place(place);
+      if (!p.set) this.put(p, places?.[place]?.at, eye, right, now);
+      source.buffer = this.strikeOf(name);
+      source.playbackRate.value = pitch;
+      gain.gain.value = Sound.Struck[name].loud * loud;
+      source.connect(gain).connect(p.strikes);
+      source.start(now + 0.004 + Math.max(0, past - ago) / rate);
+    }
+  }
+  hold(gate) {
+    const now = this.context.currentTime;
+    gate.cancelScheduledValues(now);
+    gate.setTargetAtTime(1, now, 0.015);
+    gate.setTargetAtTime(0, now + Sound.Lull, 0.05);
+  }
+
+  // As it is heard from there: quieter and duller the farther off, and to
+  // whichever side it is.
+  put(p, at, eye, right, now) {
+    if (!at || !eye) return;
+    const to = at.map((v, i) => v - eye[i]), off = Math.hypot(...to), across = off > 0.01 ? to.reduce((sum, v, i) => sum + v * right[i], 0) / off : 0;
+    const set = (param, value, last) => { if (!p.set) param.setValueAtTime(value, now); else if (Math.abs(value - last) > 0.002 * Math.abs(value) + 1e-4) param.setTargetAtTime(value, now, 0.05); return value; };
+    p.gainNow = set(p.gain, (1.15 * this.near) / (this.near + off), p.gainNow);
+    p.farNow = set(p.far, 16000 / (1 + off / 9), p.farNow);
+    p.sideNow = set(p.side, 0.75 * across, p.sideNow);
+    p.set = true;
+  }
+}
 </script>
 <script>
 'use strict';
@@ -8304,6 +8765,7 @@ class Desk {
   static Viewing = [
     ['Backspace', 'Clear the faults, and leave the rest as it is'], ['R', 'Reset everything'], ['Space', 'Pause or resume'], ['T', 'Slow motion'], ['F', 'Keep the view with the car, or not'],
     ['A', 'Part labels on or off'], ['V', 'See through the car door, the cab and the covers, or not'], ['U', 'Cab shown or hidden'], ['Z', 'Walls shown or hidden'], ['D', 'Shadows on or off: off is easier on the graphics card'],
+    ['\\', 'Sound on or off'], ['[ ]', 'Quieter, louder'],
     ['+ −', 'Zoom in, out (or scroll, toward the pointer)'], ['F1, ?', 'Show or hide these keys'],
   ];
   // Those with Shift, a call at a landing each, are `shifted`, by where the key
@@ -8766,6 +9228,55 @@ class TractionDesk extends Desk {
   const reset = () => { lift.restore(); desk.obstruct('none'); };
   const clear = () => lift.clearFaults();
 
+  // ---- Its sound. ----
+
+  // A browser lets a page make none until it has been clicked on or a key
+  // pressed, so it starts with the first of either.
+  const Player = window.AudioContext && { on: kept.get('sound', true), volume: kept.get('volume', 0.6), sound: null, resting: 0 };
+  const heard = {};
+  const begin = () => {
+    if (!Player?.on) return;
+    if (!Player.sound) Player.sound = new Sound(new AudioContext(), Player.volume);
+    if (Player.sound.context.state === 'suspended') Player.sound.context.resume().catch(() => { /* not yet, then */ });
+  };
+  for (const type of ['pointerdown', 'pointerup', 'keydown']) document.addEventListener(type, begin, true);
+  const setSound = (on) => {
+    if (!Player) return;
+    kept.set('sound', (Player.on = on));
+    if (on) begin();
+    else Player.sound?.context.suspend();
+    refresh();
+  };
+  const setVolume = (level) => {
+    if (!Player) return;
+    kept.set('volume', (Player.volume = Math.round(100 * Math.min(1, Math.max(0, level))) / 100));
+    if (Player.sound) Player.sound.volume = Player.volume;
+    if (!Player.on) setSound(true);
+    refresh();
+  };
+  // What the elevator has done since the last frame, as heard from where it is
+  // seen. Once it has been at rest a while, with nothing left ringing, the
+  // sound is put to sleep.
+  const hear = () => {
+    const { sound, on } = Player || {};
+    if (!sound) return;
+    const now = (heard[desk.key] = heard[desk.key] || Noises.of(lift)).listen();
+    if (!on) return;
+    if (lift.running && sound.context.state === 'suspended') sound.context.resume().catch(() => {});
+    clearTimeout(Player.resting);
+    if (!lift.running) Player.resting = setTimeout(() => { if (!lift.running) sound.context.suspend(); }, 4000);
+    const { turn } = camera ? camera.now : { turn: 0 };
+    sound.play(now, { rate: lift.slow ? Elevator.SlowRate : 1, ...(camera && { places: building.places(lift), eye: camera.eye, distance: camera.distance, right: [Math.cos(turn), 0, -Math.sin(turn)] }) });
+  };
+  if (Player) {
+    $('sound').onclick = () => setSound(!Player.on);
+    $('volume').oninput = (e) => setVolume(Number(e.target.value));
+    bind(() => Player.on, (on) => { $('sound').setAttribute('aria-pressed', on); $('loudness').hidden = !on; });
+    bind(() => Player.volume, (v) => { $('volume').value = v; });
+  } else {
+    $('sound').parentElement.remove();
+  }
+
   // The panel put together for the elevator chosen, in place of the other's.
   const panel = $('panel');
   for (const b of document.querySelectorAll('[data-show]')) {
@@ -8971,12 +9482,13 @@ class TractionDesk extends Desk {
 
   const Common = {
     backspace: clear, r: reset, ' ': pause, t: slowly, f: ride, a: () => toggleShow('labels'), v: () => toggleShow('phantom'), u: () => toggleShow('cab'), z: () => toggleShow('walls'), d: () => toggleShow('shadows'),
+    '\\': () => setSound(!Player?.on), '[': () => setVolume(Player?.volume - 0.05), ']': () => setVolume(Player?.volume + 0.05),
     '+': () => zoomBy(1 / 1.5), '=': () => zoomBy(1 / 1.5), '-': () => zoomBy(1.5), '?': toggleHelp, f1: toggleHelp,
   };
   let commands = {}, hands = {};
   const holding = {};
   // These may be held down to go on.
-  const Repeats = new Set(['h', 'q', '+', '=', '-']);
+  const Repeats = new Set(['h', 'q', '+', '=', '-', '[', ']']);
   document.addEventListener('keydown', (e) => {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     const k = e.key.toLowerCase();
@@ -9139,6 +9651,7 @@ class TractionDesk extends Desk {
     camera?.follow(lift.h);
     const easing = camera ? camera.ease(Math.min(seconds, 0.05)) : false;
     paint();
+    hear();
     if (moving) keepUp(seconds);
     moving = lift.running || easing;
     if (moving) due = requestAnimationFrame(tick);
@@ -9190,7 +9703,7 @@ class TractionDesk extends Desk {
   refresh();
 
   // For the tests, and for looking into it from the console.
-  window.elevator = { renderer, show, paint, goTo, choose, get desk() { return desk; }, get lift() { return lift; }, get camera() { return camera; }, get building() { return building; } };
+  window.elevator = { renderer, show, paint, goTo, choose, Player, get desk() { return desk; }, get lift() { return lift; }, get camera() { return camera; }, get building() { return building; } };
 }
 </script>
 </body>

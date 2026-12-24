@@ -23,6 +23,12 @@ h3 { margin: 12px 0 4px; font-size: 14px; font-weight: 650; }
   .page { flex: 1; min-height: 0; overflow-y: auto; padding: 0 20px 24px; }
 }
 
+/* The volume, joined to the button that turns the sound on. */
+#loudness { display: flex; align-items: center; margin-left: -1px; padding: 0 10px; border: 1px solid var(--stroke); border-radius: 0 6px 6px 0; background: var(--panel); }
+#loudness input { width: 84px; margin: 0; }
+#loudness[hidden] { display: none; }
+#sound:has(+ [hidden]) { border-radius: 6px; }
+
 /* Which elevator. */
 #which { display: flex; margin: 0 0 10px; }
 #which button { flex: 1; min-height: 32px; font-weight: 600; }
