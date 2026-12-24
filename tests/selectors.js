@@ -6,7 +6,7 @@
 function SelectorTests({ test, check }) {
   const T = Traction, { Inch, Fpm, Pound } = T, { PI } = Math, eye = [3, 16, 4], inches = (v) => v / Inch;
   const near = (a, b, within, what) => check(Math.abs(a - b) <= within, `${what}: ${a.toFixed(4)}, not ${b.toFixed(4)}`);
-  const made = (selector, floors = 8, load = 0) => { const lift = new TractionLift('center', floors, selector); lift.works.configure({ load: load * Pound }); lift.reset(); lift.advance(0.2); return lift; };
+  const made = (selector, floors = 8, load = 0, kind = 'center') => { const lift = new TractionLift(kind, floors, selector); lift.works.configure({ load: load * Pound }); lift.reset(); lift.advance(0.2); return lift; };
   // Until something is so, looking on at every step of the way.
   const until = (lift, what, so, most = 90, each = null) => {
     const from = lift.works.time;
@@ -199,7 +199,7 @@ function SelectorTests({ test, check }) {
     });
     return points;
   };
-  const drawn = (selector, floors = 8) => { const lift = made(selector, floors), building = new TractionBuilding(Entrance.center, lift), { room } = building; building.pose(lift, { eye: [2, building.roomFloor + 1, 3] }); return { lift, building, room, drawing: room.pie || room.screwDrive, s: lift.selector }; };
+  const drawn = (selector, floors = 8, kind = 'center') => { const lift = made(selector, floors, 0, kind), building = new TractionBuilding(Entrance[kind], lift), { room } = building; building.pose(lift, { eye: [2, building.roomFloor + 1, 3] }); return { lift, building, room, drawing: room.pie || room.screwDrive, s: lift.selector }; };
   // The drawing alone, stood at the origin.
   const alone = (selector, floors = 8) => { const s = new { pie: PieSelector, screw: ScrewSelector }[selector](T.heights(floors)), Drawing = { pie: PieDrawing, screw: ScrewDrawing }[selector], root = new Part(); return { s, root, drawing: new Drawing(root, s, [0, 0, 0], 0) }; };
 
@@ -307,6 +307,52 @@ function SelectorTests({ test, check }) {
     }
     check(!building.vanes.length && !building.unit && !lift.selector.vane, 'there are vanes in the hoistway');
     check(room.pie && !room.stepperAt && !room.screwDrive, 'there is another selector');
+  });
+
+  // The room each separate piece of a part and what is on it takes up.
+  const boxes = (root, wanted) => {
+    const all = [], places = new Map();
+    every(root, (p, at) => places.set(p, at));
+    every(wanted, (p) => {
+      const at = places.get(p);
+      for (const { points, faces } of p.shapes.values()) {
+        // Corners in one place are one corner, and faces that share one are of
+        // one piece.
+        const names = new Map(), of = [], up = [], find = (a) => { while (up[a] !== a) a = up[a] = up[up[a]]; return a; };
+        for (let i = 0; i < points.length; i += 3) { const k = [0, 1, 2].map((j) => Math.round(points[i + j] * 1e6)).join(); if (!names.has(k)) { names.set(k, up.length); up.push(up.length); } of.push(names.get(k)); }
+        for (let i = 0; i < faces.length; i += 3) for (const j of [1, 2]) up[find(of[faces[i + j]])] = find(of[faces[i]]);
+        const pieces = new Map();
+        for (const f of faces) {
+          const k = find(of[f]), v = Matrix.apply(at, [points[3 * f], points[3 * f + 1], points[3 * f + 2]]);
+          if (!pieces.has(k)) pieces.set(k, { low: [Infinity, Infinity, Infinity], high: [-Infinity, -Infinity, -Infinity] });
+          const { low, high } = pieces.get(k);
+          for (const j of [0, 1, 2]) { low[j] = Math.min(low[j], v[j]); high[j] = Math.max(high[j], v[j]); }
+        }
+        all.push(...pieces.values());
+      }
+    });
+    return all;
+  };
+
+  test('Pie plate, drawn: nothing in the machine room runs into it or its wheel, with any doors', () => {
+    const apart = (a, b) => Math.max(...[0, 1, 2].map((j) => Math.max(a.low[j] - b.high[j], b.low[j] - a.high[j]))), Room = 0.05;
+    for (const kind of ['center', 'single', 'two']) for (const floors of [4, 8]) {
+      const { building: { root }, room, drawing } = drawn('pie', floors, kind), whole = bounds(root, drawing.root), it = boxes(root, drawing.root), all = root.children, here = all.indexOf(drawing.root);
+      let beside = 0;
+      all.forEach((part, k) => {
+        // Its conduit, next after it, goes into its leg.
+        if (k === here || k === here + 1 || apart(whole, bounds(root, part)) > Room) return;
+        ++beside;
+        for (const b of boxes(root, part)) {
+          if (b.high[1] < room.floor + 1e-3 || apart(whole, b) > Room) continue;
+          for (const a of it) {
+            const gap = apart(a, b);
+            check(gap > Room, `${kind}, ${floors} floors: ${inches(gap).toFixed(1)} in. from its piece at ${a.low.map((v) => v.toFixed(2))} to one at ${b.low.map((v) => v.toFixed(2))}`);
+          }
+        }
+      });
+      check(beside > 2, `only ${beside} parts reach near it`);
+    }
   });
 
   test('Both selectors stand clear of the rest of the machine room, with any number of floors', () => {

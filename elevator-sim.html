@@ -12120,7 +12120,7 @@ class TractionRoom {
     this.wall = new Part(root).put(P.RoomWall, box(x0, F, z0, x1, high, z1, 0.003));
     this.side = new Part(root).put(P.RoomWall, box(x0, F, z1, left, high, back + 0.1, 0.003));
 
-    this.buildMachine();
+    this.buildMachine(t);
     this.buildBrake();
     this.buildGovernor(g);
     const { controller } = building;
@@ -12183,13 +12183,14 @@ class TractionRoom {
 
   // ---- The machine. ----
 
-  buildMachine() {
+  buildMachine(tape) {
     const { box, disc, plate, hull, circle, tube, rect } = Shapes, P = Hoistway.Paint, { cos, sin, PI } = Math, { root, mz, floor: F, deflector: d } = this;
     const [x, y] = this.sheaveAt, R = TractionRoom.GearRadius, down = R + TractionRoom.WormRadius, zg = 0.22, still = new Part(root);
     this.wormAt = [x, y - down, mz + zg];
-    // Three beams on piers, and the bedplate on them.
-    const low = F + 0.18, top = F + 0.36, x0 = d.x - 0.3, x1 = x + 1.46;
-    for (const z of [mz - 0.2, mz + 0.14, mz + 0.4]) {
+    // Three beams on piers, and the bedplate on the front two. The one behind,
+    // which bears only the sheave, ends short of a pie plate selector's wheel.
+    const low = F + 0.18, top = F + 0.36, x0 = d.x - 0.3, long = x + 1.46;
+    for (const [z, x1] of [[mz - 0.2, tape ? Math.min(long, tape.x - 0.2) : long], [mz + 0.14, long], [mz + 0.4, long]]) {
       still.put(P.PipePaint, box(x0, top - 0.012, z - 0.045, x1, top, z + 0.045, 0.002), box(x0, low, z - 0.045, x1, low + 0.012, z + 0.045, 0.002), box(x0, low, z - 0.004, x1, top, z + 0.004, 0));
       for (const px of [x0 + 0.1, x1 - 0.12]) still.put(P.Concrete, box(px - 0.1, F, z - 0.09, px + 0.1, low, z + 0.09, 0.004));
     }
