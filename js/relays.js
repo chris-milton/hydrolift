@@ -1,12 +1,12 @@
 'use strict';
 
-// The controller: relays, wired as a ladder. Each one's coil is fed through
-// the others' contacts and the switches in the hoistway, the car and the
-// machine room, and each takes a moment to pull in and to let go, so what
-// happens in what order is the relays' own doing.
+// A controller: relays, wired as a ladder. Each one's coil is fed through the
+// others' contacts and the switches in the hoistway, the car and the machine
+// room, and each takes a moment to pull in and to let go, so what happens in
+// what order is the relays' own doing.
 //
-// It is a two-stop selective collective controller of the kind built around a
-// valve like the UC4, put together for this simulation from what such
+// The one here is a selective collective controller for three stops, of the kind
+// built around a valve like the UC4, put together for this simulation from what such
 // controllers do; it is no one maker's drawing.
 class Relay {
   constructor(name, title, coil, { pick = 0.016, drop = 0.01, timer = '' } = {}) {
@@ -40,42 +40,146 @@ class Relay {
   get run() { return this.timer && this.fed !== this.in ? this.wait / (this.fed ? this.pick : this.drop) : this.in ? 1 : 0; }
 }
 
+// A panel of them: the small relays as they stand, row by row from the top, the
+// contactors below, and the magnets of a stepping switch if it has one. Each is given as its name, what it is for, what feeds
+// its coil (from the relays' contacts and the switches) and its times.
+class RelayPanel {
+  constructor(rows, contactors, magnets = []) {
+    const relay = ([name, title, coil, times]) => new Relay(name, title, coil, times);
+    this.rows = rows.map((row) => row.map(relay));
+    this.contactors = contactors.map(relay);
+    this.magnets = magnets.map(relay);
+    this.relays = [...this.rows.flat(), ...this.contactors, ...this.magnets];
+    this.by = Object.fromEntries(this.relays.map((r) => [r.name, r]));
+  }
+
+  reset() {
+    for (const r of this.relays) r.reset();
+    this.contacts = Object.fromEntries(this.relays.map((r) => [r.name, false]));
+    this.live = true;
+  }
+
+  // One step with the switches as they are, every coil fed by the contacts as
+  // they stood before it.
+  step(dt, switches) {
+    const c = this.contacts;
+    switches.live = this.live = this.supplied(switches);
+    const fed = this.relays.map((r) => r.coil(c, switches));
+    this.relays.forEach((r, k) => r.step(dt, fed[k]));
+    for (const r of this.relays) c[r.name] = r.in;
+  }
+  supplied(switches) { return switches.power; }
+
+  // Blocked by hand: in, out, or free again.
+  force(name, how) { this.by[name].forced = how; }
+  get forced() { return this.relays.filter((r) => r.forced); }
+}
+
 const Controller = (() => {
+  const Every = [1, 2, 3], Names = ['', 'first', 'second', 'third'];
+  const some = (test) => Every.some(test);
+
+  // Contacts used together, as they would be wired in one place.
+  const byHand = (c) => c.IN || c.AC;
+  // Out of oil, or on the battery: down to the first floor, whatever is called.
+  const low = (c) => c.LO || c.BL;
+  const calls = (c) => !low(c) && !byHand(c) && (!c.FS || c.F2);
+  // Phase I recalls it to the first floor.
+  const recalling = (c) => c.FS && !c.F2;
+  const called = (c, k) => c[`${k}C`] || c[`${k}U`] || c[`${k}D`] || (k === 1 && (low(c) || recalling(c)));
+  // Going on up, or down, with calls that way.
+  const onUp = (c) => c.UP && c.UA, onDown = (c) => c.DN && c.DA;
+  // A call at this landing that the car is standing at, and that it would
+  // answer now, by which way it is going.
+  const here = (c) => c.LZ && some((k) => c[`${k}F`] && (c[`${k}C`] || (c[`${k}U`] && !c.HD && !onDown(c)) || (c[`${k}D`] && !c.HU && !onUp(c))));
+  const hallUp = (c) => some((k) => c[`${k}F`] && c[`${k}U`]), hallDown = (c) => some((k) => c[`${k}F`] && c[`${k}D`]);
+  // Which way it will go on from here.
+  const goesUp = (c) => onUp(c) || (!onDown(c) && (hallUp(c) ? c.LW || !hallDown(c) : !hallDown(c) && c.UA));
+  const goesDown = (c) => onDown(c) || (!onUp(c) && (hallDown(c) ? !c.LW || !hallUp(c) : !hallUp(c) && c.DA && !c.UA));
+  // The car has just come onto a floor's switch, and is to stop there: for a car
+  // call, a hall call the same way, or nothing further to go for.
+  const stopHere = (c, i) => c.AW && some((k) => i.at[k - 1] && c[`${k}F`] && (c[`${k}C`] || (c.UP && (c[`${k}U`] || !c.UA)) || (c.DN && (c[`${k}D`] || !c.DA))));
+  // The leveling switches may move the car, its doors open or shut.
+  const levels = (c) => c.LZ && (c.DR || c.DZ) && !c.RN && !byHand(c);
+  // A call is answered once the car has stopped there and opens its doors, or
+  // on phase II has only stopped.
+  const answered = (c, k) => c[`${k}F`] && c.LV && (c.DO || c.F2);
+
+  // What opens the doors, and holds them open.
+  function opening(c, i) {
+    if (c.AC) return c.DO || (c.DZ && i.doorOpen);
+    // With advance opening they start as it levels in for a stop, once it is in
+    // the door zone.
+    if (!c.DZ || c.RN || !(c.LV || c.DO || (i.advance && c.ST))) return false;
+    if (low(c)) return !c.DT && ((c['1F'] && c.LV && !c.LX) || c.DO || i.doorOpen);
+    if (c.F2) return i.fire2 === 'hold' ? c.DO || c.WO : !i.doorClose && (i.doorOpen || c.WO);
+    if (c.FS) return c['1F'];
+    if (c.IS) return !i.doorClose && (i.doorOpen || c.WO || c.DO || here(c));
+    if (c.NT) return false;
+    return !(c.DT || i.doorClose) && (c.DO || i.doorOpen || here(c));
+  }
+
+  // A switch in the hoistway for each floor is worked by the cam on the car
+  // from farther off, either way, than it slows down in. The relay it pulls in
+  // stays in until the car comes to another's, and lights that floor's figure
+  // in the car. The slowdown is not its business but the vanes'.
+  const floor = (k) => [`${k}F`, `The last floor it came to is the ${Names[k]}`, (c, i) => i.live && (i.at[k - 1] || (c[`${k}F`] && !some((j) => j !== k && c[`${j}F`])))];
+  const carCall = (k) => [`${k}C`, `Car call, ${Names[k]} floor`, (c, i) => i.live && (i[`car${k}`] || c[`${k}C`]) && calls(c) && !answered(c, k) && !i.cancel];
+  const hallCall = (k, way) => {
+    const name = `${k}${way}`, on = way === 'U' ? 'HU' : 'HD', button = `hall${name}`;
+    return [name, `Hall call ${way === 'U' ? 'up' : 'down'}, ${Names[k]} floor`,
+            (c, i) => i.live && (i[button] || c[name]) && calls(c) && !c.FS && !c.IS && !(answered(c, k) && c[on])];
+  };
+  // Calls above the last floor it came to, or below it.
+  const beyond = (c, way) => some((j) => c[`${j}F`] && some((k) => way * (k - j) > 0 && called(c, k)));
+
   // c.X is relay X's front contact, made when it is in; i has the switches.
   // The rungs, as they stand in the cabinet, top row first.
   const Rows = [
     [
       ['SAF', 'Safety string: the stop switches and the top final limit', (c, i) => i.live && i.stops && i.topFinal],
-      ['IL', 'Hoistway door interlocks, both landings', (c, i) => i.live && i.interlocks],
+      ['IL', 'Hoistway door interlocks, all three landings', (c, i) => i.live && i.interlocks],
       ['CG', 'Car gate switch', (c, i) => i.live && i.gate],
       ['DR', 'Doors proved, or bypassed for hoistway access', (c, i) => i.live && c.SAF && ((c.IL && c.CG) || (c.AC && i.accessOk))],
-      ['DZ', 'Door zone', (c, i) => i.live && i.doorZone],
-      ['1F', 'Car at the first floor', (c, i) => i.live && i.zone1],
-      ['2F', 'Car at the second floor', (c, i) => i.live && i.zone2],
-      ['LV', 'Stopped level', (c, i) => i.live && c.DZ && !c.LU && !c.LD && !c.US && !c.DL],
+      ['RN', 'Run', (c, i) => i.live && c.DR && !byHand(c) && !c.DO && (c.RN || !here(c)) && (c.UP || c.DN) && !(c.ST && c.LZ), { pick: 0.04, drop: 0.03 }],
+      ['ST', 'Stop: it is coming to a floor with a call, or to the top or bottom one', (c, i) => i.live && c.SAF && ((c.RN && (stopHere(c, i) || (c.HM && !c.DA && i.slowDown) || (c.UP && !i.upSlow) || (c.DN && !i.downSlow)))
+        || (c.ST && (c.RN || c.P || c.DL || (c.LZ && (c.LU || c.LD))))), { pick: 0.02 }],
+      ['AW', 'Between floors: slow to let go, and only while it is still in can the next floor’s switch stop the car', (c, i) => i.live && c.RN && !i.at.some(Boolean), { drop: 0.12 }],
+      ['HM', 'Stopped between floors with nowhere to go: down to the next', (c, i) => i.live && c.DR && !c.LZ && !byHand(c) && !low(c) && (c.HM || (!c.UP && !c.DN)), { pick: 2, timer: 'on' }],
     ],
     [
-      ['1C', 'Car call, first floor', (c, i) => i.live && (i.car1 || c['1C']) && calls(c) && !(c['1F'] && (c.DO || (c.F2 && c.LV))) && !i.cancel],
-      ['2C', 'Car call, second floor', (c, i) => i.live && (i.car2 || c['2C']) && calls(c) && !(c['2F'] && (c.DO || (c.F2 && c.LV))) && !i.cancel],
-      ['1U', 'Hall call up, first floor', (c, i) => i.live && (i.hall1 || c['1U']) && calls(c) && !c.FS && !c.IS && !(c['1F'] && c.DO)],
-      ['2D', 'Hall call down, second floor', (c, i) => i.live && (i.hall2 || c['2D']) && calls(c) && !c.FS && !c.IS && !(c['2F'] && c.DO)],
-      ['UP', 'Up direction', (c, i) => i.live && c.SAF && !c.IN && !c.AC && !c.DN && upward(c) && (!c['2F'] || (c.UP && c.LU)), { pick: 0.014 }],
-      ['DN', 'Down direction', (c, i) => i.live && c.SAF && !c.IN && !c.AC && !c.UP && downward(c) && (!c['1F'] || (c.DN && c.LD)), { pick: 0.024 }],
+      ...Every.map(floor), ...Every.map(carCall),
+      ['UA', 'Calls above that floor', (c, i) => i.live && beyond(c, 1)],
+      ['DA', 'Calls below that floor', (c, i) => i.live && beyond(c, -1)],
+    ],
+    [
+      hallCall(1, 'U'), hallCall(2, 'U'), hallCall(2, 'D'), hallCall(3, 'D'),
+      ['LZ', 'Leveling zone', (c, i) => i.live && i.zone],
+      ['DZ', 'Door zone', (c, i) => i.live && i.doorZone],
       ['LU', 'Leveling up: below the floor', (c, i) => i.live && i.below && !c.DL],
       ['LD', 'Leveling down: above the floor', (c, i) => i.live && i.above && !c.US],
     ],
     [
+      ['UP', 'Up direction', (c, i) => i.live && c.SAF && !byHand(c) && !low(c) && !c.DN && ((c.UA && !c.HD) || (c.UP && c.RN)), { pick: 0.014, drop: 0.03 }],
+      ['DN', 'Down direction', (c, i) => i.live && c.SAF && !byHand(c) && !c.UP && ((c.DA && !c.HU) || c.HM || (low(c) && !(c['1F'] && c.LZ)) || (c.DN && c.RN)), { pick: 0.024, drop: 0.03 }],
+      ['LW', 'It last went up', (c, i) => i.live && ((c.US && c.RN) || (c.LW && !(c.DL && c.RN)))],
+      ['HU', 'Will go on up from this stop', (c, i) => i.live && !c.HD && calls(c) && (((c.ST || c.DO) && goesUp(c)) || (c.HU && !(c.CL && !c.ST && !c.DO)))],
+      ['HD', 'Will go on down from this stop', (c, i) => i.live && !c.HU && calls(c) && (((c.ST || c.DO) && goesDown(c)) || (c.HD && !(c.CL && !c.ST && !c.DO))), { pick: 0.024 }],
+      ['SL', 'Slowing: a stop chosen, and the slowdown vane reached', (c, i) => i.live && c.RN && c.ST && ((c.UP && i.slowUp) || (c.DN && i.slowDown) || c.SL)],
+      ['LV', 'Stopped level, and not just going by', (c, i) => i.live && c.LZ && c.DZ && !c.LU && !c.LD && !c.US && !c.DL && !c.P && !c.RN, { pick: 0.25, timer: 'on' }],
+    ],
+    [
       ['P', 'Pump called for', (c, i) => i.live && i.power && c.SAF && !c.LO && i.upLimit && !i.overload
-        && ((c.DR && c.UP && !c.DO && (!c['2F'] || c.LU)) || (c.LU && levels(c)) || (byHand(c) && c.DR && i.handUp))],
+        && ((c.RN && c.UP) || (c.LU && levels(c)) || (byHand(c) && c.DR && i.handUp))],
       ['PR', 'Pump run-on, half a second past the stop', (c, i) => i.live && c.P, { drop: 0.5, timer: 'off' }],
-      ['ST', 'Star to delta timer', (c, i) => i.live && c.M, { pick: 1.3, timer: 'on' }],
-      ['U', 'Up valve, U', (c, i) => i.live && c.US && i.upSlow && ((c.DR && c.UP && !c['2F']) || (byHand(c) && i.handUp))],
+      ['YT', 'Star to delta timer', (c, i) => i.live && c.M, { pick: 1.3, timer: 'on' }],
+      ['U', 'Up valve, U', (c, i) => i.live && c.US && i.upSlow && ((c.RN && c.UP && !c.SL) || (byHand(c) && i.handUp))],
       ['US', 'Up stop valve, US', (c, i) => i.live && i.power && c.SAF && c.Δ && i.upLimit && !c.DL
-        && ((c.DR && c.UP && !c.DO && (!c['2F'] || c.LU)) || (c.LU && levels(c)) || (byHand(c) && c.DR && i.handUp))],
-      ['D', 'Down valve, D', (c, i) => i.live && c.DL && i.downSlow && ((c.DR && c.DN && !c['1F']) || (byHand(c) && i.handDown))],
+        && ((c.RN && c.UP) || (c.LU && levels(c)) || (byHand(c) && c.DR && i.handUp))],
+      ['D', 'Down valve, D', (c, i) => i.live && c.DL && i.downSlow && ((c.RN && c.DN && !c.SL) || (byHand(c) && i.handDown))],
       ['DL', 'Down leveling valve, DL', (c, i) => i.live && c.SAF && i.downLimit && i.pressure && !c.US && !c.P
-        && ((c.DR && c.DN && !c.DO && (!c['1F'] || c.LD)) || (c.LD && levels(c)) || (byHand(c) && c.DR && i.handDown))],
-      ['LT', 'Low oil timer: the longest an up run should take', (c, i) => i.live && c.P && c.M, { pick: 25, timer: 'on' }],
+        && ((c.RN && c.DN) || (c.LD && levels(c)) || (byHand(c) && c.DR && i.handDown))],
+      ['LT', 'Low oil timer: the longest an up run should take', (c, i) => i.live && c.P && c.M, { pick: 35, timer: 'on' }],
     ],
     [
       ['DO', 'Doors open', (c, i) => i.live && !c.IN && opening(c, i)],
@@ -85,77 +189,43 @@ const Controller = (() => {
       ['CL', 'Door close limit', (c, i) => i.live && i.closeLimit],
       ['WO', 'Doors were fully open, on independent or fire service', (c, i) => i.live && (c.IS || c.F2) && (c.OL || (c.WO && !c.CL))],
       ['LO', 'Low oil: down, and out of service', (c, i) => i.live && (c.LT || c.LO) && !i.reset],
-      ['LX', 'Doors cycled after low oil or a lost supply', (c, i) => i.live && (c.LO || c.BL) && (c.LX || (c.DT && c['1F']))],
+      ['LX', 'Doors cycled after low oil or a lost supply', (c, i) => i.live && low(c) && (c.LX || (c.DT && c['1F']))],
     ],
     [
       ['IN', 'Inspection, from the car’s top', (c, i) => i.live && i.inspection],
       ['AC', 'Hoistway access', (c, i) => i.live && i.access && !c.IN],
-      ['IS', 'Independent service', (c, i) => i.live && i.independent && !c.FS && !c.IN && !c.AC],
-      ['FS', 'Fire service, phase I', (c, i) => i.live && (i.fire === 'on' || i.smoke1 || i.smoke2 || (c.FS && i.fire !== 'reset'))],
-      ['FA', 'Fire at the first floor: recall to the second', (c, i) => i.live && c.FS && (i.smoke1 || c.FA) && i.fire !== 'on'],
-      ['F2', 'Fire service, phase II', (c, i) => i.live && c.FS && i.fire2 !== 'off' && (c.F2 || (c.OL && recalled(c)))],
+      ['IS', 'Independent service', (c, i) => i.live && i.independent && !c.FS && !byHand(c)],
+      ['FS', 'Fire service, phase I', (c, i) => i.live && (i.fire === 'on' || (c.FS && i.fire !== 'reset'))],
+      ['F2', 'Fire service, phase II', (c, i) => i.live && c.FS && i.fire2 !== 'off' && (c.F2 || (c.OL && c['1F']))],
       ['BL', 'Battery lowering', (c, i) => !i.power && i.battery && !(c.BL && c.LX && c.CL) && !i.spent, { pick: 4, timer: 'on' }],
     ],
   ];
   // The motor's contactors, bigger, below.
   const Contactors = [
     ['M', 'Line contactor', (c, i) => i.live && i.power && c.SAF && !i.overload && (c.P || c.PR), { pick: 0.03, drop: 0.02 }],
-    ['Y', 'Star contactor', (c, i) => i.live && c.M && !c.ST && !c.Δ, { pick: 0.03, drop: 0.02 }],
-    ['Δ', 'Delta contactor', (c, i) => i.live && c.M && c.ST && !c.Y, { pick: 0.03, drop: 0.02 }],
+    ['Y', 'Star contactor', (c, i) => i.live && c.M && !c.YT && !c.Δ, { pick: 0.03, drop: 0.02 }],
+    ['Δ', 'Delta contactor', (c, i) => i.live && c.M && c.YT && !c.Y, { pick: 0.03, drop: 0.02 }],
   ];
 
-  // Contacts used together, as they would be wired in one place.
-  const calls = (c) => !c.LO && !c.BL && !c.IN && !c.AC && (!c.FS || c.F2);
-  const recalling = (c) => c.FS && !c.F2;
-  const recalled = (c) => (c.FA ? c['2F'] : c['1F']);
-  const upward = (c) => !c.LO && !c.BL && (recalling(c) ? c.FA : c['2C'] || c['2D']);
-  const downward = (c) => c.LO || c.BL || (recalling(c) ? !c.FA : c['1C'] || c['1U']);
-  // The car may level with the doors open, in the door zone.
-  const levels = (c) => (c.DZ || (c.IL && c.CG)) && !c.IN && !c.AC && (c['1F'] || c['2F']);
-  const byHand = (c) => c.IN || c.AC;
-  const here = (c) => (c['1F'] && (c['1C'] || c['1U'])) || (c['2F'] && (c['2C'] || c['2D']));
-
-  // What opens the doors, and holds them open.
-  function opening(c, i) {
-    if (c.AC) return c.DO || (c.DZ && i.doorOpen);
-    if (!c.DZ) return false;
-    const stopped = c.LV && !c.P;
-    if (c.LO || c.BL) return !c.DT && ((c['1F'] && stopped && !c.LX) || c.DO || i.doorOpen);
-    if (c.F2) return i.fire2 === 'hold' ? c.DO || c.WO : !i.doorClose && (i.doorOpen || c.WO);
-    if (c.FS) return recalled(c) && (stopped || c.DO);
-    if (c.IS) return !i.doorClose && (i.doorOpen || c.WO || c.DO || (here(c) && stopped));
-    if (c.NT) return false;
-    return !(c.DT || i.doorClose) && (c.DO || i.doorOpen || (here(c) && stopped));
-  }
-
-  return class Controller {
+  return class Controller extends RelayPanel {
     constructor() {
-      this.rows = Rows.map((row) => row.map(([name, title, coil, times]) => new Relay(name, title, coil, times)));
-      this.contactors = Contactors.map(([name, title, coil, times]) => new Relay(name, title, coil, times));
-      this.relays = [...this.rows.flat(), ...this.contactors];
-      this.by = Object.fromEntries(this.relays.map((r) => [r.name, r]));
+      super(Rows, Contactors);
       this.reset();
     }
 
     reset() {
-      for (const r of this.relays) r.reset();
-      this.contacts = Object.fromEntries(this.relays.map((r) => [r.name, false]));
+      super.reset();
       this.spent = false;
-      this.live = true;
     }
 
-    // One step with the switches as they are. The battery unit has a supply of
-    // its own, and feeds the rest of the relays while it is in.
-    step(dt, switches) {
-      const c = this.contacts, i = switches;
-      // It lowers the car once for each loss of power.
+    // The battery unit has a supply of its own, and feeds the rest of the
+    // relays while it is in. It lowers the car once for each loss of power.
+    supplied(i) {
+      const c = this.contacts;
       if (i.power) this.spent = false;
       else if (c.BL && c.LX && c.CL) this.spent = true;
       i.spent = this.spent;
-      i.live = this.live = i.power || c.BL;
-      const fed = this.relays.map((r) => r.coil(c, i));
-      this.relays.forEach((r, k) => r.step(dt, fed[k]));
-      for (const r of this.relays) c[r.name] = r.in;
+      return i.power || c.BL;
     }
 
     // What they do outside the cabinet: the motor's feed, the valve's coils,
@@ -163,9 +233,5 @@ const Controller = (() => {
     get motor() { const c = this.contacts; return !c.M ? 'off' : c.Δ ? 'delta' : c.Y ? 'star' : 'off'; }
     get coils() { const { U, US, D, DL } = this.contacts; return { U, US, D, DL }; }
     get doors() { const c = this.contacts; return c.DO ? 'open' : c.NT || recalling(c) ? 'nudge' : 'close'; }
-
-    // Blocked by hand: in, out, or free again.
-    force(name, how) { this.by[name].forced = how; }
-    get forced() { return this.relays.filter((r) => r.forced); }
   };
 })();

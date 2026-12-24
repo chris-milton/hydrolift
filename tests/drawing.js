@@ -22,11 +22,11 @@ function DrawingTests({ test, check }) {
 
   for (const kind of Entrance.all)
     test(`Everything stands somewhere, with ${kind.key} doors, wherever the car is`, () => {
-      const building = new Building(kind), lift = new Lift(kind.key, 'gal');
+      const building = new Building(kind), lift = new Lift(kind.key);
       let points = 0;
-      for (const h of [-0.2, 0, 1.8, 1.9, H.Rise, H.Rise + 0.2]) {
+      for (const h of [-0.2, 0, 1.8, 1.9, H.Pitch, 1.6 * H.Pitch, H.Rise, H.Rise + 0.2]) {
         lift.hydraulics.h = h;
-        lift.near = h > H.Rise / 2 ? 1 : 0;
+        lift.near = lift.nearest(h);
         building.pose(lift, { eye });
         points = 0;
         every(building.root, (part, at) => {
@@ -43,21 +43,25 @@ function DrawingTests({ test, check }) {
   const building = new Building(Entrance.center), lift = new Lift();
   const put = (h) => {
     lift.hydraulics.h = h;
-    lift.near = h > H.Rise / 2 ? 1 : 0;
+    lift.near = lift.nearest(h);
     lift.seen = lift.switches(0);
     building.pose(lift, { eye });
   };
 
   test('The terminal switches are worked where the car’s cam meets them', () => {
     // The cam runs past x of the rail; each switch's roller stands at a height.
-    const marks = Lift.Marks, foot = 0.62, top = 1.72;
-    const at = Object.fromEntries(building.terminals.map((t) => [t.name, t.at[1]]));
-    for (const [name, end, where] of [['upSlow', top, H.Rise - marks.UpSlowdown], ['upLimit', top, H.Rise + marks.Limit], ['topFinal', top, H.Rise + marks.FinalLimit], ['downSlow', foot, marks.DownSlowdown], ['downLimit', foot, -marks.Limit]]) {
+    const marks = Lift.Marks, [foot, top] = Building.Cam;
+    const at = Object.fromEntries(building.terminals.map((t) => [t.name, t.at[1]])), made = (name, h) => { put(h); return building.madeIn(lift.seen, name); };
+    for (const [name, end, where] of [
+      ['at3', top, H.Rise - marks.FloorReach], ['upSlow', top, H.Rise - marks.UpTerminal], ['upLimit', top, H.Rise + marks.Limit], ['topFinal', top, H.Rise + marks.FinalLimit], ['at1', foot, marks.FloorReach], ['downSlow', foot, marks.DownTerminal], ['downLimit', foot, -marks.Limit],
+      // The middle floor's by either end, coming up to it and coming down.
+      ['at2', top, H.Pitch - marks.FloorReach], ['at2', foot, H.Pitch + marks.FloorReach],
+    ]) {
       near(at[name], end + where, 1e-9, name);
-      put(where - 0.002); const before = lift.seen[name];
-      put(where + 0.002); const after = lift.seen[name];
-      check(before !== after, `${name} does not change there`);
+      check(made(name, where - 0.002) !== made(name, where + 0.002), `${name} does not change there`);
     }
+    // A floor's arm is pushed over while the cam is on it, and upright else.
+    for (const [h, on] of [[H.Pitch, true], [1.5 * H.Pitch, false], [H.Rise, false]]) { put(h); check((building.terminals.find((t) => t.name === 'at2').arm.local[1] !== 0) === on, `the second floor’s arm, with the car at ${h}`); }
   });
 
   test('The plunger bears on the car, and its stop ring meets the head at the end of its run', () => {
@@ -108,17 +112,17 @@ function DrawingTests({ test, check }) {
 
   test('Every relay, adjuster and solenoid there is stands in the machine room', () => {
     const { room } = building;
-    for (const { name } of lift.controller.relays) check(room.relays[name], `no relay ${name}`);
-    check(Object.keys(room.relays).length === lift.controller.relays.length, 'there are more than there should be');
+    for (const { name } of lift.controller.relays) check(room.rack.relays[name], `no relay ${name}`);
+    check(Object.keys(room.rack.relays).length === lift.controller.relays.length, 'there are more than there should be');
     check(Object.keys(H.Adjusters).every((k) => room.adjusters[k]) && Object.keys(room.adjusters).length === Object.keys(H.Adjusters).length, 'not the adjusters there are');
     check(room.solenoids.map((v) => v.name).sort().join() === Object.keys(lift.controller.coils).sort().join(), 'not the solenoids there are');
   });
 
   test('A relay’s armature moves as it pulls in, and its contacts close', () => {
     const { room } = building, relay = lift.controller.by.SAF, { Silver } = Building.Paint;
-    const fixed = MachineRoom.relayShapes().small.still.find(([m]) => m === Silver)[1]();
+    const fixed = RelayRack.shapes().small.still.find(([m]) => m === Silver)[1]();
     const low = Math.min(...fixed.points.filter((_, i) => i % 3 === 1));
-    const gap = (travel) => { relay.travel = travel; put(0); const { armature, at } = room.relays.SAF; return at[1] + low - reach(armature, Silver)[1]; };
+    const gap = (travel) => { relay.travel = travel; put(0); const { armature, at } = room.rack.relays.SAF; return at[1] + low - reach(armature, Silver)[1]; };
     const out = gap(0), made = gap(1);
     relay.travel = 1;
     near(made, 0, 2e-4, 'the gap with it in');
@@ -139,9 +143,33 @@ function DrawingTests({ test, check }) {
     void Zinc; void StopRed;
   });
 
+  test('Each slowdown vane stands where its switch on the car says, before every landing the car can come to that way', () => {
+    const { slowVanes, slowing, lamps } = building;
+    check(slowVanes.map((v) => v.title).join() === 'up slowdown vane, second floor,up slowdown vane, third floor,down slowdown vane, first floor,down slowdown vane, second floor', slowVanes.map((v) => v.title).join());
+    for (const { name, title, from, to } of slowVanes) {
+      check(to - from > 0.2, `${title} is ${to - from} long`);
+      for (const [y, on] of [[from - 0.004, false], [from + 0.004, true], [to - 0.004, true], [to + 0.004, false]]) {
+        put(y - slowing.y);
+        check(lift.seen[name] === on && (lamps[`vane-${name}`].glow > 0) === on, `${title}, ${y - from} from its foot`);
+      }
+    }
+  });
+
+  test('The car’s indicator lights the figure of the floor relay that is in, and no other', () => {
+    const lift = new Lift(), { signs, lamps } = building, { relays } = lift.controller, floors = relays.filter((r) => /^\dF$/.test(r.name));
+    check(floors.length === 3 && new Set(Object.values(lamps)).size === Object.keys(lamps).length, 'not three floors');
+    for (const only of [null, ...floors]) {
+      for (const r of floors) lift.contacts[r.name] = r === only;
+      building.pose(lift, { eye });
+      const shown = [1, 2, 3].filter((k) => signs[`floor${k}`].visible && [...signs[`floor${k}`].shapes.keys()].every((lamp) => lamp.glow > 0));
+      check(shown.join() === (only ? only.name[0] : ''), `${shown.join() || 'nothing'} for ${only ? only.name : 'none'}`);
+    }
+  });
+
   test('Every button drawn lights with its own call, and no other', () => {
     const lift = new Lift(), { ButtonLit } = Building;
-    const drawn = { car1: building.lamps.car1, car2: building.lamps.car2, doorOpen: building.lamps.doorOpen, doorClose: building.lamps.doorClose, hall1: building.scenes[0].lamps.call, hall2: building.scenes[1].lamps.call };
+    const { car1, car2, car3, doorOpen, doorClose } = building.lamps, drawn = { car1, car2, car3, doorOpen, doorClose, ...Object.fromEntries(building.scenes.flatMap((s) => s.calls.map(({ name, lamp }) => [name, lamp]))) };
+    check(Object.keys(Lift.CallRelays).every((name) => drawn[name]) && Object.keys(drawn).length === 9, 'not every button is drawn');
     const lit = () => { building.pose(lift, { eye }); return Object.keys(drawn).filter((k) => drawn[k].glow > 0 && drawn[k].color === ButtonLit).join(); };
     check(lit() === '', `${lit()} lit with nothing pressed`);
     for (const name of Object.keys(drawn)) {

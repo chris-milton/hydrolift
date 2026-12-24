@@ -1,4 +1,4 @@
-"""Puts the page together as one file, hydro-lift.html, which opens from disk
+"""Puts the page together as one file, elevator-sim.html, which opens from disk
 with nothing beside it. Run it again after changing index.html, css, js or
 doors.
 """
@@ -25,6 +25,6 @@ page, scripts = re.subn(r'<script src="([^"]+)"></script>', lambda m: inline("sc
 if not styles or not scripts:
     sys.exit("index.html was not as expected")
 
-out = root / "hydro-lift.html"
+out = root / "elevator-sim.html"
 out.write_text(page, encoding="utf-8", newline="\n")
 print(f"{out.name}  {out.stat().st_size / 1024:.0f} KB, {styles} stylesheets and {scripts} scripts")

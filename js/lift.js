@@ -1,79 +1,60 @@
 'use strict';
 
-// The whole elevator: the hydraulics, the relays, the car's switches, and the
-// doors at both landings, run together.
-//
-// The doors are the door simulator's own. The car's one door and the hoistway
-// door at the landing nearer the car are one mechanism; the hoistway door at
-// the other landing is another's, whose car is nowhere near. As the car
-// passes the middle, too far from either for its clutch to touch a roller,
-// the two change places.
+// The hydraulic elevator, whole: the hydraulics, the relays, the car's
+// switches, and the doors at three landings, run together.
 const Lift = (() => {
-  const H = Hydraulics, { Inch, Rise, Fpm, Pound } = H;
-  const { abs, min, max, sign } = Math;
+  const H = Hydraulics, { Inch, Floors, Rise, Fpm } = H;
+  const { abs, max } = Math;
   const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
-  const Step = 1e-3, Fine = 10;  // the doors take ten steps for each of the rest's
-  const Floors = [0, Rise];
+  const { Step } = Elevator;
+  const Names = ['first', 'second', 'third'];
 
   // Where the vanes and cams in the hoistway stand, from each floor.
-  const Zone = 8 * Inch, LevelReach = 9 * Inch, DoorZone = 2.75 * Inch;
+  const LevelReach = 9 * Inch, DoorZone = 2.75 * Inch;
   const LevelOn = 0.5 * Inch, LevelOff = 0.3 * Inch;  // off level, and near enough again
-  const UpSlowdown = 20 * Inch, DownSlowdown = 24 * Inch;
+  // How far off either way each floor's switch is made: soon enough to choose
+  // to stop there before the slowdown vane.
+  const FloorReach = 36 * Inch;
+  // The slowdown vanes, from where the car starts to slow, coming up to a
+  // landing or down to it, to just inside the leveling vanes.
+  const UpSlowdown = 20 * Inch, DownSlowdown = 24 * Inch, SlowEnd = 8 * Inch;
+  // The terminal slowdown switches, a little nearer than the vanes at the top
+  // and bottom landings, slow it there whatever the relays have.
+  const UpTerminal = 18 * Inch, DownTerminal = 22 * Inch;
   const Limit = 2 * Inch, FinalLimit = 5 * Inch;
   // Hoistway access: down from the top landing until the car's top is at its
   // floor, and up from the bottom one until the car's apron clears the door.
   const AccessDown = 2.1, AccessUp = 1.9;
 
-  // What belongs to a hoistway door, in a mechanism.
-  const Hatch = ['hatch', 'hatchV', 'u', 'uV', 'grip', 'gripV', 'r', 'rV', 'pry', 'key'];
-
   const Settings = {
     power: true, battery: true, carStop: false, topStop: false, pitStop: false,
-    mode: 'auto',  // or independent, inspection, access1, access2
-    fire: 'off', smoke1: false, smoke2: false, fire2: 'off', lightCurtain: true,
+    mode: 'auto',  // or independent, inspection, access1, access3
+    fire: 'off', fire2: 'off', lightCurtain: true,
+    advance: false,  // the doors open as soon as it is in the door zone
   };
 
-  class Lift {
-    static SlowRate = 0.2;
+  class Lift extends Elevator {
     static Floors = Floors;
-    static Marks = { UpSlowdown, DownSlowdown, Limit, FinalLimit, LevelReach, LevelOff, LevelOn, DoorZone };
+    static Names = Names;
+    static Marks = { FloorReach, UpSlowdown, DownSlowdown, SlowEnd, UpTerminal, DownTerminal, Limit, FinalLimit, LevelReach, LevelOff, LevelOn, DoorZone };
     static settings() { return { ...Settings }; }
 
-    constructor(kind = 'center', equipment = 'gal') {
-      this.hydraulics = new Hydraulics();
-      this.controller = new Controller();
-      this.sim = new Simulation();
-      this.far = new Mechanism();
-      this.idle = new Control(this.far);
+    static CallRelays = { car1: '1C', car2: '2C', car3: '3C', hall1U: '1U', hall2U: '2U', hall2D: '2D', hall3D: '3D' };
+
+    constructor(kind = 'center') {
+      super(Floors, new Hydraulics(), new Controller());
       this.settings = Lift.settings();
-      this.paused = this.slow = this.running = false;
-      this.onchange = () => {};
-      this.fit(kind, equipment);
+      this.fit(kind);
     }
 
-    get car() { return this.sim.mechanism; }
-    get control() { return this.sim.control; }
-    get contacts() { return this.controller.contacts; }
-    static CallRelays = { car1: '1C', car2: '2C', hall1: '1U', hall2: '2D' };
-
-    // Other doors or interlocks, at both landings and on the car.
-    fit(kind, equipment = this.car.equipment) {
-      this.sim.fit(equipment, kind);
-      this.far.fit(equipment, kind);
-      this.idle.fit(this.far);
-      this.reset();
-    }
+    get hydraulics() { return this.works; }
+    get callRelays() { return Lift.CallRelays; }
 
     // The car at the first floor, its doors shut, and all as it should be.
     reset() {
       this.hydraulics.reset();
       this.controller.reset();
-      this.sim.reset();
-      this.far.reset();
-      this.far.z = this.far.zTarget = 0.3;
-      this.near = 0;
-      this.pressed = {};   // buttons, by how long they are still in
-      this.held = {};      // and those a hand is on
+      this.resetDoors();
       this.below = this.above = false;
       this.overload = false;
       this.boarding = this.hydraulics.settings.load;
@@ -96,8 +77,7 @@ const Lift = (() => {
       this.hydraulics.settings = Hydraulics.defaults();
       this.hydraulics.turns = Hydraulics.turns();
       for (const r of this.controller.relays) r.forced = '';
-      this.sim.mechanism.configure(Mechanism.defaults());
-      this.far.configure(Mechanism.defaults());
+      this.configureDoors(Mechanism.defaults());
       this.reset();
     }
 
@@ -109,7 +89,7 @@ const Lift = (() => {
         [s.burst, 'pipe burst'], [y.tripped, 'rupture valve shut'], [s.belts, 'belts loose'], [s.check, 'check valve held open'],
         ...Object.entries(s.coils).map(([name, open]) => [open, `${name} coil open`]),
         [s.packing > 0, 'packing leaking'], [s.seat > 0, 'down valve leaking'], [s.ground > 0, 'cylinder leaking'],
-        [y.lost + y.inCan > 0.05 * H.Gallon, 'oil lost'], [c.LO, 'locked out on low oil'], [this.overload, 'motor overload tripped'],
+        [y.lost + y.inCan > 0.05 * H.Gallon, 'oil lost'], [y.airy > 0.005, 'air in the jack'], [c.LO, 'locked out on low oil'], [this.overload, 'motor overload tripped'],
         [doors.debris, 'grit in the sills'], [doors.stickyLock, 'lock pivots gummed up'],
         ...this.controller.forced.map((r) => [true, `${r.name} relay ${r.forced === 'in' ? 'held in' : 'blocked out'}`]),
       ].filter(([wrong]) => wrong).map(([, name]) => name);
@@ -121,25 +101,12 @@ const Lift = (() => {
       this.hydraulics.mend();
       this.overload = false;
       for (const r of this.controller.relays) r.forced = '';
-      for (const m of [this.car, this.far]) m.configure({ ...m.settings, debris, stickyLock });
+      this.configureDoors({ ...this.car.settings, debris, stickyLock });
       if (this.contacts.LO) this.press('reset');
       this.controller.by.LT.wait = 0;  // the low oil timer, which a run going nowhere had started
       this.wake();
     }
 
-    set(name, value) {
-      this.settings[name] = value;
-      this.apply();
-      this.hands();
-      this.wake();
-    }
-    apply() {
-      this.control.configure({ ...this.control.settings, lightCurtain: this.settings.lightCurtain });
-    }
-    configure(settings) {
-      this.hydraulics.configure(settings);
-      this.wake();
-    }
     turn(name, turns) {
       this.hydraulics.turns[name] = clamp(turns, 0, H.Adjusters[name].most);
       this.wake();
@@ -149,122 +116,55 @@ const Lift = (() => {
       this.wake();
     }
 
-    // A button pressed and let go: car1, car2, hall1, hall2, doorOpen,
-    // doorClose, cancel or reset.
-    press(name) {
-      this.pressed[name] = 0.25;
-      this.wake();
-    }
-    hold(name, on) {
-      if (!!this.held[name] === on) return;
-      this.held[name] = on;
-      if (name === 'key1' || name === 'key2' || name === 'pry1' || name === 'pry2') this.hands();
-      this.wake();
-    }
-    // Whether the lamp in a button is lit: while the button is in, and a call's
-    // from then until the call is answered. None is without power.
-    lit(name) { return !!this.controller.live && (!!this.held[name] || this.pressed[name] > 0 || !!this.contacts[Lift.CallRelays[name]]); }
-    release() { for (const name of Object.keys(this.held)) this.hold(name, false); }
-    // The hands on the hoistway doors, at whichever mechanism has the landing.
-    hands() {
-      for (const i of [0, 1]) {
-        const m = this.at(i), access = this.settings.mode === `access${i + 1}` && this.accessHeld;
-        m.key = !!this.held[`key${i + 1}`];
-        m.pry = !!this.held[`pry${i + 1}`] || access;
-      }
-    }
-
-    stir() { this.stirred = 0.3; }
-
-    // The mechanism with this landing's door.
-    at(floor) { return floor === this.near ? this.car : this.far; }
-    // As the door simulator's scene wants it.
-    doorsAt(floor) {
-      return floor === this.near ? { mechanism: this.car, control: this.control, sim: this.sim }
-                                 : { mechanism: this.far, control: this.idle, sim: { power: true, needle: 0 } };
-    }
-
     // The switches the relays see, with the car where it is.
     switches(dt) {
       const { settings: s, hydraulics: y } = this, h = y.h, c = this.contacts;
-      const on = (name) => !!this.held[name] || this.pressed[name] > 0;
+      const on = (name) => this.on(name);
       const floor = this.near, from = h - Floors[floor];
       // The leveling switches, on their vanes: on when the car is off level,
       // and off again nearer than that.
       const beyond = (was, off) => off < LevelReach && off > (was ? LevelOff : LevelOn);
       this.below = beyond(this.below, -from);
       this.above = beyond(this.above, from);
-      const locked = [0, 1].map((i) => { const m = this.at(i); return m.doorLock && m.hatchContact; });
-      const access = s.mode === 'access1' ? 0 : s.mode === 'access2' ? 1 : -1;
+      const locked = Floors.map((_, i) => { const m = this.at(i); return m.doorLock && m.hatchContact; });
+      const access = this.accessFloor, calls = {};
+      for (const name of Object.keys(Lift.CallRelays)) calls[name] = on(name);
       return {
+        ...calls,
         power: s.power, battery: s.battery,
         stops: !s.carStop && !s.topStop && !s.pitStop, topFinal: h < Rise + FinalLimit,
-        interlocks: locked[0] && locked[1], gate: this.car.gateSwitch,
-        doorZone: abs(from) < DoorZone, zone1: abs(h) < Zone, zone2: abs(h - Rise) < Zone,
+        interlocks: locked.every(Boolean), gate: this.car.gateSwitch,
+        advance: s.advance, doorZone: abs(from) < DoorZone, zone: abs(from) < LevelReach,
         below: this.below, above: this.above,
-        upSlow: h < Rise - UpSlowdown, downSlow: h > DownSlowdown,
+        at: Floors.map((f) => abs(h - f) < FloorReach),  // the floors' switches, on the car's cam
+        // Each landing the car can come up to, or down to, has a slowdown vane
+        // that way.
+        slowUp: Floors.some((f, k) => k > 0 && f - h < UpSlowdown && f - h > SlowEnd), slowDown: Floors.some((f, k) => k < 2 && h - f < DownSlowdown && h - f > SlowEnd),
+        upSlow: h < Rise - UpTerminal, downSlow: h > DownTerminal,
         upLimit: h < Rise + Limit, downLimit: h > -Limit, pressure: y.line > 40 * H.Psi,
-        car1: on('car1'), car2: on('car2'), hall1: on('hall1'), hall2: on('hall2'),
         doorOpen: on('doorOpen'), doorClose: on('doorClose'), cancel: on('cancel') || s.fire2 === 'hold', reset: on('reset'),
         openLimit: this.sim.power && this.control.openLimit, closeLimit: this.sim.power && this.control.closeLimit,
         curtain: this.car.obstructionIn && s.lightCurtain,
         inspection: s.mode === 'inspection', independent: s.mode === 'independent',
-        access: access >= 0, accessOk: access >= 0 && locked[1 - access],
-        handUp: on('up') && (access !== 0 || h < AccessUp), handDown: on('down') && (access !== 1 || h > Rise - AccessDown),
-        fire: s.fire, smoke1: s.smoke1, smoke2: s.smoke2, fire2: s.fire2,
+        access: access >= 0, accessOk: access >= 0 && locked.every((is, i) => is || i === access),
+        handUp: on('up') && (access !== 0 || h < AccessUp), handDown: on('down') && (access !== 2 || h > Rise - AccessDown),
+        fire: s.fire, fire2: s.fire2,
         overload: this.overload,
       };
     }
 
     step(dt) {
       const { hydraulics: y, controller, settings: s } = this;
-      for (const k of Object.keys(this.pressed)) if ((this.pressed[k] -= dt) <= 0) delete this.pressed[k];
+      this.tire(dt);
       this.seen = this.switches(dt);
       controller.step(dt, this.seen);
       if (y.heat > 1.6) this.overload = true;
       else if (this.overload && y.heat < 0.6) this.overload = false;
       y.step(dt, { motor: s.power ? controller.motor : 'off', coils: controller.live ? controller.coils : {}, manual: !!this.held.manual });
       this.board(dt);
-      this.stepDoors(dt);
+      this.stepDoors(dt, this.settings.power || this.contacts.BL);
       this.watch(dt);
     }
-
-    // People and freight come and go only while the doors stand open.
-    board(dt) {
-      const y = this.hydraulics, want = y.settings.load, m = this.car;
-      const open = m.car[0] > 0.6 * m.entrance.travel && m.hatch[0] > 0.6 * m.entrance.travel && m.inZone;
-      if (open || this.trip.state === 'none' && !this.last && y.v === 0 && y.time < 0.01) y.load += clamp(want - y.load, -110 * dt, 110 * dt);
-      this.boarding = want - y.load;
-    }
-
-    stepDoors(dt) {
-      const { sim, far, hydraulics: y } = this, m = sim.mechanism;
-      const near = y.h > Rise / 2 ? 1 : 0;
-      if (near !== this.near) {
-        this.stir();
-        for (const k of Hatch) [m[k], far[k]] = [far[k], m[k]];
-        this.near = near;
-        this.hands();
-      }
-      if (this.settings.mode.startsWith('access')) this.hands();
-      const z = y.h - Floors[near];
-      const moved = z !== m.z && abs(z) < 0.45;
-      m.z = m.zTarget = z;
-      sim.power = this.settings.power || this.contacts.BL;
-      sim.control.request = this.controller.doors;
-      // Doors at rest are left so. Anything done to them has them looked at
-      // for a while, since what is let go starts from standing still.
-      if (sim.power !== this.powered) this.stir();
-      this.powered = sim.power;
-      this.stirred = max(0, this.stirred - dt);
-      const run = this.stirred > 0 || !sim.atRest || moved, runFar = this.stirred > 0 || !far.atRest || far.pry || far.key;
-      if (run) for (let k = 0; k < Fine; ++k) sim.step(dt / Fine);
-      if (runFar) for (let k = 0; k < Fine; ++k) far.step(dt / Fine, Still);
-      this.moving = run || runFar;
-    }
-
-    // Whether a mechanic at the landing holds its door open for access.
-    get accessHeld() { const m = this.settings.mode === 'access2' ? this.at(1) : this.at(0); return m.hatch[0] > 0.7 * m.entrance.travel; }
 
     // Each run, as a mechanic adjusting the valve would measure it: how far
     // the car takes to get up to speed, how long it levels, and where it
@@ -281,20 +181,20 @@ const Lift = (() => {
         this.wasLevel = level;
         return;
       }
-      const speed = abs(y.v), gone = abs(y.h - t.from), floor = t.way > 0 ? Rise : 0, left = t.way * (floor - y.h);
+      const speed = abs(y.v), gone = abs(y.h - t.from), left = t.way * (Floors[this.near] - y.h);
       t.top = max(t.top, speed);
       if (valve && y.time - t.start > 0.02 * t.path.length) t.path.push([gone, speed]);
       t.pressure = max(t.pressure, y.pump, y.jack);
       if (!valve && !t.slowAt) t.slowAt = left;
       // Leveling once its speed has settled.
       if (t.slowAt && t.levelAt === null && speed < 16 * Fpm && abs(y.a) < 0.05) t.levelAt = left;
-      if (t.levelAt !== null && speed > 0.01 && !(this.near === (t.way > 0 ? 1 : 0) && !c.US && !c.DL)) t.levelSpeed = speed;
+      if (t.levelAt !== null && speed > 0.01 && (c.US || c.DL)) t.levelSpeed = speed;
       if (!c.US && !c.DL && !c.U && !c.D && speed < 1e-4 && !y.down) {
         t.state = 'done';
         t.upAt = (t.path.find(([, v]) => v > 0.9 * t.top) || [0])[0];
         t.time = y.time - t.start;
         t.stop = y.h - Floors[this.near];
-        t.reached = abs(y.h - floor) < 0.15;
+        t.reached = abs(t.stop) < 0.15;
         this.last = t;
         this.wasLevel = !this.below && !this.above;
       }
@@ -302,10 +202,19 @@ const Lift = (() => {
 
     // ---- What it is doing, for whoever looks. ----
 
-    get acceleration() { return this.hydraulics.a; }
+    // What the car's floor indicator shows: whichever floor relay is in, so it
+    // changes as the car comes onto the next floor's switch, and is dark while
+    // none is in.
+    indicated(floor) { return this.contacts[`${floor + 1}F`]; }
+
+    // Which way the arrows in the car point: the way it is going, or will go on
+    // from the landing it stands at.
+    get goingUp() { const c = this.contacts; return c.UP || c.HU || (this.v > 0.004 && c.US && !c.HD); }
+    get goingDown() { const c = this.contacts; return c.DN || c.HD || (this.v < -0.004 && c.DL && !c.HU); }
+
     get status() {
       const c = this.contacts, s = this.settings, y = this.hydraulics, moving = abs(y.v) > 0.004;
-      const where = c['1F'] ? 'at the first floor' : c['2F'] ? 'at the second floor' : 'between floors';
+      const where = abs(y.h - Floors[this.near]) > LevelReach ? 'between floors' : `at the ${Names[this.near]} floor`;
       if (y.settings.burst && y.v < -0.3) return ['Falling: the pipe has burst', 'bad'];
       if (y.buffer > 0) return ['Down on the buffers', 'bad'];
       if (y.ruptured > 0.5) return ['Held by the rupture valve', 'bad'];
@@ -318,6 +227,7 @@ const Lift = (() => {
       if (c.AC) return [moving ? `Hoistway access, ${y.v > 0 ? 'up' : 'down'}` : 'On hoistway access', 'busy'];
       if (moving) {
         const way = y.v > 0 ? 'up' : 'down';
+        if (c.M && y.starved) return ['Cavitating: the tank is low', 'bad'];
         return [c.U || c.D ? (c.FS && !c.F2 ? `Fire recall, going ${way}` : `Going ${way}`) : abs(y.v) > 25 * Fpm ? `Slowing, going ${way}` : `Leveling ${way}`, 'busy'];
       }
       const door = this.control.state;
@@ -325,7 +235,7 @@ const Lift = (() => {
       if (door === 'closing') return [this.control.nudging ? 'Nudging the doors closed' : 'Doors closing', 'busy'];
       if (c.M && !c.Δ) return ['Starting the pump', 'busy'];
       if (c.M) return ['Pump running', 'busy'];
-      if (door === 'open') return [`Doors open, ${this.near ? 'second' : 'first'} floor`, 'busy'];
+      if (door === 'open') return [`Doors open, ${Names[this.near]} floor`, 'busy'];
       if (c.FS) return [c.F2 ? 'Fire service, phase II' : 'Fire service, phase I', 'busy'];
       return [`Standing ${where}`, ''];
     }
@@ -341,37 +251,7 @@ const Lift = (() => {
       return s.packing > 0 || s.ground > 0 || s.seat > 0 || s.check || s.burst || abs(this.boarding) > 1 && this.car.car[0] > 0.6 * this.car.entrance.travel;
     }
 
-    // ---- Running. ----
-
-    wake() {
-      this.stir();
-      this.quiet = 0;
-      if (!this.paused) this.running = true;
-      this.onchange();
-    }
-    setPaused(paused) {
-      this.paused = paused;
-      this.running = !paused;
-      this.onchange();
-    }
-    setSlow(slow) {
-      this.slow = slow;
-      this.onchange();
-    }
-
-    advance(seconds) {
-      for (this.owed = (this.owed || 0) + seconds; this.owed > Step / 2; this.owed -= Step) this.step(Step);
-    }
-    frame(seconds) {
-      if (!this.running) return;
-      this.advance(clamp(seconds, 0, 0.05) * (this.slow ? Lift.SlowRate : 1));
-      this.quiet = this.atRest ? (this.quiet || 0) + seconds : 0;
-      if (this.quiet > 0.5) this.running = false;
-    }
   }
-
-  // A door with no operator near it.
-  const Still = { on: false, frequency: 0, torqueLimit: 0 };
 
   return Lift;
 })();

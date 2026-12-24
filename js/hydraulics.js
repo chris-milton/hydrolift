@@ -15,7 +15,7 @@ const Hydraulics = (() => {
 
   // ---- The car and its jack. ----
 
-  const Rise = 12 * Foot;
+  const Pitch = 12 * Foot, Floors = [0, Pitch, 2 * Pitch], Rise = Floors[2];
   const PlungerDiameter = 5.5 * Inch, Area = (PI / 4) * PlungerDiameter * PlungerDiameter;
   // The plunger hangs from the car's bolster, this far under its floor, and
   // its stop ring meets the cylinder's head this far over the top landing.
@@ -25,7 +25,7 @@ const Hydraulics = (() => {
   const BottomRunby = 6 * Inch, BufferStroke = 2.5 * Inch;
   const CylinderFoot = -Bolster - BottomRunby - BufferStroke - PlungerLength - 0.2;
   const CylinderArea = (PI / 4) * (7.625 * Inch) ** 2;
-  const Capacity = 2500 * Pound, CarMass = 3300 * Pound, PlungerMass = 250 * Pound;
+  const Capacity = 2500 * Pound, CarMass = 3300 * Pound, PlungerMass = 17 * (Pound / Foot) * PlungerLength;
   const PackingFriction = 330, GuideFriction = 170, GuideViscous = 260;
   const BufferRate = 6.5e5, SolidRate = 2e7, SolidDamping = 1.2e5;
 
@@ -66,6 +66,9 @@ const Hydraulics = (() => {
   // ringing in this long.
   const Soak = 0.0025;
   const TankWarmth = 16;  // watts to the room for each degree
+  // With less oil than this over the pump's inlet, air is drawn down to it, and
+  // the pump gets the two by turns.
+  const Covered = 0.055, Atmosphere = 101325, MostAir = 0.2;
 
   // ---- The valve. ----
 
@@ -137,6 +140,13 @@ const Hydraulics = (() => {
       this.inTank = TankOil * this.settings.tank;
       this.inCan = 0;
       this.lost = 0;
+      // How much of what the pump draws is oil, for how much longer it will
+      // draw oil or air, and the air that has gone on into the pipe and jack.
+      this.wet = 1;
+      this.gulping = false;
+      this.spell = 0;
+      this.chance = 7;
+      this.air = 0;
       this.peak = 0;
       this.buffer = this.ring = 0;
       // The four solenoids, as they stand.
@@ -145,12 +155,13 @@ const Hydraulics = (() => {
     }
 
     // Whatever leaks, slips or sticks mended, where the car stands: the oil
-    // that was lost put back, and the rupture valve pumped open again.
+    // that was lost put back, the air bled out of the jack, and the rupture
+    // valve pumped open again.
     mend() {
       const { packing, ground, seat, check, belts, burst, coils } = Hydraulics.defaults();
       this.configure({ packing, ground, seat, check, belts, burst, coils });
       this.inTank += this.inCan + this.lost;
-      this.inCan = this.lost = this.heat = 0;
+      this.inCan = this.lost = this.heat = this.air = 0;
       if (this.tripped || this.ruptured) {
         this.tripped = false;
         this.ruptured = 0;
@@ -174,6 +185,32 @@ const Hydraulics = (() => {
     get oilLevel() { return this.inTank / TankArea; }  // in the tank, over its floor
     get relief() { return (375 + 55 * (3 - this.turns.RELIEF)) * Psi; }
     get motorSpeed() { return this.motor; }
+
+    // What air there is among the oil in the pipe and the jack, let up to the
+    // room's pressure, as a share of it, and how stiff that leaves the oil.
+    get airy() { return this.air / (PipeVolume + this.cylinderOil); }
+    stiffness(pressure) { return this.air ? 1 / (1 / BulkModulus + (this.airy * Atmosphere) / (pressure + Atmosphere) ** 2) : BulkModulus; }
+
+    // The next of a run of numbers from 0 to 1 that follow no pattern, though
+    // they are the same ones each time.
+    roll() { return (this.chance = (this.chance * 16807) % 2147483647) / 2147483647; }
+
+    // What the pump draws. As the tank runs low, slugs of air come down to it
+    // with the oil, more and longer ones the lower it is, until it is all air.
+    draw(dt) {
+      const bare = clamp(1 - (this.oilLevel - PumpInlet) / Covered, 0, 1);
+      this.starved = bare > 0;
+      if (!bare || this.shaft < 20) {
+        this.gulping = false;
+        this.spell = 0;
+      } else if ((this.spell -= dt) <= 0) {
+        this.gulping = !this.gulping;
+        this.spell = this.gulping ? 0.05 + 0.2 * this.roll() : (0.06 + 0.34 * this.roll()) * min(8, 1 / bare - 1);
+      }
+      const want = bare === 1 ? 0 : this.gulping ? 0.1 * (1 - bare) : 1;
+      this.wet += (want - this.wet) * min(1, dt / 0.012);
+      return this.wet;
+    }
 
     // What a pilot chamber does in oil this thick, at this pressure: slower
     // when it is cold and thick, quicker under more pressure.
@@ -199,13 +236,11 @@ const Hydraulics = (() => {
 
       // What the pump gives goes through the bypass and the relief back to
       // the tank, or through the check valve to the jack.
-      const starved = clamp((this.oilLevel - PumpInlet) / 0.02, 0, 1);
-      this.starved = starved < 1;
-      const drawn = max(0, (Displacement * this.shaft) / (2 * PI)) * starved;
+      const sweep = max(0, (Displacement * this.shaft) / (2 * PI)), drawn = sweep * this.draw(dt);
       const slipFlow = (p) => SlipFlow * sqrt((max(0, p) / SlipPressure) * (SlipViscosity / nu));
       const bypassArea = BypassArea * clamp(1 + 0.13 * (turns.BPS - 3), 0.1, 2) * this.bypass;
       const reliefFlow = (p) => max(0, p - this.relief) * (150 * Gpm / (40 * Psi));
-      const kappa = (dt * BulkModulus) / PipeVolume;
+      const kappa = (dt * this.stiffness(this.line)) / PipeVolume;
       const out = through(DownArea * this.down, this.line) + (manual ? through(ManualArea, this.line) : 0)
                   + through(5e-7 * s.seat, this.line) + (s.check && this.pump < this.line ? through(1.1e-4, this.line - this.pump) : 0);
       this.downFlow = out;
@@ -255,9 +290,13 @@ const Hydraulics = (() => {
       const packing = through(6e-7 * s.packing, this.jack), ground = through(1.5e-6 * s.ground, this.jack);
       this.leakFlow = packing + ground;
       const volume = this.cylinderOil;
-      this.jack = max(0, this.jack + ((dt * BulkModulus) / volume) * (this.lineFlow - Area * this.v - this.leakFlow));
+      this.jack = max(0, this.jack + ((dt * this.stiffness(this.jack)) / volume) * (this.lineFlow - Area * this.v - this.leakFlow));
       this.jackRate = (this.jack - jackWas) / dt;
       this.inTank = max(0, this.inTank + dt * (out + this.bypassFlow + this.reliefFlow - this.pumpFlow));
+      // Air goes on to the jack with the oil, and comes back out with it.
+      const past = drawn > 0 ? this.upFlow / drawn : 0;
+      this.air = clamp(this.air + dt * ((sweep - drawn) * (1 - this.bypass) * max(0.3, past) * (this.starved ? 1 : 0) - this.airy * (out + burst) - this.air / 300), 0, MostAir * (PipeVolume + volume));
+      if (this.air < 1e-7) this.air = 0;
       this.inCan += dt * packing;
       this.lost += dt * (ground + burst);
 
@@ -350,7 +389,7 @@ const Hydraulics = (() => {
   }
 
   return Object.assign(Hydraulics, {
-    Rise, Area, PlungerDiameter, PlungerLength, Bolster, Head, CylinderFoot, TopRunby, BottomRunby, BufferStroke, Capacity, CarMass, PlungerMass,
+    Pitch, Floors, Rise, Area, PlungerDiameter, PlungerLength, Bolster, Head, CylinderFoot, TopRunby, BottomRunby, BufferStroke, Capacity, CarMass, PlungerMass,
     Belting, RatedCurrent, TankOil, TankArea, PumpInlet, viscosityAt, Inch, Foot, Pound, Psi, Gallon, Gpm, Fpm,
   });
 })();

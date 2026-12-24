@@ -1,0 +1,204 @@
+'use strict';
+
+// What any elevator here has, whatever moves its car: a hoistway door at each
+// landing and one door on the car, buttons, people and freight, and being run,
+// paused and slowed. What moves it (its works) and its relays are its own.
+//
+// The doors are the door simulator's own. The car's one door and the hoistway
+// door at the landing nearest the car are one mechanism; each other landing's
+// hoistway door is another's, whose car is nowhere near. As the car passes
+// halfway between two landings, too far from either for its clutch to touch a
+// roller, their hoistway doors change places.
+const Elevator = (() => {
+  const { abs, min, max } = Math;
+  const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
+  const Step = 1e-3, Fine = 10;  // the doors take ten steps for each of the rest's
+  // What belongs to a hoistway door, in a mechanism.
+  const Hatch = ['hatch', 'hatchV', 'u', 'uV', 'grip', 'gripV', 'r', 'rV', 'pry', 'key'];
+  // A door with no operator near it.
+  const Still = { on: false, frequency: 0, torqueLimit: 0 };
+
+  return class Elevator {
+    static SlowRate = 0.2;
+    static Step = Step;
+
+    // The landings' heights, from the bottom one, what moves the car, and its
+    // relays.
+    constructor(floors, works, controller) {
+      this.floors = floors;
+      this.works = works;
+      this.controller = controller;
+      this.sim = new Simulation();
+      this.landings = floors.map(() => new Mechanism());
+      this.idles = this.landings.map((m) => new Control(m));
+      this.near = 0;
+      this.pressed = {};
+      this.held = {};
+      this.paused = this.slow = this.running = false;
+      this.onchange = () => {};
+    }
+
+    get car() { return this.sim.mechanism; }
+    get control() { return this.sim.control; }
+    get contacts() { return this.controller.contacts; }
+    get h() { return this.works.h; }
+    get v() { return this.works.v; }
+    get acceleration() { return this.works.a; }
+    get top() { return this.floors[this.floors.length - 1]; }
+
+    // Other doors, at every landing and on the car.
+    fit(kind) {
+      this.sim.fit(kind);
+      this.landings.forEach((m, i) => { m.fit(kind); this.idles[i].fit(m); });
+      this.reset();
+    }
+
+    // The doors shut, and no hand on anything.
+    resetDoors() {
+      this.sim.reset();
+      for (const m of this.landings) {
+        m.reset();
+        m.z = m.zTarget = 0.3;
+      }
+      this.near = 0;
+      this.pressed = {};   // buttons, by how long they are still in
+      this.held = {};      // and those a hand is on
+    }
+    configureDoors(settings) {
+      this.sim.mechanism.configure({ ...settings });
+      for (const m of this.landings) m.configure({ ...settings });
+    }
+
+    set(name, value) {
+      this.settings[name] = value;
+      this.apply();
+      this.hands();
+      this.wake();
+    }
+    apply() {
+      this.control.configure({ ...this.control.settings, lightCurtain: this.settings.lightCurtain });
+    }
+    configure(settings) {
+      this.works.configure(settings);
+      this.wake();
+    }
+
+    // A button pressed and let go: car1, hall2U, doorOpen, doorClose, cancel or
+    // reset, among others.
+    press(name) {
+      this.pressed[name] = 0.25;
+      this.wake();
+    }
+    hold(name, on) {
+      if (!!this.held[name] === on) return;
+      this.held[name] = on;
+      if (/^(key|pry)\d$/.test(name)) this.hands();
+      this.wake();
+    }
+    on(name) { return !!this.held[name] || this.pressed[name] > 0; }
+    // Whether the lamp in a button is lit: while the button is in, and a call's
+    // from then until the call is answered. None is without power.
+    lit(name) { return !!this.controller.live && (this.on(name) || !!this.contacts[this.callRelays[name]]); }
+    release() { for (const name of Object.keys(this.held)) this.hold(name, false); }
+    // The hands on the hoistway doors, at whichever mechanism has the landing.
+    hands() {
+      this.floors.forEach((_, i) => {
+        const m = this.at(i), access = this.settings.mode === `access${i + 1}` && this.accessHeld;
+        m.key = !!this.held[`key${i + 1}`];
+        m.pry = !!this.held[`pry${i + 1}`] || access;
+      });
+    }
+
+    stir() { this.stirred = 0.3; }
+
+    // The mechanism with this landing's door.
+    at(floor) { return floor === this.near ? this.car : this.landings[floor]; }
+    // As the door simulator's scene wants it.
+    doorsAt(floor) {
+      return floor === this.near ? { mechanism: this.car, control: this.control, sim: this.sim }
+                                 : { mechanism: this.landings[floor], control: this.idles[floor], sim: { power: true, needle: 0 } };
+    }
+    nearest(h) {
+      let near = 0;
+      while (near + 1 < this.floors.length && h > (this.floors[near] + this.floors[near + 1]) / 2) ++near;
+      return near;
+    }
+
+    tire(dt) { for (const k of Object.keys(this.pressed)) if ((this.pressed[k] -= dt) <= 0) delete this.pressed[k]; }
+
+    get doorway() {
+      const m = this.car;
+      return m.car[0] > 0.6 * m.entrance.travel && m.hatch[0] > 0.6 * m.entrance.travel && m.inZone;
+    }
+    // People and freight come and go only while the doors stand open.
+    board(dt) {
+      const y = this.works, want = y.settings.load;
+      if (this.doorway || this.trip.state === 'none' && !this.last && y.v === 0 && y.time < 0.01) y.load += clamp(want - y.load, -110 * dt, 110 * dt);
+      this.boarding = want - y.load;
+    }
+
+    // One step of every door, with the operator fed or not.
+    stepDoors(dt, power) {
+      const { sim } = this, m = sim.mechanism, near = this.nearest(this.h);
+      if (near !== this.near) {
+        this.stir();
+        const left = this.landings[this.near], next = this.landings[near];
+        for (const k of Hatch) [left[k], m[k], next[k]] = [m[k], next[k], left[k]];
+        this.near = near;
+        this.hands();
+      }
+      if (this.settings.mode.startsWith('access')) this.hands();
+      const z = this.h - this.floors[near];
+      const moved = z !== m.z && abs(z) < 0.45;
+      m.z = m.zTarget = z;
+      sim.power = power;
+      sim.control.request = this.controller.doors;
+      // Doors at rest are left so. Anything done to them has them looked at
+      // for a while, since what is let go starts from standing still.
+      if (sim.power !== this.powered) this.stir();
+      this.powered = sim.power;
+      this.stirred = max(0, this.stirred - dt);
+      const run = this.stirred > 0 || !sim.atRest || moved;
+      if (run) for (let k = 0; k < Fine; ++k) sim.step(dt / Fine);
+      this.moving = run;
+      this.landings.forEach((door, i) => {
+        if (i === near || !(this.stirred > 0 || !door.atRest || door.pry || door.key)) return;
+        for (let k = 0; k < Fine; ++k) door.step(dt / Fine, Still);
+        this.moving = true;
+      });
+    }
+
+    // The landing being worked from on hoistway access, and whether a mechanic
+    // there holds its door open.
+    get accessFloor() { return this.settings.mode.startsWith('access') ? Number(this.settings.mode.slice(6)) - 1 : -1; }
+    get accessHeld() { const m = this.at(max(0, this.accessFloor)); return m.hatch[0] > 0.7 * m.entrance.travel; }
+
+    // ---- Running. ----
+
+    wake() {
+      this.stir();
+      this.quiet = 0;
+      if (!this.paused) this.running = true;
+      this.onchange();
+    }
+    setPaused(paused) {
+      this.paused = paused;
+      this.running = !paused;
+      this.onchange();
+    }
+    setSlow(slow) {
+      this.slow = slow;
+      this.onchange();
+    }
+
+    advance(seconds) {
+      for (this.owed = (this.owed || 0) + seconds; this.owed > Step / 2; this.owed -= Step) this.step(Step);
+    }
+    frame(seconds) {
+      if (!this.running) return;
+      this.advance(clamp(seconds, 0, 0.05) * (this.slow ? Elevator.SlowRate : 1));
+      this.quiet = this.atRest ? (this.quiet || 0) + seconds : 0;
+      if (this.quiet > 0.5) this.running = false;
+    }
+  };
+})();
