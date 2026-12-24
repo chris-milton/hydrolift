@@ -15,10 +15,10 @@ class Hoistway {
   // goes, how far down the ground is drawn, how far its walls stand from the
   // rails, and the cam that works the terminal switches, by its ends' heights
   // on the car. One whose controller is a computer has a tape in place of
-  // vanes.
-  constructor(kind, { works, marks, pit, top, ground, clear, cam, controller, tape = null }) {
+  // vanes, and one with a selector that levels the car by itself needs none.
+  constructor(kind, { works, marks, pit, top, ground, clear, cam, controller, tape = null, floorSelector = null }) {
     const { floors } = works;
-    Object.assign(this, { kind, works, floors, marks, pit, top, ground, cam, controller, tape });
+    Object.assign(this, { kind, works, floors, marks, pit, top, ground, cam, controller, tape, floorSelector });
     this.root = new Part();
     this.scenes = floors.map((y, floor) => {
       const scene = new Scene(kind);
@@ -50,7 +50,7 @@ class Hoistway {
     this.buildCar();
     this.buildPanel();
     if (tape) this.taped = new TapeDrawing(this, tape);
-    else this.buildVaneSwitches();
+    else if (!floorSelector || floorSelector.vane) this.buildVaneSwitches();
     this.buildTerminals();
     this.build(behind);
     // How far the light reaches, and from how far off the names of the whole of
@@ -368,7 +368,7 @@ class Hoistway {
       this.lamps[t.name].color = made ? [0.1, 0.8, 0.25] : t.open ? Hoistway.ButtonOff : [0.9, 0.08, 0.05];
     }
     if (this.taped) this.taped.pose(lift);
-    else { lit('vane-up', i.below); lit('vane-down', i.above); lit('vane-zone', i.doorZone); }
+    else if (this.unit) { lit('vane-up', i.below); lit('vane-down', i.above); lit('vane-zone', i.doorZone); }
     const supply = controller.live;
     this.floors.forEach((_, floor) => lit(`floor${floor + 1}`, supply && lift.indicated(floor), 1));
     lit('up', lift.goingUp); lit('down', lift.goingDown);
@@ -401,6 +401,7 @@ class Hoistway {
     const { h } = lift, out = [], u = this.unit, i = lift.seen;
     for (const t of this.terminals) if (Math.abs(t.at[1] - at[1]) < 1.3) out.push({ text: `${t.title}: ${this.madeIn(i, t.name) ? 'made' : 'open'}`, at: t.at, tone: this.madeIn(i, t.name) ? 'made' : t.open ? undefined : 'open' });
     if (this.taped) return [...out, ...this.taped.labels(lift, at)];
+    if (!u) return out;
     out.push({ text: 'leveling and door zone switches', at: [u.x, h + u.y, u.lanes.zone] });
     for (const floor of this.floors) if (Math.abs(floor + u.y - at[1]) < 1.3) {
       out.push({ text: 'level-up vane', at: [this.rails[0] - 0.02, floor + u.y - 0.15, u.lanes.up] }, { text: 'door zone vane', at: [this.rails[0] - 0.02, floor + u.y + 0.03, u.lanes.zone] }, { text: 'level-down vane', at: [this.rails[0] - 0.02, floor + u.y + 0.15, u.lanes.down] });
@@ -428,7 +429,7 @@ class Hoistway {
   labelsFor(lift, camera, show) {
     const { target, distance, eye } = camera, [x, h, z] = target;
     if (distance > this.afar) return this.labels(lift);
-    const own = this.ownLabels(lift, target, distance);
+    const own = this.ownLabels(lift, target, distance, eye);
     if (own) return own;
     if (x < this.rails[0] + 0.3 && distance < 3) return this.switchLabels(lift, target);
     // On the car, the floor it goes by itself; else whichever is looked at.

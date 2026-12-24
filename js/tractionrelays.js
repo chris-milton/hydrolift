@@ -5,8 +5,8 @@
 // is put together for this simulation from what such controllers did around
 // 1950, and is no one maker's drawing.
 //
-// For a selector it has a stepping switch, as Westinghouse's and Armor's
-// notching selectors did. Nothing tells it where the car is. A vane in the
+// It comes with one of three selectors. The first is a stepping switch, as
+// Westinghouse's and Armor's notching selectors had. Nothing tells it where the car is. A vane in the
 // hoistway stands before each landing, each way, about as far off as the car
 // needs to slow down in; they are all alike, and as a switch on the car passes
 // one, a magnet notches the stepper a floor on. If there is a call at the floor
@@ -18,11 +18,22 @@
 // home. A car stopped between floors can go on the way it was going; if it has
 // nothing that way, or it has been run by hand, it goes down to the bottom
 // landing to have the stepper put right before it answers anything.
+//
+// The screw drive selector is worked the same way. Its motor takes longer over a
+// floor than the stepper's magnets do, and stops by itself when it gets there.
+//
+// The pie plate selector always knows where the car is. A brush on it, as far
+// ahead of the car as that needs to slow down in, picks in the relay of the floor
+// the car is coming to, and there it stops if there is a call. Two more brushes
+// slow it down further, and another lets the ring of fingers down onto that
+// floor's plate, by which it levels. Nothing in the hoistway is needed for that.
+// A car stopped between floors goes down to the next one.
 const TractionController = (() => {
   // Phase I recalls it to the first floor.
   const recalling = (c) => c.FS && !c.F2;
-  // The circuit, for a car with so many floors to go to.
-  const circuit = (floors) => {
+  // The circuit, for a car with so many floors to go to and this selector.
+  const circuit = (floors, selector) => {
+    const pie = selector === 'pie', screw = selector === 'screw', it = screw ? 'screw' : 'stepper';
     const Every = Array.from({ length: floors }, (_, k) => k + 1), top = `${floors}F`, named = (k) => Elevator.Names[k - 1];
     const some = (test) => Every.some(test);
 
@@ -32,10 +43,11 @@ const TractionController = (() => {
     const called = (c, k) => c[`${k}C`] || c[`${k}U`] || c[`${k}D`] || (k === 1 && recalling(c));
     // Going on up, or down, with calls that way.
     const onUp = (c) => c.UP && c.UA, onDown = (c) => c.DN && c.DA;
-    // At the top or bottom landing, the stepper is there too.
-    const inStep = (c) => !(c.UTR && !c[top]) && !(c.DTR && !c['1F']);
+    // At the top or bottom landing, the stepper is there too. The pie plate
+    // can't be anywhere else.
+    const inStep = (c) => pie || !(c.UTR && !c[top]) && !(c.DTR && !c['1F']);
     // A call at this landing that the car is standing at, and that it would
-    // answer now, by which way it is going. Which landing it is, the stepper
+    // answer now, by which way it is going. Which landing it is, the selector
     // says.
     const here = (c) => c.LZ && !c.HR && inStep(c) && some((k) => c[`${k}F`] && (c[`${k}C`] || (c[`${k}U`] && !c.HD && !onDown(c)) || (c[`${k}D`] && !c.HU && !onUp(c))));
     const hallUp = (c) => some((k) => c[`${k}F`] && c[`${k}U`]), hallDown = (c) => some((k) => c[`${k}F`] && c[`${k}D`]);
@@ -44,8 +56,12 @@ const TractionController = (() => {
     const lampDown = (c) => onDown(c) || (!onUp(c) && (hallDown(c) ? !c.LW || !hallUp(c) : !hallUp(c) && c.DA && !c.UA));
     // The stepper has just notched to a floor to stop at, the car still on the
     // vane that notched it: for a car call, a hall call the same way, or nothing
-    // further to go for.
-    const stopHere = (c) => c.NX && !c.HR && some((k) => c[`${k}F`] && (c[`${k}C`] || (c.UP && (c[`${k}U`] || !c.UA)) || (c.DN && (c[`${k}D`] || !c.DA))));
+    // further to go for. Or the pie plate's brush for that has come to it.
+    const wanted = (c, k) => c[`${k}F`] && (c[`${k}C`] || (c.UP && (c[`${k}U`] || !c.UA)) || (c.DN && (c[`${k}D`] || !c.DA)));
+    const ahead = (c, i, k) => (c.U && i.stopUp[k - 1]) || (c.D && i.stopDown[k - 1]);
+    const stopHere = pie ? (c, i) => !c.HR && !c.LZ && some((k) => ahead(c, i, k) && wanted(c, k)) : (c) => c.NX && !c.HR && some((k) => wanted(c, k));
+    // Going down to the next floor, it stops where the ring may come down.
+    const release = (c, i) => (c.U && i.releaseUp) || (c.D && i.releaseDown);
     // The leveling switches may move the car, its doors open or shut.
     const levels = (c) => c.LZ && (c.DR || c.DZ) && !c.RN && !byHand(c);
     const answered = (c, k) => c[`${k}F`] && (c.DO || (c.F2 && c.LV));
@@ -72,14 +88,18 @@ const TractionController = (() => {
       return [name, `Hall call ${way === 'U' ? 'up' : 'down'}, ${named(k)} floor`,
               (c, i) => i.live && (i[button] || c[name]) && calls(c) && !c.FS && !c.IS && !(c[`${k}F`] && c.DO && c[lamp])];
     };
-    const floor = (k) => [`${k}F`, `The stepper is on its contact for the ${named(k)} floor`, (c, i) => i.live && i.step[k - 1], { pick: 0.012, drop: 0.012 }];
-    // Calls above the floor the stepper is at, or below it.
+    // The pie plate's are picked in by the brush ahead as the car runs, or by the
+    // one level with it, and hold until another floor's is in.
+    const floor = (k) => (pie
+      ? [`${k}F`, `The car is at the ${named(k)} floor, or that is the next it can stop at`, (c, i) => i.live && ((c.RN ? ahead(c, i, k) : i.step[k - 1]) || (c[`${k}F`] && !some((j) => j !== k && c[`${j}F`]))), { pick: 0.012, drop: 0.012 }]
+      : [`${k}F`, screw ? `The screw’s carriage is at the ${named(k)} floor` : `The stepper is on its contact for the ${named(k)} floor`, (c, i) => i.live && i.step[k - 1], { pick: 0.012, drop: 0.012 }]);
+    // Calls above the floor the selector is at, or below it.
     const beyond = (c, way) => some((j) => c[`${j}F`] && some((k) => way * (k - j) > 0 && called(c, k)));
 
     // A relay for each floor and each call, and those that go by them: with four
     // floors two rows of eight, and with more a row to each kind.
     const carCalls = Every.map(carCall), floorRelays = Every.map(floor), upCalls = Every.slice(0, -1).map((k) => hallCall(k, 'U')), downCalls = Every.slice(1).map((k) => hallCall(k, 'D'));
-    const above = ['UA', 'Calls above the stepper’s floor', (c, i) => i.live && beyond(c, 1)], below = ['DA', 'Calls below the stepper’s floor', (c, i) => i.live && beyond(c, -1)];
+    const above = ['UA', pie ? 'Calls above the floor it can stop at' : `Calls above the ${it}’s floor`, (c, i) => i.live && beyond(c, 1)], below = ['DA', pie ? 'Calls below the floor it can stop at' : `Calls below the ${it}’s floor`, (c, i) => i.live && beyond(c, -1)];
 
     // c.X is relay X's front contact, made when it is in; i has the switches.
     // The rungs, as they stand on the panel, top row first.
@@ -92,7 +112,7 @@ const TractionController = (() => {
         ['GR', 'Generator ready: the set up to speed and its exciter built up', (c, i) => i.live && c.Δ && i.ready, { pick: 0.05, drop: 0.05 }],
         ['FP', 'Hoist motor’s field proved', (c, i) => i.live && i.field],
         ['RN', 'Run', (c, i) => i.live && c.DR && c.GR && !byHand(c) && !c.DO && (c.RN || (!here(c) && inStep(c))) && ((c.UP && i.upLimit) || (c.DN && i.downLimit)) && !(c.ST && c.LZ), { pick: 0.04, drop: 0.03 }],
-        ['ST', 'Stop: the stepper has come to a floor with a call', (c, i) => i.live && c.SAF && ((c.RN && (stopHere(c) || (c.U && !i.upSlow[2]) || (c.D && !i.downSlow[2])))
+        ['ST', pie ? 'Stop: the brush ahead has found a call' : `Stop: the ${it} has come to a floor with a call`, (c, i) => i.live && c.SAF && ((c.RN && (stopHere(c, i) || (pie && c.HR && release(c, i)) || (c.U && !i.upSlow[2]) || (c.D && !i.downSlow[2])))
           || (c.ST && (c.RN || c.U || c.D || (c.LZ && !c.LV)))), { pick: 0.02 }],
       ],
       ...(floors > 4 ? [carCalls, floorRelays, [...upCalls, above], [...downCalls, below]] : [[...carCalls, ...floorRelays], [...upCalls, ...downCalls, above, below]]),
@@ -102,7 +122,7 @@ const TractionController = (() => {
         ['LW', 'It last went up', (c, i) => i.live && ((c.U && c.RN) || (c.LW && !(c.D && c.RN)))],
         ['HU', 'Hall lantern up', (c, i) => i.live && !c.HD && calls(c) && (((c.ST || c.DO) && lampUp(c)) || (c.HU && !(c.CL && !c.ST && !c.DO)))],
         ['HD', 'Hall lantern down', (c, i) => i.live && !c.HU && calls(c) && (((c.ST || c.DO) && lampDown(c)) || (c.HD && !(c.CL && !c.ST && !c.DO))), { pick: 0.024 }],
-        ['HM', 'Stopped between floors, where the stepper can’t be trusted', (c, i) => i.live && c.DR && !c.LZ && !c.RN && !byHand(c), { pick: 2, timer: 'on' }],
+        ['HM', pie ? 'Stopped between floors' : `Stopped between floors, where the ${it} can’t be trusted`, (c, i) => i.live && c.DR && !c.LZ && !c.RN && !byHand(c), { pick: 2, timer: 'on' }],
         ['DZ', 'Door zone', (c, i) => i.live && i.doorZone],
         ['LV', 'Stopped level', (c, i) => i.live && c.LZ && c.DZ && !c.LU && !c.LD && !c.U && !c.D && !c.RN],
       ],
@@ -111,9 +131,9 @@ const TractionController = (() => {
         ['LN', 'The last three inches', (c, i) => i.live && i.inner],
         ['LU', 'Leveling up: below the floor', (c, i) => i.live && i.below && !c.LD],
         ['LD', 'Leveling down: above the floor', (c, i) => i.live && i.above && !c.LU],
-        ['1A', 'First accelerating relay, by a dashpot', (c, i) => i.live && i.lifted && (c.U || c.D) && ((c.RN && !(c.SL && !c.SV)) || byHand(c)) && clear(c, i, 2), { pick: 0.45, drop: 0.05, timer: 'on' }],
-        ['2A', 'Second accelerating relay', (c, i) => i.live && c['1A'] && c.RN && !c.SL && clear(c, i, 1), { pick: 0.45, drop: 0.05, timer: 'on' }],
-        ['3A', 'Third accelerating relay: full field', (c, i) => i.live && c['2A'] && c.RN && !c.HR && !(c.ST && !c.UV && !c.DV) && clear(c, i, 0), { pick: 0.45, drop: 0.05, timer: 'on' }],
+        ['1A', 'First accelerating relay, by a dashpot', (c, i) => i.live && i.lifted && (c.U || c.D) && ((c.RN && !(pie ? c.S3 || (c.HR && c.ST) : c.SL && !c.SV)) || byHand(c)) && clear(c, i, 2), { pick: 0.45, drop: 0.05, timer: 'on' }],
+        ['2A', 'Second accelerating relay', (c, i) => i.live && c['1A'] && c.RN && !(pie ? c.S2 || c.HR : c.SL) && clear(c, i, 1), { pick: 0.45, drop: 0.05, timer: 'on' }],
+        ['3A', 'Third accelerating relay: full field', (c, i) => i.live && c['2A'] && c.RN && !c.HR && !(pie ? c.ST || c.RP : c.ST && !c.UV && !c.DV) && clear(c, i, 0), { pick: 0.45, drop: 0.05, timer: 'on' }],
         ['PT', 'Opens the loop, a moment after the stop', (c, i) => i.live && !c.U && !c.D, { pick: 0.35, timer: 'on' }],
       ],
       [
@@ -134,16 +154,25 @@ const TractionController = (() => {
           && (c.UA || c.DA || c.UP || c.DN || c.RN || c.U || c.D || c.HM || c.HR || c.DO || !c.CL || byHand(c) || (c.LZ && (c.LU || c.LD)) || here(c)), { drop: 45, timer: 'off' }],
         ['YT', 'Star to delta timer, for the set', (c, i) => i.live && c.MG, { pick: 2.6, timer: 'on' }],
       ],
-      // By the stepper.
-      [
+      // By the selector.
+      pie ? [
+        ['RM', 'Ring magnet: holds the ring of fingers up, clear of the plates', (c, i) => i.live && c.SAF && ((c.RN && !c.RR) || (byHand(c) && (c.U || c.D)))],
+        ['RR', 'Ring release: a brush has come to the floor it is stopping at, and the ring comes down on its plate', (c, i) => i.live && c.RN && (((c.ST || c.HR) && release(c, i)) || c.RR)],
+        ['RP', 'The ring is down on a plate: no going at full speed', (c, i) => i.live && i.ringDown],
+        ['S2', 'Second step of the slowdown, by its brush', (c, i) => i.live && c.RN && c.ST && ((c.U && i.secondUp) || (c.D && i.secondDown) || c.S2)],
+        ['S3', 'Third step of the slowdown, by its brush', (c, i) => i.live && c.RN && c.ST && ((c.U && i.thirdUp) || (c.D && i.thirdDown) || c.S3)],
+        ['HR', 'Goes down to the next floor, after a stop between floors', (c, i) => i.live && (c.HM || c.HR) && !c.LZ && !byHand(c)],
+      ] : [
         ['UV', 'Up notching: going up, its switch on the car is on a notching vane', (c, i) => i.live && i.notchUp && (c.U || (c.LW && !c.D))],
         ['DV', 'Down notching: going down, its switch on the car is on a notching vane', (c, i) => i.live && i.notchDown && (c.D || (!c.LW && !c.U))],
-        ['NX', 'One notch for each vane, however its switch bounces', (c, i) => i.live && (c.UV || c.DV) && (c.SNU || c.SND || c.NX), { pick: 0.035 }],
+        // The screw has to be off the floor it is leaving first, and it may be off
+        // the vane by the time it is at the next.
+        ['NX', 'One notch for each vane, however its switch bounces', screw ? (c, i) => i.live && (c.SNU || c.SND || ((c.UV || c.DV) && c.NX)) : (c, i) => i.live && (c.UV || c.DV) && (c.SNU || c.SND || c.NX), { pick: screw ? 0.1 : 0.035, drop: screw ? 0.03 : 0.01 }],
         ['SV', 'Slowdown: its switch on the car is on a slowdown vane', (c, i) => i.live && c.RN && ((c.U && i.slowUp) || (c.D && i.slowDown))],
         ['SL', 'Slowing: a stop found, and the slowdown vane reached', (c, i) => i.live && c.ST && (c.SV || c.SL)],
-        ['UTR', 'Up terminal reset: standing at the top landing, drives the stepper there', (c, i) => i.live && c.LZ && !i.upSlow[2] && !c.U && !c.D && !c.RN],
-        ['DTR', 'Down terminal reset: standing at the bottom landing, drives the stepper there', (c, i) => i.live && c.LZ && !i.downSlow[2] && !c.U && !c.D && !c.RN],
-        ['HR', 'Homing: goes down to the bottom landing to have the stepper reset', (c, i) => i.live && (c.HM || c.HR || (byHand(c) && (c.U || c.D))) && !(c.DTR && c['1F'])],
+        ['UTR', `Up terminal reset: standing at the top landing, drives the ${it} there`, (c, i) => i.live && c.LZ && !i.upSlow[2] && !c.U && !c.D && !c.RN],
+        ['DTR', `Down terminal reset: standing at the bottom landing, drives the ${it} there`, (c, i) => i.live && c.LZ && !i.downSlow[2] && !c.U && !c.D && !c.RN],
+        ['HR', `Homing: goes down to the bottom landing to have the ${it} reset`, (c, i) => i.live && (c.HM || c.HR || (byHand(c) && (c.U || c.D))) && !(c.DTR && c['1F'])],
       ],
     ];
 
@@ -163,9 +192,14 @@ const TractionController = (() => {
       ['BK', 'Brake', (c, i) => i.live && c.SAF && (c.P || i.brakeFirst) && (c.U || c.D), { pick: 0.03, drop: 0.02 }],
     ];
 
+    // The screw's own, that run its motor. Each holds in from when a vane calls
+    // for it until the carriage has come to a floor.
+    const Starters = [['U', 'up', 'UV', 'UTR', top, 'SND'], ['D', 'down', 'DV', 'DTR', '1F', 'SNU']].map(([way, going, vane, reset, end, other]) => [
+      `SN${way}`, `Screw ${going}: runs the selector’s motor to take its carriage a floor ${going}`, (c, i) => i.live && !c[other] && ((c[vane] && !c.NX) || (c[`SN${way}`] && !i.stopped) || (c[reset] && !c[end])), { pick: 0.03, drop: 0.01 },
+    ]);
     // The stepper's own. Each pulls it round by one floor as it pulls in, and
     // lets go again before the next; driving it home, one breaks its own circuit.
-    const Magnets = [
+    const Magnets = pie ? [] : screw ? Starters : [
       ['SNU', 'Up notching magnet: pulls the stepper a floor up', (c, i) => i.live && ((c.UV && !c.NX) || (c.UTR && !c[top] && !c.SNU)), { pick: 0.03, drop: 0.03 }],
       ['SND', 'Down notching magnet: pulls the stepper a floor down', (c, i) => i.live && ((c.DV && !c.NX) || (c.DTR && !c['1F'] && !c.SND)), { pick: 0.03, drop: 0.03 }],
     ];
@@ -177,8 +211,8 @@ const TractionController = (() => {
     // it has at full speed.
     static Steps = [0.09, 0.34, 0.66, 1];
 
-    constructor(floors = Traction.Stops.set) {
-      super(...circuit(floors));
+    constructor(floors = Traction.Stops.set, selector = 'stepper') {
+      super(...circuit(floors, selector));
       this.reset();
     }
 

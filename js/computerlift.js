@@ -98,19 +98,16 @@ const ComputerLift = (() => {
 
   // ---- The hydraulic one. ----
 
-  // Where the car meets its slowdown magnets, below each landing and above it,
-  // and the terminal slowdown switches a little nearer, with the emergency ones
-  // nearer yet.
-  const Slowdowns = { up: 20 * Inch, down: 24 * Inch };
-  const Ends = { up: 18 * Inch, down: 22 * Inch, emergency: 10 * Inch };
+  // The car meets its slowdown magnets where the relays' vanes would be, below
+  // each landing and above it, and the terminal slowdown switches a little nearer.
+  // The emergency ones are nearer yet.
+  const Emergency = 10 * Inch;
 
   class HydroComputerLift extends Computered(Lift) {
-    static Slowdowns = Slowdowns;
-    static Ends = Ends;
-    constructor(kind = 'center', stops = Hydraulics.Stops.set) { super(kind, stops, new HydroComputer(stops)); }
+    constructor(kind = 'center', stops = Hydraulics.Stops.set, size = 'standard') { super(kind, stops, size, new HydroComputer(stops)); }
 
-    hang() { return new Tape(this.floors, Slowdowns); }
-    get ends() { return Ends; }
+    hang() { return new Tape(this.floors, { up: this.marks.UpSlowdown, down: this.marks.DownSlowdown }); }
+    get ends() { return { up: this.marks.UpTerminal, down: this.marks.DownTerminal, emergency: Emergency }; }
     // The pit's stop switch and the final limit.
     string(i) { return !this.settings.pitStop && i.topFinal; }
   }
@@ -120,7 +117,7 @@ const ComputerLift = (() => {
   class TractionComputerLift extends Computered(TractionLift) {
     // The drive's encoder not read, or one of the three phases that feed it lost.
     static settings() { return { ...super.settings(), encoder: false, phase: false }; }
-    constructor(kind = 'center', stops = Traction.Stops.set) { super(kind, stops, new DriveTraction(stops), new TractionComputer(stops)); }
+    constructor(kind = 'center', stops = Traction.Stops.set) { super(kind, stops, 'stepper', new DriveTraction(stops), new TractionComputer(stops)); }
 
     hang() { return new Tape(this.floors); }
     get ends() { const { slow, emergency } = this.controller.ends; return { up: slow, down: slow, emergency }; }

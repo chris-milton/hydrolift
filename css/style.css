@@ -4,6 +4,8 @@ h3 { margin: 12px 0 4px; font-size: 14px; font-weight: 650; }
 /* The panel: what is always wanted on top, and the rest under tabs. What it is
    doing keeps to one line, so that nothing below it moves. */
 #status { font-size: 21px; line-height: 30px; white-space: nowrap; }
+/* Below both rows of buttons. */
+#pace { top: 92px; }
 #wrong { display: flex; align-items: center; gap: 10px; margin: 10px 0; min-height: 38px; }
 #wrong p { flex: 1; margin: 0; font-size: 13px; line-height: 1.35; color: var(--muted); }
 #wrong.any p { color: var(--red); font-weight: 600; }
@@ -34,10 +36,12 @@ h3 { margin: 12px 0 4px; font-size: 14px; font-weight: 650; }
 #which { margin-bottom: 6px; }
 #which button, #control button { flex: 1; min-height: 32px; font-weight: 600; }
 #control { margin-bottom: 6px; }
-#height { display: flex; align-items: center; gap: 10px; margin: 0 0 10px; }
-#height span { color: var(--muted); }
-#floors { display: flex; flex: 1; }
-#floors button { flex: 1; min-height: 30px; font-weight: 600; }
+.pick { display: flex; align-items: center; gap: 10px; margin: 0 0 6px; }
+.pick span { width: 56px; color: var(--muted); }
+.pick .group { display: flex; flex: 1; }
+.pick button { flex: 1 1 auto; min-height: 30px; padding: 4px 6px; font-weight: 600; white-space: nowrap; }
+#floors button { flex: 1 1 0; }
+#status { margin-top: 10px; }
 
 /* The programmer's tools. */
 .lcd, .figures { display: block; width: 100%; border: 6px solid #17191b; border-radius: 4px; }

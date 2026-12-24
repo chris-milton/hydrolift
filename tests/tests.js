@@ -22,6 +22,7 @@
   NoiseTests({ test, check });
   ComputerTests({ test, check });
   FloorTests({ test, check });
+  SelectorTests({ test, check });
 
   const failed = results.filter(({ ok }) => !ok).length;
   document.getElementById('summary').textContent = failed ? `${failed} of ${results.length} failed` : `All ${results.length} passed`;

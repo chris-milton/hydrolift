@@ -7,7 +7,17 @@ class TractionDesk extends Desk {
   capacity = Traction.Capacity;
   pages = [['run', 'Run'], ['machine', 'Machine'], ['faults', 'Faults'], ['relays', 'Relays'], ['doors', 'Doors']];
 
-  constructor(kind, stops = Traction.Stops.set, lift = new TractionLift(kind, stops)) { super(lift); }
+  // What the relays can keep track of the car with.
+  static Options = {
+    name: 'Selector', ask: 'selector', of: [
+      ['stepper', 'Stepper', 'A stepper in the controller, notched along by vanes in the hoistway. The car starts at the first floor'],
+      ['pie', 'Pie plate', 'A pie plate selector in the machine room, turned by a tape from the car, with a ring of fingers that comes down to level it. The car starts at the first floor'],
+      ['screw', 'Screw drive', 'A screw drive in the controller, run on a floor at a time by its own motor as vanes in the hoistway go by. The car starts at the first floor'],
+    ],
+  };
+
+  constructor(kind, stops = Traction.Stops.set, selector = 'stepper', lift = new TractionLift(kind, stops, selector)) { super(lift); }
+  get option() { return this.lift.selector.key; }
   build(kind) { return new TractionBuilding(kind, this.lift); }
 
   get lamps() {
@@ -42,6 +52,7 @@ class TractionDesk extends Desk {
         ['Ropes slipped', () => (trip() ? (trip().slipped < 0.002 ? 'no' : Desk.feet(trip().slipped)) : '—'), () => trip()?.slipped > 0.01],
       ],
       drive: [
+        ['Selector', () => lift.selector.state, () => lift.selector.lost],
         ['The set', () => `${rpm(y.set)}, ${number(y.setAmps)} A`],
         ['Exciter', () => `${number(y.exciter)} V`],
         ['Generator’s field', () => (lift.field ? `set for ${number(Math.abs(lift.field) / Fpm)} fpm ${lift.field > 0 ? 'up' : 'down'}` : lift.contacts.U || lift.contacts.D ? 'on' : y.set > 20 ? 'killed by the suicide circuit' : 'off')],
@@ -68,12 +79,21 @@ class TractionDesk extends Desk {
     return { load: [this.loadSlider()], fault: [['wear', 'Ropes worn and stretchy', 0, 1, '', amount, ...this.slides('wear')], ['grooves', 'Sheave’s grooves worn', 0, 1, '', amount, ...this.slides('grooves')], ['lining', 'Oil on the brake’s linings', 0, 1, '', amount, ...this.slides('lining')]] };
   }
 
+  // What can be wrong with each selector.
+  get wrongs() {
+    return {
+      stepper: [['Stepper’s pawl worn', 'pawl']],
+      pie: [['Ring’s magnet open', 'magnet'], ['Ring stuck up', 'stuck'], ['Up leveling finger dirty', 'finger']],
+      screw: [['Selector’s motor open', 'screw'], ['Notching switch sticks', 'pawl']],
+    }[this.lift.selector.key];
+  }
+
   get switches() {
     return {
       safety: this.stopSwitches(),
       fault: [
         ['Hoist ropes part', 'X', ...this.failing('ropes')], ['Brake sticks open', '', ...this.failing('brakeStuck')], ['Brake’s coil open', '', ...this.failing('brakeCoil')], ['Hoist motor’s field open', '', ...this.failing('motorField')],
-        ['Generator’s field open', '', ...this.failing('generatorField')], ['Suicide circuit open', '', ...this.failing('suicide')], ['Stepper’s pawl worn', '', ...this.failing('pawl')],
+        ['Generator’s field open', '', ...this.failing('generatorField')], ['Suicide circuit open', '', ...this.failing('suicide')], ...this.wrongs.map(([label, name]) => [label, '', ...this.failing(name)]),
       ],
       doors: this.doorSwitches(),
     };
@@ -83,26 +103,37 @@ class TractionDesk extends Desk {
     full: 'the generator’s field with every accelerating relay in. The slowdown vanes and terminal switches are moved to suit', level: 'the generator’s field from 9 in. out to 3', land: 'the generator’s field for the last 3 in.', accel: 'how long each dashpot holds its relay back', slow: 'how far before each landing the notching vane ends and the slowdown starts',
     series: 'makes up for what a load takes off the speed: too strong and a heavy car runs away with it', spring: 'how hard the brake holds, and how suddenly', soft: 'how slowly the magnet lets the shoes down', wait: 'how long after the shoes are off the motor has its power. Until then the car drifts the way its load takes it, up with it empty and down with it full. Below nothing, the motor pulls before they are off. Rolling off an end landing cuts it short',
   };
+  // The pie plate has brushes on it where the others have vanes in the hoistway.
+  static Brushes = {
+    full: TractionDesk.What.full.replace('slowdown vanes', 'selector’s slowdown brushes'),
+    slow: 'how far ahead of the car the selector’s brushes find the calls, and so where the slowdown starts',
+  };
   get adjusters() {
-    const { lift } = this, { number } = Desk;
+    const { lift } = this, { number } = Desk, what = { ...TractionDesk.What, ...(lift.selector.vane ? {} : TractionDesk.Brushes) };
     return Object.entries(Traction.Adjusters).map(([name, a]) => {
       const k = a.unit === '%' ? 100 : 1, decimals = a.unit === 's' ? 2 : 0;
       return {
-        where: `${['spring', 'soft', 'wait'].includes(name) ? 'brake' : 'speed'}-adjusters`, id: name, name: a.name, title: `${a.name}: ${TractionDesk.What[name]}`, least: a.least, most: a.most, step: a.step || (a.most - a.least) / 28, fine: a.fine || (a.most - a.least) / 140, ends: a.ends,
+        where: `${['spring', 'soft', 'wait'].includes(name) ? 'brake' : 'speed'}-adjusters`, id: name, name: a.name, title: `${a.name}: ${what[name]}`, least: a.least, most: a.most, step: a.step || (a.most - a.least) / 28, fine: a.fine || (a.most - a.least) / 140, ends: a.ends,
         // The vanes' in inches from the landing, which go by the speed too.
         shown: name === 'slow' ? (v) => `${number((v * lift.works.slowing) / Traction.Inch)} in.` : (v) => `${number(k * v, decimals)}${a.unit === '%' ? '%' : ` ${a.unit}`}`, get: () => lift.works.adjusted[name], set: (v) => lift.adjust(name, v), factory: a.set,
       };
     });
   }
 
+  // The places on each selector to look at.
+  static Looks = {
+    stepper: [['stepper', 'Stepper', ';']],
+    pie: [['selector', 'Selector', ';'], ['ring', 'Ring', '\'']],
+    screw: [['selector', 'Selector', ';'], ['carriage', 'Carriage', '\'']],
+  };
   views = [
     ['whole', 'Whole', '0'], ['car', 'Car', '5'], ['doors', 'Operator', '6'], ['top', 'Car top', '7'], ['switches', 'Switches', 'N'], ['landing', 'Landing', '8'], ['pit', 'Pit', '9'], ['safeties', 'Safeties', 'J'],
-    ['machine', 'Machine', 'W'], ['brake', 'Brake', 'Y'], ['governor', 'Governor', 'Q'], ['stepper', 'Stepper', ';'], ['set', 'MG set', 'M'], ['controller', 'Controller', 'G'],
+    ['machine', 'Machine', 'W'], ['brake', 'Brake', 'Y'], ['governor', 'Governor', 'Q'], ...TractionDesk.Looks[this.lift.selector.key], ['set', 'MG set', 'M'], ['controller', 'Controller', 'G'],
   ];
   shortcuts = [
     ...this.calling, ...Desk.Running,
     [', .', 'Hold: wind the car down or up on the machine’s handwheel, the brake let off'], ['/', 'Hold: let the brake off by hand'], ['X', 'Part the hoist ropes, or mend them'], ...Desk.Viewing,
-    ['0', 'The whole elevator (or double-click)'], this.looking, ['J, N', 'Look at the car’s safeties, the hoistway switches'], ['W, Y', 'Look at the machine, its brake'], ['Q, ;', 'Look at the governor, the stepper'],
+    ['0', 'The whole elevator (or double-click)'], this.looking, ['J, N', 'Look at the car’s safeties, the hoistway switches'], ['W, Y', 'Look at the machine, its brake'], ['Q, ;', `Look at the governor, the ${this.lift.stepper ? 'stepper' : 'selector'}`], ...(this.lift.stepper ? [] : [['\'', `Look at the selector’s ${this.lift.selector.vane ? 'carriage' : 'ring'}, close to`]]),
     ['M, G', 'Look at the motor-generator set, the controller'],
   ];
   get keys() {
@@ -112,7 +143,7 @@ class TractionDesk extends Desk {
   get held() { return { ...this.commonHeld(), ',': () => 'windDown', '.': () => 'windUp', '/': () => 'lever' }; }
 
   get notes() {
-    const { Inch, Fpm, Foot } = Traction, { lift } = this, y = lift.works;
+    const { Inch, Fpm, Foot } = Traction, { lift } = this, y = lift.works, { vane: vanes } = lift.selector;
     return {
       mode: () => this.modeNote(', and slowly.'),
       trip: () => {
@@ -120,8 +151,8 @@ class TractionDesk extends Desk {
         if (!t || t.hand || t.short) return 'Run the car and its ride is measured here, as one would to adjust it.';
         if (!t.reached) return 'It stopped short of a floor.';
         if (t.slipped > 0.01) return 'The ropes slid in the sheave’s grooves: a gentler start or stop would spare them.';
-        if (t.levelAt > 75 * Fpm) return 'It was still quick at the leveling vanes: set the slowdown vanes sooner.';
-        if (t.loss > 7 * Foot) return 'It slowed hard: set the slowdown vanes sooner, or the brake softer.';
+        if (t.levelAt > 75 * Fpm) return `It was still quick ${vanes ? 'at the leveling vanes: set the slowdown vanes sooner' : 'as the ring came down to level it: set the slowdown sooner'}.`;
+        if (t.loss > 7 * Foot) return `It slowed hard: set the slowdown${vanes ? ' vanes' : ''} sooner, or the brake softer.`;
         if (Math.abs(t.stop) > 0.5 * Inch) return 'It stopped off level: a slower landing speed, or the brake set harder, stops it closer.';
         return 'Riders notice little under 4 or 5 ft/s². The usual aim is to stop within ¼ to ½ in. of the floor.';
       },

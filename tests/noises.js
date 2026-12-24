@@ -20,8 +20,10 @@ const NoiseTests = ({ test, check }) => {
   const started = (Kind) => { const lift = new Kind(), noises = Noises.of(lift); noises.listen(); return [lift, noises]; };
   const rings = (heard, which) => heard.filter(({ name }) => name === which).map(({ name, floor }) => `${name} ${floor + 1}`).join(', ');
 
-  for (const Kind of [Lift, TractionLift, HydroComputerLift, TractionComputerLift]) {
-    const traction = new Kind() instanceof TractionLift, stepped = Kind === TractionLift, which = `${traction ? 'Traction' : 'Hydraulic'}${Kind.name.includes('Computer') ? ' computer' : ''}`, top = traction ? 4 : 3;
+  class PieLift extends TractionLift { constructor() { super('center', 4, 'pie'); } }
+  class ScrewLift extends TractionLift { constructor() { super('center', 4, 'screw'); } }
+  for (const Kind of [Lift, TractionLift, PieLift, ScrewLift, HydroComputerLift, TractionComputerLift]) {
+    const traction = new Kind() instanceof TractionLift, stepped = Kind === TractionLift, which = { PieLift: 'Pie plate', ScrewLift: 'Screw drive' }[Kind.name] || `${traction ? 'Traction' : 'Hydraulic'}${Kind.name.includes('Computer') ? ' computer' : ''}`, top = traction ? 4 : 3;
 
     test(`${which}: every relay is heard each time it pulls in, and nothing before it is called`, () => {
       const [lift, noises] = started(Kind);
@@ -30,7 +32,10 @@ const NoiseTests = ({ test, check }) => {
       const count = (...names) => heard.filter(({ name }) => names.includes(name)).length;
       const magnets = lift.controller.magnets.reduce((sum, r) => sum + r.operations, 0), released = heard.filter(({ name, place }) => name === 'click' && place === 'stepper').length;
       check(count('click', 'slam', 'notch') - released === pulled, `${count('click', 'slam', 'notch') - released} heard of ${pulled}`);
-      check(count('notch') === magnets && (magnets > 0) === stepped, `${count('notch')} notches for ${magnets}`);
+      // The stepper is heard to notch. The other selectors make no noise of their
+      // own: only their relays in the controller do.
+      check(count('notch') === (stepped ? magnets : 0) && (magnets > 0) === (stepped || Kind === ScrewLift), `${count('notch')} notches for ${magnets}`);
+      check(stepped || heard.every(({ place }) => place !== 'stepper'), 'it is heard from where there is no stepper');
       return `${pulled} pulled in`;
     });
 

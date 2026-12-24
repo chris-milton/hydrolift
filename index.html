@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Elevator Sim</title>
-<meta name="claude:search" content="A 3D physics simulation of two elevators in one page. One is hydraulic, of two to four floors: an in-ground jack and a dry belt-driven power unit with a Maxton-style control valve. The other is traction, of four to eight floors: an overhead worm-geared machine, counterweight and ropes, a governor and safeties. Each comes with relay logic you can watch pull in and drop out, or with a microprocessor controller, a steel tape selector with magnets and a programmer’s tool; the traction one with a motor-generator set or a digital SCR drive. Ride them, adjust them, load the car, block relays, and try their faults, inspection and fire service.">
+<meta name="claude:search" content="A 3D physics simulation of two elevators in one page. One is hydraulic, of two to four floors: an in-ground jack and a dry belt-driven power unit of either of two sizes, with a Maxton-style control valve. The other is traction, of four to eight floors: an overhead worm-geared machine, counterweight and ropes, a governor and safeties. Each comes with relay logic you can watch pull in and drop out, the traction one’s with a stepper, a pie plate or a screw drive selector, or with a microprocessor controller, a steel tape selector with magnets and a programmer’s tool; the traction one with a motor-generator set or a digital SCR drive. Ride them, adjust them, load the car, block relays, and try their faults, inspection and fire service.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="A 3D physics simulation of a hydraulic elevator of two to four floors and a geared traction elevator of four to eight, with their machinery, relay or microprocessor controllers and doors working.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%231d2733'/%3E%3Cpath d='M8 4h16v13H8z' fill='%23b9c2cc'/%3E%3Cpath d='M15.4 4h1.2v13h-1.2z' fill='%231d2733'/%3E%3Cpath d='M14 17h4v6h-4z' fill='%23e8edf2'/%3E%3Cpath d='M12 23h8v6h-8z' fill='%23f0a23c'/%3E%3C/svg%3E">
@@ -42,7 +42,8 @@
   <div id="desk">
     <div id="which" class="group" role="group" aria-label="Which elevator"><button type="button" data-elevator="hydraulic" title="The hydraulic elevator, of two to four floors">Hydraulic</button><button type="button" data-elevator="traction" title="The geared traction elevator, of four to eight floors">Traction</button></div>
     <div id="control" class="group" role="group" aria-label="What controls it"><button type="button" data-control="relay" title="With a controller of relays">Relays</button><button type="button" data-control="computer" title="With a microprocessor controller, and a steel tape in the hoistway">Microprocessor</button></div>
-    <div id="height"><span id="floors-name">Floors</span><div id="floors" class="group" role="group" aria-labelledby="floors-name"></div></div>
+    <div class="pick"><span id="floors-name">Floors</span><div id="floors" class="group" role="group" aria-labelledby="floors-name"></div></div>
+    <div class="pick"><span id="options-name"></span><div id="options" class="group" role="group" aria-labelledby="options-name"></div></div>
     <h1 id="status" aria-live="polite">Standing at the first floor</h1>
     <div id="track" aria-hidden="true"><div id="travel"></div></div>
 
@@ -196,6 +197,9 @@
 <script src="js/elevator.js"></script>
 <script src="js/lift.js"></script>
 <script src="js/traction.js"></script>
+<script src="js/stepper.js"></script>
+<script src="js/pieselector.js"></script>
+<script src="js/screwselector.js"></script>
 <script src="js/tractionrelays.js"></script>
 <script src="js/tractionlift.js"></script>
 <script src="js/tape.js"></script>
@@ -209,6 +213,9 @@
 <script src="js/sound.js"></script>
 <script src="js/hoistway.js"></script>
 <script src="js/relayrack.js"></script>
+<script src="js/pieces.js"></script>
+<script src="js/piedrawing.js"></script>
+<script src="js/screwdrawing.js"></script>
 <script src="js/displays.js"></script>
 <script src="js/tapedrawing.js"></script>
 <script src="js/computercabinet.js"></script>

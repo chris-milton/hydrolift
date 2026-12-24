@@ -134,7 +134,11 @@ const Traction = (() => {
         brakeStuck: false,  // its shoes stay off the drum
         brakeCoil: false,   // its coil is open
         motorField: false, generatorField: false, suicide: false,  // circuits open
-        pawl: false,        // the stepper's, worn: it slips off a tooth now and then
+        // What can be wrong with the selector, by which it is. The stepper's pawl
+        // slips off a tooth now and then, or the screw's notching switch sticks.
+        pawl: false,
+        screw: false,       // the screw's motor is open
+        magnet: false, stuck: false, finger: false,  // the ring's magnet open, the ring hung up, a finger that makes no contact
       };
     }
     static adjustment() { return Object.fromEntries(Object.entries(Adjusters).map(([k, a]) => [k, a.set])); }

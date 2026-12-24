@@ -8,9 +8,10 @@
 // The unit is laid out as such units are, a tank on a frame over the motor and
 // pump. Its tank's size is a Canton unit's; the rest is drawn to suit.
 class MachineRoom {
-  constructor(root, x1, back, behind, controller, ground) {
+  constructor(root, x1, back, behind, controller, ground, unit) {
     const P = Building.Paint, { box } = Shapes;
     this.root = root;
+    this.power = unit;
     this.lamps = {};
     this.x1 = x1;
     this.x0 = x1 - 3.8;
@@ -64,8 +65,9 @@ class MachineRoom {
     this.sightAt = [gx, floor + 0.05, gz];
     this.sightFrom = 0.05;
 
-    // The motor, its shaft toward us, and the pump beside it.
-    const m = (this.motorAt = [u - 0.37, 0.335]), p = (this.pumpAt = [u + 0.1, 0.27]), mz = [cz - 0.36, cz + 0.17], r = 0.165;
+    // The motor, its shaft toward us, and the pump beside it: the larger ones a
+    // few frame sizes up, on more belts.
+    const large = this.power.hp > 30, m = (this.motorAt = [u - 0.37, large ? 0.37 : 0.335]), p = (this.pumpAt = [u + 0.1, 0.27]), mz = [cz - (large ? 0.4 : 0.36), cz + 0.17], r = large ? 0.2 : 0.165, g = large ? 1.24 : 1;
     still.put(P.UnitBlue, disc(r, mz[0], mz[1], { bevel: 0.006, segments: 56 }).move(...m),
               lathe([[0, mz[1]], [r - 0.012, mz[1]], [r - 0.03, mz[1] + 0.035], [0.062, mz[1] + 0.055], [0.055, mz[1] + 0.075], [0, mz[1] + 0.075]], 48).move(...m),
               lathe([[0, mz[0]], [0, mz[0] - 0.05], [r - 0.05, mz[0] - 0.05], [r - 0.012, mz[0] - 0.02], [r - 0.012, mz[0]]], 48).move(...m));
@@ -76,19 +78,19 @@ class MachineRoom {
     still.put(P.Zinc, box(m[0] - 0.045, m[1] + r + 0.011, cz - 0.14, m[0] + 0.045, m[1] + r + 0.0125, cz - 0.08, 0.0003));
 
     const pz = [cz - 0.2, cz + 0.2];
-    still.put(P.Casting, disc(0.075, pz[0], pz[1], { segments: 40 }).move(...p), ...[[pz[0], pz[0] + 0.03], [pz[1] - 0.03, pz[1]]].map(([a, b]) => disc(0.098, a, b, { segments: 40, bevel: 0.003 }).move(...p)), disc(0.05, pz[1], pz[1] + 0.06, { segments: 32 }).move(...p));
-    for (const z of [pz[0] + 0.05, pz[1] - 0.09]) still.put(P.Casting, box(p[0] - 0.075, 0.145, z, p[0] + 0.075, p[1] - 0.03, z + 0.04, 0.003));
+    still.put(P.Casting, disc(0.075 * g, pz[0], pz[1], { segments: 40 }).move(...p), ...[[pz[0], pz[0] + 0.03], [pz[1] - 0.03, pz[1]]].map(([a, b]) => disc(0.098 * g, a, b, { segments: 40, bevel: 0.003 }).move(...p)), disc(0.05, pz[1], pz[1] + 0.06, { segments: 32 }).move(...p));
+    for (const z of [pz[0] + 0.05, pz[1] - 0.09]) still.put(P.Casting, box(p[0] - 0.075 * g, 0.145, z, p[0] + 0.075 * g, p[1] - 0.03, z + 0.04, 0.003));
     still.put(P.GrayPaint, box(p[0] - 0.11, 0.12, cz - D + 0.05, p[0] + 0.11, 0.145, cz + D - 0.05));
-    for (let k = 0; k < 6; ++k) still.put(P.Zinc, disc(0.007, pz[1], pz[1] + 0.008, { segments: 6 }).move(p[0] + 0.085 * cos((k * PI) / 3), p[1] + 0.085 * sin((k * PI) / 3)));
+    for (let k = 0; k < 6; ++k) still.put(P.Zinc, disc(0.007, pz[1], pz[1] + 0.008, { segments: 6 }).move(p[0] + 0.085 * g * cos((k * PI) / 3), p[1] + 0.085 * g * sin((k * PI) / 3)));
 
-    // Sheaves in the ratio the pump is belted at, and three belts.
-    const rm = 0.103, rp = rm / Hydraulics.Belting, sz = cz + 0.3, lanes = [0.012, 0.031, 0.05], wide = 0.062;
+    // Sheaves in the ratio the pump is belted at, and three belts, or five.
+    const rm = large ? 0.122 : 0.103, rp = rm / Hydraulics.Belting, sz = cz + 0.3, lanes = Array.from({ length: large ? 5 : 3 }, (_, k) => 0.012 + 0.019 * k), wide = lanes[lanes.length - 1] + 0.012;
     const sheave = (part, radius, shaftFrom) => {
       const rim = [[0.8 * radius, 0], [radius + 0.004, 0]];
       for (const l of lanes) rim.push([radius + 0.004, l - 0.0075], [radius - 0.007, l - 0.004], [radius - 0.007, l + 0.004], [radius + 0.004, l + 0.0075]);
       rim.push([radius + 0.004, wide], [0.8 * radius, wide], [0.8 * radius, 0]);
-      part.put(P.Casting, lathe(rim, 56, 0.2), plate(circle(0, 0, 0.82 * radius, 48), 0.022, 0.04, { holes: [0, 1, 2, 3].map((k) => circle(0.53 * radius * cos((k * PI) / 2 + 0.4), 0.53 * radius * sin((k * PI) / 2 + 0.4), 0.17 * radius, 18)) }), disc(0.034, 0.004, 0.058, { segments: 32 }));
-      part.put(P.Bright, disc(0.021, shaftFrom, 0.072, { segments: 28 }));
+      part.put(P.Casting, lathe(rim, 56, 0.2), plate(circle(0, 0, 0.82 * radius, 48), 0.022, 0.04, { holes: [0, 1, 2, 3].map((k) => circle(0.53 * radius * cos((k * PI) / 2 + 0.4), 0.53 * radius * sin((k * PI) / 2 + 0.4), 0.17 * radius, 18)) }), disc(0.034, 0.004, wide - 0.004, { segments: 32 }));
+      part.put(P.Bright, disc(0.021, shaftFrom, wide + 0.01, { segments: 28 }));
       part.put(P.Tag, box(0.86 * radius, -0.004, wide - 0.0002, radius + 0.002, 0.004, wide + 0.0008, 0.0002));
     };
     this.motorSheave = new Part(this.root);
@@ -114,7 +116,7 @@ class MachineRoom {
       return on(m, rm, down - (s - run) / rm);
     };
     this.beltRatio = rp;
-    this.chalk = [0, 1, 2].map(() => new Part(this.root).put(P.WhitePlastic, box(0.0012, -0.009, sz + lanes[2] - 0.0045, 0.0026, 0.009, sz + lanes[2] + 0.0052, 0.0002)));
+    this.chalk = [0, 1, 2].map(() => new Part(this.root).put(P.WhitePlastic, box(0.0012, -0.009, sz + wide - 0.0165, 0.0026, 0.009, sz + wide - 0.0068, 0.0002)));
 
     // The suction from the tank, and the discharge round to the valve.
     const v = (this.valveAt = [u + 0.43, 0.5]), vz = [cz + 0.27, cz + 0.41];
@@ -301,7 +303,7 @@ class MachineRoom {
     add('oil tank', [u + 0.2, 1.42, cz + 0.49]);
     add('oil', [u - 0.2, this.tankFloor + 0.8 * y.oilLevel, cz + 0.48]);
     add('sight glass', [this.sightAt[0], this.sightAt[1] + 0.3, this.sightAt[2]]);
-    add('motor, 30 hp', [this.motorAt[0] - 0.12, this.motorAt[1] + 0.1, cz + 0.17]);
+    add(`motor, ${this.power.hp} hp`, [this.motorAt[0] - 0.12, this.motorAt[1] + 0.1, cz + 0.17]);
     add('screw pump', [this.pumpAt[0] + 0.06, this.pumpAt[1] + 0.04, cz + 0.2]);
     add(y.slipping && y.motor > 5 ? 'V-belts: slipping' : 'V-belts', [this.onBelt(0.25)[0], this.onBelt(0.25)[1], this.sheaveZ + 0.06], y.slipping && y.motor > 5 ? 'open' : undefined);
     add('suction', [this.pumpAt[0], 0.62, cz - 0.06]);

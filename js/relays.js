@@ -180,7 +180,8 @@ const Controller = (() => {
           && ((c.RN && c.UP) || (c.LU && levels(c)) || (byHand(c) && c.DR && i.handUp))],
         ['PR', 'Pump run-on, half a second past the stop', (c, i) => i.live && c.P, { drop: 0.5, timer: 'off' }],
         ['YT', 'Star to delta timer', (c, i) => i.live && c.M, { pick: 1.3, timer: 'on' }],
-        ['U', 'Up valve, U', (c, i) => i.live && c.US && i.upSlow && ((c.RN && c.UP && !c.SL) || (byHand(c) && i.handUp))],
+        // By hand the larger motor would be too fast, and is kept to leveling speed.
+        ['U', 'Up valve, U', (c, i) => i.live && c.US && i.upSlow && ((c.RN && c.UP && !c.SL) || (byHand(c) && i.handUp && !i.quick))],
         ['US', 'Up stop valve, US', (c, i) => i.live && i.power && c.SAF && c.Δ && i.upLimit && !c.DL
           && ((c.RN && c.UP) || (c.LU && levels(c)) || (byHand(c) && c.DR && i.handUp))],
         ['D', 'Down valve, D', (c, i) => i.live && c.DL && i.downSlow && ((c.RN && c.DN && !c.SL) || (byHand(c) && i.handDown))],

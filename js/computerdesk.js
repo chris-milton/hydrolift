@@ -39,7 +39,7 @@ const ComputerDesk = (Base) => class extends Base {
 };
 
 class HydraulicComputerDesk extends ComputerDesk(HydraulicDesk) {
-  constructor(kind, stops = Hydraulics.Stops.set) { super(kind, stops, new HydroComputerLift(kind, stops)); }
+  constructor(kind, stops = Hydraulics.Stops.set, size = 'standard') { super(kind, stops, size, new HydroComputerLift(kind, stops, size)); }
   views = [...this.views, ['boards', 'Computer', ';']];
   shortcuts = this.shortcuts.map(([k, what]) => (k === 'G' ? ['G, ;', 'Look at the controller, the computer in it'] : [k, what]));
 
@@ -50,7 +50,9 @@ class HydraulicComputerDesk extends ComputerDesk(HydraulicDesk) {
 }
 
 class TractionComputerDesk extends ComputerDesk(TractionDesk) {
-  constructor(kind, stops = Traction.Stops.set) { super(kind, stops, new TractionComputerLift(kind, stops)); }
+  static Options = null;  // its tape is its selector
+  constructor(kind, stops = Traction.Stops.set) { super(kind, stops, 'stepper', new TractionComputerLift(kind, stops)); }
+  get option() { return undefined; }
   views = this.views.map((place) => ({ stepper: ['drive', 'Drive', ';'], set: ['boards', 'Computer', 'M'] })[place[0]] || place);
   shortcuts = this.shortcuts.map(([k, what]) => ({ 'Q, ;': [k, 'Look at the governor, the drive'], 'M, G': [k, 'Look at the computer, the controller'] })[k] || [k, what]);
 

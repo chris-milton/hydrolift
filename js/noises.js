@@ -55,7 +55,8 @@ class Noises {
   began(name, now) { return !this.last(name, !!now) && !!now; }
 
   // Every relay, contactor and magnet as it pulls in and drops out. No two of
-  // them sound quite alike.
+  // them sound quite alike. Of the selectors only the stepper is heard: the
+  // others make next to no noise, but for their relays in the controller.
   hearRelays() {
     const { controller } = this.lift, big = new Set(controller.contactors), magnets = new Set(controller.magnets);
     controller.relays.forEach((r, k) => {
@@ -63,8 +64,8 @@ class Noises {
       this.relays.set(r, r.in);
       if (was === undefined || was === r.in) return;
       const pitch = 0.88 + 0.26 * ((k * 0.618) % 1);
-      if (magnets.has(r)) this.strike(r.in ? 'notch' : 'click', 'stepper', 1, r.in ? 1 : 0.8, r.since);
-      else if (big.has(r)) this.strike(r.in ? 'slam' : 'unslam', 'controller', 1, pitch, r.since);
+      if (magnets.has(r) && this.lift.selector.loud) this.strike(r.in ? 'notch' : 'click', 'stepper', 1, r.in ? 1 : 0.8, r.since);
+      else if (big.has(r) || magnets.has(r)) this.strike(r.in ? 'slam' : 'unslam', 'controller', 1, pitch, r.since);
       else this.strike(r.in ? 'click' : 'clack', 'controller', 1, pitch, r.since);
     });
   }
@@ -138,10 +139,10 @@ class Noises {
 
 class HydraulicNoises extends Noises {
   hearMachine(y) {
-    const { Psi, Gpm, Fpm, Area, RatedCurrent, Belting } = Hydraulics, Synchronous = 60 * Math.PI, turn = 2 * Math.PI;
+    const { Psi, Gpm, Fpm, Area, Belting } = Hydraulics, Synchronous = 60 * Math.PI, turn = 2 * Math.PI;
     const run = y.motor / Synchronous, pumping = Math.min(1.1, y.shaft / (Synchronous * Belting));
     // The motor, then the pump, whose screws whine the harder it is pushed.
-    this.hum('unitHum', this.slipping(y.motor, Synchronous, y.current > 0) * Math.min(1, 0.3 + 0.13 * (y.current / RatedCurrent)));
+    this.hum('unitHum', this.slipping(y.motor, Synchronous, y.current > 0) * Math.min(1, 0.3 + 0.13 * (y.current / y.unit.current)));
     this.hum('motor', run * run, y.motor / turn);
     this.hum('fan', run * run, 250 + 450 * run);
     this.hum('pump', pumping * (0.25 + (0.75 * y.pump) / (300 * Psi)), (3 * y.shaft) / turn);

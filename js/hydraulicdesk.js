@@ -7,7 +7,11 @@ class HydraulicDesk extends Desk {
   capacity = Hydraulics.Capacity;
   pages = [['run', 'Run'], ['valve', 'Valve'], ['oil', 'Oil'], ['faults', 'Faults'], ['relays', 'Relays'], ['doors', 'Doors']];
 
-  constructor(kind, stops = Hydraulics.Stops.set, lift = new Lift(kind, stops)) { super(lift); }
+  // The sizes of motor there are to choose from.
+  static Options = { name: 'Motor', ask: 'motor', of: Object.entries(Hydraulics.Units).map(([key, { hp, fpm }]) => [key, `${hp} hp`, `A ${hp} hp motor${key === 'standard' ? '' : ' and a pump to match'}: up at ${key === 'standard' ? 'about' : 'up to'} ${fpm} fpm. The car starts at the first floor`]) };
+
+  constructor(kind, stops = Hydraulics.Stops.set, size = 'standard', lift = new Lift(kind, stops, size)) { super(lift); }
+  get option() { return this.lift.hydraulics.size; }
   build(kind) { return new Building(kind, this.lift); }
 
   get lamps() {
@@ -26,10 +30,10 @@ class HydraulicDesk extends Desk {
   get readings() {
     const { lift } = this, { number, off } = Desk, { Inch, Pound, Psi, Gallon, Gpm, Fpm } = Hydraulics, y = lift.hydraulics, trip = () => this.trip;
     return {
-      ride: this.rideReadings(130),
+      ride: this.rideReadings(y.unit.fpm + 30, 130),
       trip: [
         ['Run', () => (trip() ? `${trip().way > 0 ? 'Up' : 'Down'}, ${number(trip().load / Pound)} lb, ${number(trip().time, 1)} s` : '—')],
-        ['Full speed', () => (trip() ? `${number(trip().top / Fpm)} fpm` : '—'), () => trip()?.top > 125 * Fpm],
+        ['Full speed', () => (trip() ? `${number(trip().top / Fpm)} fpm` : '—'), () => trip() && trip().top > ((trip().way > 0 ? y.unit.fpm : 100) + 25) * Fpm],
         ['Up to speed in', () => (trip() ? `${number(trip().upAt / Inch)} in.` : '—')],
         ['Slowdown', () => (trip()?.slowAt > 0 && trip().reached ? `${number(trip().slowAt / Inch)} in. out` : '—')],
         ['Leveling for', () => (trip()?.levelAt != null && trip().reached ? `${number(trip().levelAt / Inch, 1)} in. at ${number(trip().levelSpeed / Fpm, 1)} fpm` : '—')],
@@ -46,7 +50,7 @@ class HydraulicDesk extends Desk {
         ['To the jack', () => { const q = y.lineFlow / Gpm; return `${number(Math.abs(q))} gpm${q < -0.5 ? ' back' : ''}`; }],
         ['Bypass piston', () => (y.shaft < 20 && y.bypass > 0.99 ? 'open' : `${number(100 * (1 - y.bypass))}% closed`)],
         ['Down piston', () => (y.down < 0.001 ? 'shut' : `${number(100 * y.down)}% open`)],
-        ['Motor', () => `${number((y.motorSpeed * 60) / (2 * Math.PI))} rpm, ${number(y.current)} A`, () => y.current > 1.3 * Hydraulics.RatedCurrent && lift.controller.motor === 'delta'],
+        ['Motor', () => `${number((y.motorSpeed * 60) / (2 * Math.PI))} rpm, ${number(y.current)} A`, () => y.current > 1.3 * y.unit.current && lift.controller.motor === 'delta'],
         ['Pump', () => `${number((y.shaft * 60) / (2 * Math.PI))} rpm${y.slipping && y.motor > 5 ? ', belts slipping' : ''}`, () => y.slipping && y.motor > 5],
       ],
       oil: [
@@ -123,9 +127,9 @@ class HydraulicDesk extends Desk {
   get held() { return { ...this.commonHeld(), m: () => 'manual' }; }
 
   get notes() {
-    const { Inch } = Hydraulics;
+    const { lift } = this, { Inch } = Hydraulics;
     return {
-      mode: () => this.modeNote('. It runs no slower than the valve has it.'),
+      mode: () => this.modeNote(lift.hydraulics.unit.fpm > 150 ? '. Down, it runs no slower than the valve has it. Up, the larger motor is too fast for anyone on the car’s top, so it goes at leveling speed.' : '. It runs no slower than the valve has it.'),
       trip: () => {
         const t = this.trip;
         if (!t || !t.reached || t.levelAt === null || t.inspection) return 'Run the car and its ride is measured here, as one would to adjust the valve.';

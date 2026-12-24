@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Elevator Sim</title>
-<meta name="claude:search" content="A 3D physics simulation of two elevators in one page. One is hydraulic, of two to four floors: an in-ground jack and a dry belt-driven power unit with a Maxton-style control valve. The other is traction, of four to eight floors: an overhead worm-geared machine, counterweight and ropes, a governor and safeties. Each comes with relay logic you can watch pull in and drop out, or with a microprocessor controller, a steel tape selector with magnets and a programmer’s tool; the traction one with a motor-generator set or a digital SCR drive. Ride them, adjust them, load the car, block relays, and try their faults, inspection and fire service.">
+<meta name="claude:search" content="A 3D physics simulation of two elevators in one page. One is hydraulic, of two to four floors: an in-ground jack and a dry belt-driven power unit of either of two sizes, with a Maxton-style control valve. The other is traction, of four to eight floors: an overhead worm-geared machine, counterweight and ropes, a governor and safeties. Each comes with relay logic you can watch pull in and drop out, the traction one’s with a stepper, a pie plate or a screw drive selector, or with a microprocessor controller, a steel tape selector with magnets and a programmer’s tool; the traction one with a motor-generator set or a digital SCR drive. Ride them, adjust them, load the car, block relays, and try their faults, inspection and fire service.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="A 3D physics simulation of a hydraulic elevator of two to four floors and a geared traction elevator of four to eight, with their machinery, relay or microprocessor controllers and doors working.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%231d2733'/%3E%3Cpath d='M8 4h16v13H8z' fill='%23b9c2cc'/%3E%3Cpath d='M15.4 4h1.2v13h-1.2z' fill='%231d2733'/%3E%3Cpath d='M14 17h4v6h-4z' fill='%23e8edf2'/%3E%3Cpath d='M12 23h8v6h-8z' fill='%23f0a23c'/%3E%3C/svg%3E">
@@ -157,6 +157,8 @@ h3 { margin: 12px 0 4px; font-size: 14px; font-weight: 650; }
 /* The panel: what is always wanted on top, and the rest under tabs. What it is
    doing keeps to one line, so that nothing below it moves. */
 #status { font-size: 21px; line-height: 30px; white-space: nowrap; }
+/* Below both rows of buttons. */
+#pace { top: 92px; }
 #wrong { display: flex; align-items: center; gap: 10px; margin: 10px 0; min-height: 38px; }
 #wrong p { flex: 1; margin: 0; font-size: 13px; line-height: 1.35; color: var(--muted); }
 #wrong.any p { color: var(--red); font-weight: 600; }
@@ -187,10 +189,12 @@ h3 { margin: 12px 0 4px; font-size: 14px; font-weight: 650; }
 #which { margin-bottom: 6px; }
 #which button, #control button { flex: 1; min-height: 32px; font-weight: 600; }
 #control { margin-bottom: 6px; }
-#height { display: flex; align-items: center; gap: 10px; margin: 0 0 10px; }
-#height span { color: var(--muted); }
-#floors { display: flex; flex: 1; }
-#floors button { flex: 1; min-height: 30px; font-weight: 600; }
+.pick { display: flex; align-items: center; gap: 10px; margin: 0 0 6px; }
+.pick span { width: 56px; color: var(--muted); }
+.pick .group { display: flex; flex: 1; }
+.pick button { flex: 1 1 auto; min-height: 30px; padding: 4px 6px; font-weight: 600; white-space: nowrap; }
+#floors button { flex: 1 1 0; }
+#status { margin-top: 10px; }
 
 /* The programmer's tools. */
 .lcd, .figures { display: block; width: 100%; border: 6px solid #17191b; border-radius: 4px; }
@@ -276,7 +280,8 @@ h3 { margin: 12px 0 4px; font-size: 14px; font-weight: 650; }
   <div id="desk">
     <div id="which" class="group" role="group" aria-label="Which elevator"><button type="button" data-elevator="hydraulic" title="The hydraulic elevator, of two to four floors">Hydraulic</button><button type="button" data-elevator="traction" title="The geared traction elevator, of four to eight floors">Traction</button></div>
     <div id="control" class="group" role="group" aria-label="What controls it"><button type="button" data-control="relay" title="With a controller of relays">Relays</button><button type="button" data-control="computer" title="With a microprocessor controller, and a steel tape in the hoistway">Microprocessor</button></div>
-    <div id="height"><span id="floors-name">Floors</span><div id="floors" class="group" role="group" aria-labelledby="floors-name"></div></div>
+    <div class="pick"><span id="floors-name">Floors</span><div id="floors" class="group" role="group" aria-labelledby="floors-name"></div></div>
+    <div class="pick"><span id="options-name"></span><div id="options" class="group" role="group" aria-labelledby="options-name"></div></div>
     <h1 id="status" aria-live="polite">Standing at the first floor</h1>
     <div id="track" aria-hidden="true"><div id="travel"></div></div>
 
@@ -4286,20 +4291,33 @@ const Hydraulics = (() => {
 
   // ---- The pump, belts and motor. ----
 
-  // IMO's table for its dry 3D-250: 0.0603 gallons a turn, less 16.8 gpm that
-  // slips back past the screws at 200 psi in oil of 100 SSU (20.6 cSt).
-  const Displacement = 0.0603 * Gallon, SlipFlow = 16.8 * Gpm, SlipPressure = 200 * Psi, SlipViscosity = 20.6;
+  // Two power units to choose from. A bigger motor by itself would lift the car
+  // no faster, since it turns at the same speed: it comes with a bigger pump, and
+  // with a bypass in the valve to suit. Each has its motor's horsepower and rated
+  // current, what the pump gives each turn, what slips back past its screws at
+  // 200 psi in oil of 100 SSU (20.6 cSt), the bypass wide open and how quickly
+  // its piston opens it, in so much of its way a second, and how heavy the pump
+  // and motor are to turn, to drag through the oil and to hold by their belts.
+  //
+  // The smaller pump is IMO's dry 3D-250, by its table. The larger one is worked
+  // out here, for the car to go up at 200 fpm. From that speed a full car would
+  // slow down in much less room than an empty one, so its valve's transition is
+  // compensated: it takes the same time whatever the pressure.
+  const Units = {
+    standard: { hp: 30, fpm: 100, current: 40, torque: 1, pump: 0.0603 * Gallon, slip: 16.8 * Gpm, bypass: 3.5e-4, opening: 0.62, compensated: false, pumpInertia: 0.02, motorInertia: 0.33, drag: 0.0011, grip: 260, loose: 62 },
+    large: { hp: 60, fpm: 200, current: 77, torque: 2, pump: 0.11 * Gallon, slip: 26 * Gpm, bypass: 7e-4, opening: 0.42, compensated: true, pumpInertia: 0.05, motorInertia: 0.72, drag: 0.0019, grip: 540, loose: 129 },
+  };
+  const SlipPressure = 200 * Psi, SlipViscosity = 20.6;
   // Belted up from the motor's 1,750 rpm to 2,340 or so.
   const Belting = 1.35;
-  const PumpInertia = 0.02, MotorInertia = 0.33;
-  const Synchronous = (1800 * 2 * PI) / 60, RatedTorque = 122, RatedCurrent = 40;
-  const BeltGrip = 260, LooseGrip = 62;
+  const Synchronous = (1800 * 2 * PI) / 60;
 
-  // A motor of two cages, for a good pull from rest: its torque for its slip,
-  // on full voltage.
+  // A motor of two cages, for a good pull from rest: the smaller one's torque for
+  // its slip, on full voltage.
   const cage = (slip, breakdown, at) => (abs(slip) < 1e-9 ? 0 : (2 * breakdown) / (slip / at + at / slip));
   const motorTorque = (slip) => cage(slip, 250, 0.11) + cage(slip, 160, 0.8);
-  const motorCurrent = (slip) => RatedCurrent * sqrt(0.33 * 0.33 + ((6.1 * slip) / sqrt(slip * slip + 0.0256)) ** 2);
+  // As so many times its rated current.
+  const motorCurrent = (slip) => sqrt(0.33 * 0.33 + ((6.1 * slip) / sqrt(slip * slip + 0.0256)) ** 2);
 
   // ---- The tank and the pipe. ----
 
@@ -4334,7 +4352,7 @@ const Hydraulics = (() => {
     DA: { turns: 3, most: 7, side: 'down', name: 'Down acceleration' },
     DS: { turns: 2, most: 6, side: 'down', name: 'Down stop' },
   };
-  const BypassArea = 3.5e-4, DownArea = 2.22e-4, CheckArea = 1.5e-3, CheckSpring = 5 * Psi;
+  const DownArea = 2.22e-4, CheckArea = 1.5e-3, CheckSpring = 5 * Psi;
   const ManualArea = 3.4e-5;
   // The rupture valve, wide open, and what it still lets by once it snaps
   // nearly shut, before it eases the rest of the way.
@@ -4355,9 +4373,11 @@ const Hydraulics = (() => {
     }
     static turns() { return Object.fromEntries(Object.entries(Adjusters).map(([k, a]) => [k, a.turns])); }
 
-    // For so many landings. The plunger is as long as the car goes up, and the
-    // cylinder as deep.
-    constructor(stops = Stops.set) {
+    // For so many landings, with either power unit. The plunger is as long as the
+    // car goes up, and the cylinder as deep.
+    constructor(stops = Stops.set, size = 'standard') {
+      this.size = size;
+      this.unit = Units[size];
       this.floors = heights(stops);
       this.rise = this.floors[stops - 1];
       this.plungerLength = -Bolster + this.rise + TopRunby - (Head - RingUnder);
@@ -4470,7 +4490,7 @@ const Hydraulics = (() => {
     // One step, with the motor fed 'off', 'star' or 'delta', the solenoids'
     // coils as they are fed, and the manual lowering valve held or not.
     step(dt, { motor, coils, manual }) {
-      const s = this.settings, turns = this.turns, nu = this.viscosity;
+      const s = this.settings, turns = this.turns, nu = this.viscosity, { unit } = this;
       this.time += dt;
 
       // A solenoid takes a moment to pull in and to let go.
@@ -4487,9 +4507,9 @@ const Hydraulics = (() => {
 
       // What the pump gives goes through the bypass and the relief back to
       // the tank, or through the check valve to the jack.
-      const sweep = max(0, (Displacement * this.shaft) / (2 * PI)), drawn = sweep * this.draw(dt);
-      const slipFlow = (p) => SlipFlow * sqrt((max(0, p) / SlipPressure) * (SlipViscosity / nu));
-      const bypassArea = BypassArea * clamp(1 + 0.13 * (turns.BPS - 3), 0.1, 2) * this.bypass;
+      const sweep = max(0, (unit.pump * this.shaft) / (2 * PI)), drawn = sweep * this.draw(dt);
+      const slipFlow = (p) => unit.slip * sqrt((max(0, p) / SlipPressure) * (SlipViscosity / nu));
+      const bypassArea = unit.bypass * clamp(1 + 0.13 * (turns.BPS - 3), 0.1, 2) * this.bypass;
       const reliefFlow = (p) => max(0, p - this.relief) * (150 * Gpm / (40 * Psi));
       const kappa = (dt * this.stiffness(this.line)) / PipeVolume;
       const out = through(DownArea * this.down, this.line) + (manual ? through(ManualArea, this.line) : 0)
@@ -4571,15 +4591,15 @@ const Hydraulics = (() => {
     // The motor turns the pump by its belts, which hold until they are asked
     // for more than their grip.
     runPump(dt, feed, nu) {
-      const slip = 1 - this.motor / Synchronous, share = feed === 'delta' ? 1 : feed === 'star' ? 1 / 3 : 0;
-      this.torque = share * motorTorque(slip);
-      this.current = share * motorCurrent(slip);
+      const { unit } = this, slip = 1 - this.motor / Synchronous, share = feed === 'delta' ? 1 : feed === 'star' ? 1 / 3 : 0;
+      this.torque = share * unit.torque * motorTorque(slip);
+      this.current = share * unit.current * motorCurrent(slip);
       this.power = share ? this.torque * this.motor : 0;
       // The load at the motor's shaft: the oil's, and dragging the screws
       // through it.
-      const load = Belting * ((Displacement * this.pump) / (2 * PI) / 0.86 + 0.0011 * nu * tanh(this.shaft)) + (this.shaft > 0 ? 1.4 : 0);
-      const pumpInertia = PumpInertia * Belting * Belting, grip = this.settings.belts ? LooseGrip : BeltGrip;
-      const together = (this.torque - load - 0.9 * tanh(this.motor)) / (MotorInertia + pumpInertia);
+      const load = Belting * ((unit.pump * this.pump) / (2 * PI) / 0.86 + unit.drag * nu * tanh(this.shaft)) + (this.shaft > 0 ? 1.4 : 0);
+      const pumpInertia = unit.pumpInertia * Belting * Belting, grip = this.settings.belts ? unit.loose : unit.grip;
+      const together = (this.torque - load - 0.9 * tanh(this.motor)) / (unit.motorInertia + pumpInertia);
       const carried = load + pumpInertia * together;
       const apart = this.motor * Belting - this.shaft;
       if (!this.slipping && abs(carried) <= grip) {
@@ -4588,7 +4608,7 @@ const Hydraulics = (() => {
       } else {
         // Slipping, until the pump catches up.
         const way = apart > 1e-9 ? 1 : apart < -1e-9 ? -1 : sign(carried), drag = 0.8 * grip * way;
-        this.motor = max(0, this.motor + (dt * (this.torque - drag - 0.9 * tanh(this.motor))) / MotorInertia);
+        this.motor = max(0, this.motor + (dt * (this.torque - drag - 0.9 * tanh(this.motor))) / unit.motorInertia);
         this.shaft = max(0, this.shaft + (dt * Belting * (drag - load)) / pumpInertia);
         const now = this.motor * Belting - this.shaft;
         this.slipping = now * way > 0;
@@ -4598,7 +4618,7 @@ const Hydraulics = (() => {
       this.motorTurn += dt * this.motor;
       this.pumpTurn += dt * this.shaft;
       // The motor's overload relay, heated by its current.
-      const ratio = this.current / RatedCurrent;
+      const ratio = this.current / unit.current;
       this.heat = max(0, this.heat + (dt * (ratio * ratio - this.heat)) / 90);
     }
 
@@ -4609,7 +4629,7 @@ const Hydraulics = (() => {
       // The bypass stands open until the pump has pressure to close it. With
       // both up solenoids in, it closes at the rate the acceleration
       // adjuster lets it.
-      const up = this.pilot(this.pump);
+      const up = this.pilot(this.pump), slowing = (this.unit.compensated ? this.pilot(200 * Psi) : up) * rate(t.UT, 3, this.unit.opening);
       if (this.shaft < 20) {
         this.bypass = min(1, this.bypass + dt * 1.5);
       } else if (US && U) {
@@ -4620,14 +4640,13 @@ const Hydraulics = (() => {
         // little slower.
         const want = max(0.5, 3.6 + 2.1 * t.UL) * Fpm * Area * clamp(1.12 - 0.12 * (this.line / (190 * Psi)), 0.7, 1.2);
         const off = (this.upFlow - want) / (100 * Fpm * Area);
-        const most = up * rate(t.UT, 3, 0.62);
         // Nothing runs to the jack until the bypass has closed enough, so it
         // closes on that at the accelerating rate.
         const least = up * rate(t.UA, 3, 0.23);
-        this.bypass = clamp(this.bypass + dt * clamp(6 * off, -least, most), 0, 1);
+        this.bypass = clamp(this.bypass + dt * clamp(6 * off, -least, slowing), 0, 1);
       } else {
         // Stopping. From full speed the transition's passage is open too.
-        this.bypass = min(1, this.bypass + dt * up * (rate(t.US, 2, 0.37) + (this.upFlow > 25 * Fpm * Area ? rate(t.UT, 3, 0.62) : 0)));
+        this.bypass = min(1, this.bypass + dt * (up * rate(t.US, 2, 0.37) + (this.upFlow > 25 * Fpm * Area ? slowing : 0)));
       }
 
       // The down valve opens as far as its adjuster's stop with both in, and
@@ -4641,7 +4660,7 @@ const Hydraulics = (() => {
 
   return Object.assign(Hydraulics, {
     Pitch, Stops, heights, Area, PlungerDiameter, Bolster, Head, TopRunby, BottomRunby, BufferStroke, Capacity, CarMass,
-    Belting, RatedCurrent, TankOil, TankArea, PumpInlet, viscosityAt, Inch, Foot, Pound, Psi, Gallon, Gpm, Fpm,
+    Units, Belting, TankOil, TankArea, PumpInlet, viscosityAt, Inch, Foot, Pound, Psi, Gallon, Gpm, Fpm,
   });
 })();
 </script>
@@ -4828,7 +4847,8 @@ const Controller = (() => {
           && ((c.RN && c.UP) || (c.LU && levels(c)) || (byHand(c) && c.DR && i.handUp))],
         ['PR', 'Pump run-on, half a second past the stop', (c, i) => i.live && c.P, { drop: 0.5, timer: 'off' }],
         ['YT', 'Star to delta timer', (c, i) => i.live && c.M, { pick: 1.3, timer: 'on' }],
-        ['U', 'Up valve, U', (c, i) => i.live && c.US && i.upSlow && ((c.RN && c.UP && !c.SL) || (byHand(c) && i.handUp))],
+        // By hand the larger motor would be too fast, and is kept to leveling speed.
+        ['U', 'Up valve, U', (c, i) => i.live && c.US && i.upSlow && ((c.RN && c.UP && !c.SL) || (byHand(c) && i.handUp && !i.quick))],
         ['US', 'Up stop valve, US', (c, i) => i.live && i.power && c.SAF && c.Δ && i.upLimit && !c.DL
           && ((c.RN && c.UP) || (c.LU && levels(c)) || (byHand(c) && c.DR && i.handUp))],
         ['D', 'Down valve, D', (c, i) => i.live && c.DL && i.downSlow && ((c.RN && c.DN && !c.SL) || (byHand(c) && i.handDown))],
@@ -5130,15 +5150,18 @@ const Lift = (() => {
   // Where the vanes and cams in the hoistway stand, from each floor.
   const LevelReach = 9 * Inch, DoorZone = 2.75 * Inch;
   const LevelOn = 0.5 * Inch, LevelOff = 0.3 * Inch;  // off level, and near enough again
-  // How far off either way each floor's switch is made: soon enough to choose
-  // to stop there before the slowdown vane.
-  const FloorReach = 36 * Inch;
-  // The slowdown vanes, from where the car starts to slow, coming up to a
-  // landing or down to it, to just inside the leveling vanes.
-  const UpSlowdown = 20 * Inch, DownSlowdown = 24 * Inch, SlowEnd = 8 * Inch;
-  // The terminal slowdown switches, a little nearer than the vanes at the top
-  // and bottom landings, slow it there whatever the relays have.
-  const UpTerminal = 18 * Inch, DownTerminal = 22 * Inch;
+  // How far off each floor's switch is made, coming up to it or down: soon enough
+  // to choose to stop there before the slowdown vane. The slowdown vanes, from
+  // where the car starts to slow, coming up to a landing or down to it, to just
+  // inside the leveling vanes. And the terminal slowdown switches, a little nearer
+  // than the vanes at the top and bottom landings, that slow it there whatever the
+  // relays have. The larger motor brings the car up faster, and it needs longer to
+  // slow; down, it goes no faster than the valve lets it.
+  const SlowEnd = 8 * Inch, Down = { DownReach: 36 * Inch, DownSlowdown: 24 * Inch, DownTerminal: 22 * Inch };
+  const Slowing = {
+    standard: { UpReach: 36 * Inch, UpSlowdown: 20 * Inch, UpTerminal: 18 * Inch, ...Down },
+    large: { UpReach: 58 * Inch, UpSlowdown: 44 * Inch, UpTerminal: 41 * Inch, ...Down },
+  };
   const Limit = 2 * Inch, FinalLimit = 5 * Inch;
   // Hoistway access: down from the top landing until the car's top is at its
   // floor, and up from the bottom one until the car's apron clears the door.
@@ -5152,12 +5175,14 @@ const Lift = (() => {
   };
 
   class Lift extends Elevator {
-    static Marks = { FloorReach, UpSlowdown, DownSlowdown, SlowEnd, UpTerminal, DownTerminal, Limit, FinalLimit, LevelReach, LevelOff, LevelOn, DoorZone };
+    // Where they all are with either power unit.
+    static marks(size) { return { ...Slowing[size], SlowEnd, Limit, FinalLimit, LevelReach, LevelOff, LevelOn, DoorZone }; }
     static settings() { return { ...Settings }; }
 
-    // With doors of this kind, and so many floors.
-    constructor(kind = 'center', stops = H.Stops.set, controller = new Controller(stops)) {
-      super(new Hydraulics(stops), controller);
+    // With doors of this kind, so many floors, and a power unit of this size.
+    constructor(kind = 'center', stops = H.Stops.set, size = 'standard', controller = new Controller(stops)) {
+      super(new Hydraulics(stops, size), controller);
+      this.marks = Lift.marks(size);
       this.settings = this.constructor.settings();
       this.fit(kind);
     }
@@ -5233,7 +5258,7 @@ const Lift = (() => {
 
     // The switches the relays see, with the car where it is.
     switches(dt) {
-      const { settings: s, hydraulics: y, floors, top } = this, h = y.h, c = this.contacts, last = floors.length - 1;
+      const { settings: s, hydraulics: y, floors, top } = this, h = y.h, last = floors.length - 1, { marks: m } = this;
       const on = (name) => this.on(name);
       const floor = this.near, from = h - floors[floor];
       // The leveling switches, on their vanes: on when the car is off level,
@@ -5241,7 +5266,7 @@ const Lift = (() => {
       const beyond = (was, off) => off < LevelReach && off > (was ? LevelOff : LevelOn);
       this.below = beyond(this.below, -from);
       this.above = beyond(this.above, from);
-      const locked = floors.map((_, i) => { const m = this.at(i); return m.doorLock && m.hatchContact; });
+      const locked = floors.map((_, i) => { const door = this.at(i); return door.doorLock && door.hatchContact; });
       const access = this.accessFloor, calls = {};
       for (const name of Object.keys(this.callRelays)) calls[name] = on(name);
       return {
@@ -5251,15 +5276,16 @@ const Lift = (() => {
         interlocks: locked.every(Boolean), gate: this.car.gateSwitch,
         advance: s.advance, doorZone: abs(from) < DoorZone, zone: abs(from) < LevelReach,
         below: this.below, above: this.above,
-        at: floors.map((f) => abs(h - f) < FloorReach),  // the floors' switches, on the car's cam
+        at: floors.map((f) => f - h < m.UpReach && h - f < m.DownReach),  // the floors' switches, on the car's cam
         // Each landing the car can come up to, or down to, has a slowdown vane
         // that way.
-        slowUp: floors.some((f, k) => k > 0 && f - h < UpSlowdown && f - h > SlowEnd), slowDown: floors.some((f, k) => k < last && h - f < DownSlowdown && h - f > SlowEnd),
-        upSlow: h < top - UpTerminal, downSlow: h > DownTerminal,
+        slowUp: floors.some((f, k) => k > 0 && f - h < m.UpSlowdown && f - h > SlowEnd), slowDown: floors.some((f, k) => k < last && h - f < m.DownSlowdown && h - f > SlowEnd),
+        upSlow: h < top - m.UpTerminal, downSlow: h > m.DownTerminal,
         upLimit: h < top + Limit, downLimit: h > -Limit, pressure: y.line > 40 * H.Psi,
         doorOpen: on('doorOpen'), doorClose: on('doorClose'), cancel: on('cancel') || s.fire2 === 'hold', reset: on('reset'),
         openLimit: this.sim.power && this.control.openLimit, closeLimit: this.sim.power && this.control.closeLimit,
         curtain: this.car.obstructionIn && s.lightCurtain,
+        quick: y.unit.fpm > 150,  // faster up than anyone may ride the car's top
         inspection: s.mode === 'inspection', independent: s.mode === 'independent',
         access: access >= 0, accessOk: access >= 0 && locked.every((is, i) => is || i === access),
         handUp: on('up') && (access !== 0 || h < AccessUp), handDown: on('down') && (access !== last || h > top - AccessDown),
@@ -5292,7 +5318,7 @@ const Lift = (() => {
       }
       if (t.state !== 'running') {
         const level = !this.below && !this.above;
-        if (this.wasLevel && !level && !this.held.manual) ++this.relevels;
+        if (this.wasLevel && !level && !this.held.manual && !c.IN && !c.AC) ++this.relevels;
         this.wasLevel = level;
         return;
       }
@@ -5508,7 +5534,11 @@ const Traction = (() => {
         brakeStuck: false,  // its shoes stay off the drum
         brakeCoil: false,   // its coil is open
         motorField: false, generatorField: false, suicide: false,  // circuits open
-        pawl: false,        // the stepper's, worn: it slips off a tooth now and then
+        // What can be wrong with the selector, by which it is. The stepper's pawl
+        // slips off a tooth now and then, or the screw's notching switch sticks.
+        pawl: false,
+        screw: false,       // the screw's motor is open
+        magnet: false, stuck: false, finger: false,  // the ring's magnet open, the ring hung up, a finger that makes no contact
       };
     }
     static adjustment() { return Object.fromEntries(Object.entries(Adjusters).map(([k, a]) => [k, a.set])); }
@@ -5829,13 +5859,398 @@ const Traction = (() => {
 <script>
 'use strict';
 
+// What the traction elevator's relays keep track of the car with. There are
+// three to choose from, and only one of them is told where the car is. Each has
+// what it is called and a few words about it, is asked what its contacts say,
+// and is moved on with the car.
+//
+// This one is a stepping switch on the controller. A vane in the hoistway
+// notches it on by a floor before each landing the car comes to, and it goes by
+// nothing but that count.
+class Stepper {
+  static key = 'stepper';
+  // How long it takes over a floor.
+  static Stepping = 0.025;
+  // How long the vanes are that notch it.
+  static Vane = 12 * Traction.Inch;
+  key = 'stepper';
+  vane = Stepper.Vane;
+  homing = 'Homing to reset the stepper';
+  loud = true;
+
+  constructor(floors) {
+    this.last = floors.length - 1;
+    this.reset();
+  }
+  // The floor it is at and how far round it has turned to it, how often it has
+  // been pulled, and whether it was found out of step.
+  reset() { Object.assign(this, { at: 0, turn: 0, pulls: 0, up: false, down: false, lost: false }); }
+  // Put at a floor by hand.
+  place(floor) { this.at = this.turn = floor; this.lost = false; }
+
+  get still() { return this.turn === this.at; }
+  // What the car's floor indicator shows: the stepper's floor, right or not.
+  indicated(floor) { return Math.round(this.turn) === floor; }
+  get state() { return this.still ? `at the ${Elevator.Names[this.at]} floor` : `going to the ${Elevator.Names[this.at]} floor`; }
+  faults(s) { return [[s.pawl, 'stepper pawl worn'], [this.lost, 'stepper out of step']]; }
+
+  // Its wiper bridges two contacts on the way from one to the next. What else
+  // the relays see is the vanes'.
+  read(lift) { return { ...lift.vaned(), step: lift.floors.map((_, k) => Math.abs(this.turn - k) < 0.6) }; }
+
+  // A magnet pulling in takes it a floor round, as far as its stop at either
+  // end. A worn pawl slips one time in three.
+  step(dt, lift) {
+    const { contacts: c } = lift;
+    for (const [side, name, way] of [['up', 'SNU', 1], ['down', 'SND', -1]]) {
+      if (c[name] && !this[side]) {
+        ++this.pulls;
+        if (!lift.works.settings.pawl || this.pulls % 3) this.at = Math.min(this.last, Math.max(0, this.at + way));
+      }
+      this[side] = c[name];
+    }
+    const left = this.at - this.turn, most = dt / Stepper.Stepping;
+    this.turn = Math.abs(left) <= most ? this.at : this.turn + most * Math.sign(left);
+    if (c.LV && !c.HR) this.lost = this.at !== lift.near && !c.UTR && !c.DTR;
+  }
+}
+</script>
+<script>
+'use strict';
+
+// The pie plate selector's working parts, moved by the car through its tape and
+// by nothing else. The tape turns a toothed wheel; the wheel turns an upright
+// shaft once for every so many feet the car goes, and a chain carries the
+// crosshead up and down as a small copy of the car. On the shaft is a plate for
+// each floor, the pie plates. On the crosshead is a ring of fingers which a
+// magnet holds up clear of the plates, until the car nears the floor it is to
+// stop at and the ring is let down onto that floor's plate.
+//
+// How the parts go together is taken from photographs and videos of a real one.
+// What each finger does, and the distances, are not known from those: they are
+// worked out here to do the job. All in meters and radians; `x` is how far the
+// car is above the first floor.
+const PieSelector = (() => {
+  const { abs, max, min, PI, round, exp, sqrt } = Math, { Inch, Fpm } = Traction;
+  const Degree = PI / 180;
+
+  // How far the car goes for one turn of the shaft, and the crosshead with it.
+  // Its wheel is of a size that no two floors' plates face the same way.
+  const Turn = 44 * Inch, Pitch = 0.6 * Inch;
+
+  // A plate's three tracks, from the shaft out: how far each reaches either way
+  // of its middle, and the middle of its width from the shaft. Past that its
+  // end is turned down by so much, over so far.
+  const Tracks = [{ half: 100 * Degree, r: 1.17 * Inch }, { half: 90 * Degree, r: 1.51 * Inch }, { half: 50 * Degree, r: 1.87 * Inch }];
+  const Thick = 0.07 * Inch, Ramp = 0.14 * Inch, Slope = 3 * Degree;
+  // Where round the shaft a plate's middle is when the car is level at its
+  // floor, seen from above, counterclockwise from the right.
+  const Level = 215 * Degree;
+  // The plates are not flat, but pitched like a screw's thread, counterclockwise
+  // up, and with the crosshead's own pitch: as the car goes up the shaft turns
+  // clockwise and the ring climbs, so over a plate the ring neither gains on it
+  // nor falls behind. The fingers' tips stand to the same thread. So on each
+  // turn a finger goes by at one height all along the plate, and on the next
+  // turn a whole pitch higher or lower. The ring held up, the one turn takes it
+  // just clear over the plate and the turn before well clear beneath, and
+  // nothing touches. Let down at the last turn, it is on the plate.
+  //
+  // How far the tips would then be below the plate's top, were the plate not
+  // there, which is how far it bends them; and how far over the plate they pass
+  // on the closest turn with the ring held up.
+  const Press = 0.1 * Inch, Clear = 0.12 * Inch, Lift = Press + Pitch + Clear;
+  // Each finger's spring against the ring's weight, per second squared: one of
+  // them alone would hold it up, bent by 0.5 in.
+  const Gravity = 9.8, Spring = Gravity / (0.5 * Inch);
+  // How far one is pushed before its contacts change over.
+  const Throw = 0.03 * Inch;
+  // Half the height of a floor bar's contact, as the car goes.
+  const Bar = 12 * Inch;
+
+  // The fingers. Each is a sprung switch with wires of its own, which the plate
+  // only pushes up: no current goes through a plate. One that lets go so far
+  // from the floor stands so far past its track's end, from where on the
+  // turned-down end it lets go.
+  const past = (track, by) => Tracks[track].half + Slope * sqrt((Press - Throw) / Ramp) + (by / Turn) * 2 * PI;
+  const Leveling = 0.3 * Inch, Last = 3 * Inch, Zone = 9.5 * Inch;
+  const Fingers = [
+    { id: 'UL', name: 'Leveling, up', track: 1, at: Level + past(1, Leveling) },
+    { id: 'DL', name: 'Leveling, down', track: 1, at: Level - past(1, Leveling) },
+    { id: 'UF', name: 'Fast leveling, up', track: 2, at: Level + past(2, Last) },
+    { id: 'DF', name: 'Fast leveling, down', track: 2, at: Level - past(2, Last) },
+    { id: 'US', name: 'Leveling zone, up', track: 2, at: Level + past(2, Zone) },
+    { id: 'DS', name: 'Leveling zone, down', track: 2, at: Level - past(2, Zone) },
+    { id: 'DZ', name: 'Door zone', track: 2, at: Level },
+    // Between them they are on a plate wherever the ring may come down on it.
+    { id: 'RU', name: 'Ring down, below floor', track: 0, at: Level + 45 * Degree },
+    { id: 'RD', name: 'Ring down, above floor', track: 0, at: Level - 45 * Degree },
+  ];
+  // The brushes at the crosshead's back, which wipe the floor bars. Each stands
+  // so far off the middle that it first touches a floor's contact when the car
+  // is that far from the floor: those that find the call and slow the car down
+  // by how fast it goes, and those that let the ring down as far off as a
+  // plate reaches.
+  const Release = 17 * Inch;
+  const Brushes = [
+    { id: 'PI', name: 'Floor', column: 0, way: 0 },
+    { id: 'UC', name: 'Stop, going up', column: 1, way: 1, step: 0 },
+    { id: 'U2', name: 'Second slowdown, up', column: 2, way: 1, step: 1 },
+    { id: 'U3', name: 'Third slowdown, up', column: 3, way: 1, step: 2 },
+    { id: 'UR', name: 'Ring release, up', column: 4, way: 1 },
+    { id: 'DR', name: 'Ring release, down', column: 5, way: -1 },
+    { id: 'D3', name: 'Third slowdown, down', column: 6, way: -1, step: 2 },
+    { id: 'D2', name: 'Second slowdown, down', column: 7, way: -1, step: 1 },
+    { id: 'DC', name: 'Stop, going down', column: 8, way: -1, step: 0 },
+  ];
+  // The relays take this long over finding a call, while the car goes on.
+  const Finding = 0.045;
+
+  return class PieSelector {
+    static key = 'pie';
+    static Turn = Turn;
+    static Pitch = Pitch;
+    static Tracks = Tracks;
+    static Thick = Thick;
+    static Level = Level;
+    static Press = Press;
+    static Lift = Lift;
+    static Ramp = Ramp;
+    static Slope = Slope;
+    static Bar = Bar;
+    static Fingers = Fingers;
+    static Brushes = Brushes;
+    static wrap = (a) => a - 2 * PI * round(a / (2 * PI));
+    key = 'pie';
+    vane = 0;
+    homing = 'Going down to the next floor';
+    lost = false;  // it can't be: the car turns it
+
+    constructor(floors) {
+      this.floors = floors;
+      this.ring = { up: 0, speed: 0 };
+      this.fingers = Fingers.map((f) => ({ ...f, bend: 0, touching: false, closed: false }));
+      this.brushes = Brushes.map((b) => ({ ...b, off: 0, floor: -1, closed: false }));
+      this.contact = Object.fromEntries([...this.fingers, ...this.brushes].map((c) => [c.id, c]));
+      this.reset();
+    }
+    // The car at the first floor, and the ring down on its plate.
+    reset() {
+      this.x = 0;
+      this.near = this.shown = 0;
+      for (const f of this.fingers) f.bend = 0;
+      this.ring.up = Lift;
+      this.ring.speed = 0;
+      for (let k = 0; k < 500; ++k) this.advance(1e-3, false, '');
+      this.ring.speed = 0;
+    }
+    place() {}
+
+    get still() { return abs(this.ring.speed) < 1e-4; }
+    indicated(floor) { return this.shown === floor; }
+    get state() {
+      const { up } = this.ring, down = this.fingers.some((f) => f.touching);
+      return up > 0.8 * Lift ? 'ring up, clear of the plates' : down ? `ring down on the ${Elevator.Names[this.near]} floor’s plate` : 'ring between plates';
+    }
+    faults(s) { return [[s.magnet, 'ring’s magnet open'], [s.stuck, 'ring stuck up'], [s.finger, 'leveling finger dirty']]; }
+
+    // The shaft's angle: as the car goes up it turns clockwise, seen from above.
+    get angle() { return (-2 * PI * this.x) / Turn; }
+    // The crosshead's height over where it is with the car at the first floor.
+    get height() { return (this.x * Pitch) / Turn; }
+    // Which way a plate's middle faces now.
+    facing(j) { return Level + this.angle + (2 * PI * this.floors[j]) / Turn; }
+
+    // What its contacts say to the relays. The fingers are wired so that the
+    // leveling zone is with the ring down on a plate and neither zone finger
+    // still on it, and the last of the way and the door zone are with neither
+    // of the fast ones on it either.
+    read() {
+      const { contact: k, floors } = this, on = (id) => k[id].closed, at = (id) => floors.map((_, j) => k[id].floor === j);
+      const down = on('RU') || on('RD'), inner = !on('UF') && !on('DF');
+      return {
+        ringDown: down, zone: down && !on('US') && !on('DS'), inner, doorZone: on('DZ') && inner, below: on('UL'), above: on('DL'),
+        step: at('PI'), stopUp: at('UC'), stopDown: at('DC'), secondUp: on('U2'), secondDown: on('D2'), thirdUp: on('U3'), thirdDown: on('D3'), releaseUp: on('UR'), releaseDown: on('DR'),
+      };
+    }
+
+    step(dt, lift) {
+      const { works: y, contacts: c } = lift, s = y.settings;
+      this.x = lift.h;
+      this.near = lift.near;
+      // Each brush is set as far ahead as the car needs to slow down in.
+      const far = y.adjusted.full * Fpm * Finding;
+      for (const b of this.brushes) b.off = b.way * ((b.step === undefined ? Release : TractionLift.Slowing[b.step] * y.slowdown + (b.step ? 0 : far)) - Bar);
+      this.advance(dt, s.stuck || (c.RM && !s.magnet), s.finger ? 'UL' : '');
+      const seen = this.floors.map((_, k) => k).filter((k) => c[`${k + 1}F`]);
+      this.shown = seen.length > 1 ? seen.find((k) => k !== this.was) ?? this.shown : seen.length ? (this.was = seen[0]) : -1;
+    }
+
+    // On by so long with the car where it is now, the ring drawn up or not, and
+    // perhaps with a finger that makes no contact.
+    advance(dt, pulled, dirty) {
+      this.moveRing(dt, pulled);
+      const { ring, x, near, floors } = this, facing = this.facing(near);
+      // The tips over the thread of the nearest plate, left to themselves, on
+      // the turn it is level at. There is never another within reach.
+      const over = ring.up - Press;
+      for (const f of this.fingers) {
+        // Where it is on the plate, and how many turns from the level one.
+        const from = f.at - facing, turns = round(from / (2 * PI)), beyond = (abs(from - 2 * PI * turns) - Tracks[f.track].half) / Slope;
+        // Only on the level turn is there anything to touch, and then only with
+        // the ring down: on any other it goes clear over or under. The turned-down
+        // end comes round under it, and it rides up onto the plate.
+        const to = turns === 0 && beyond < 1 ? (beyond > 0 ? -Ramp * beyond * beyond : 0) - over : 0;
+        f.touching = to > 0;
+        // A spring brings it back once the plate has gone.
+        f.bend = f.touching ? to : f.bend > 1e-7 ? f.bend * exp(-dt / 0.012) : 0;
+        f.closed = f.touching && f.id !== dirty && f.bend > Throw;
+      }
+      for (const b of this.brushes) {
+        b.floor = -1;
+        for (let j = 0; j < floors.length; ++j) if (abs(x + b.off - floors[j]) <= Bar + 1e-9) b.floor = j;
+        b.closed = b.floor >= 0;
+      }
+    }
+
+    // The ring: drawn up by the magnet, falling by its own weight, slowed both
+    // ways by the air in the magnet's tube, and pushed by whichever fingers are
+    // bent.
+    moveRing(dt, pulled) {
+      const { ring } = this;
+      let push = 0, on = 0;
+      for (const f of this.fingers) if (f.touching) { push += Spring * f.bend; ++on; }
+      ring.speed += ((pulled ? 16 : -Gravity) + push - (on ? 60 : 14) * ring.speed) * dt;
+      ring.up += ring.speed * dt;
+      if (ring.up <= 0 || ring.up >= Lift) {
+        ring.up = min(Lift, max(0, ring.up));
+        ring.speed = 0;
+      }
+    }
+  };
+})();
+</script>
+<script>
+'use strict';
+
+// The screw drive selector's working parts. Nothing joins it to the car: a
+// motor on top turns a lead screw, and each time the car passes a notching vane
+// in the hoistway the screw takes the carriage on by a floor and stops. On the
+// carriage are two cams, and at every floor a follower on each side for them to
+// push aside, with that floor's contacts on its rods. So like the stepper it
+// only keeps count of the floors, and more vanes at each one bring the car in.
+//
+// How the parts go together, their proportions and how long a step takes, about
+// a quarter of a second, are taken from videos of two real ones. Their size and
+// how the relays do it are worked out here. In meters; the carriage's place is
+// in floors, and the screw's angle in turns.
+const ScrewSelector = (() => {
+  const { abs, max, min, sqrt, round, sign, PI, exp } = Math, { Inch } = Traction;
+
+  // From one floor's followers to the next, and the screw's turns for that. It
+  // has two threads side by side.
+  const Spacing = 1.9 * Inch, Turns = 6, Starts = 2;
+  // The motor's speed in turns a second, how soon it is up to it, and how hard
+  // its brake stops it again.
+  const Rate = 29, Spin = 0.03, Grip = 560;
+  // A cam, from its middle: half its blunt point's height, from where it falls
+  // away at 45 degrees. The follower's round head, and how far the point pushes
+  // it over.
+  const Point = 0.16 * Inch, Head = 0.28 * Inch, Reach = 0.25 * Inch;
+  // How far over a follower is when its contacts change, and the last of them,
+  // which stops the screw.
+  const Throw = 0.15 * Inch, Stop = 0.235 * Inch;
+
+  // The head's middle over the cam: round the corner of its point, then down
+  // its side.
+  const push = (off) => {
+    const d = abs(off) - Point, r = Head;
+    return max(0, Reach + (d <= 0 ? 0 : d < r * Math.SQRT1_2 ? sqrt(r * r - d * d) - r : r * (Math.SQRT2 - 1) - d));
+  };
+
+  return class ScrewSelector {
+    static key = 'screw';
+    static Spacing = Spacing;
+    static Turns = Turns;
+    static Starts = Starts;
+    static Point = Point;
+    static Head = Head;
+    static Reach = Reach;
+    static Throw = Throw;
+    static Stop = Stop;
+    static push = push;
+    key = 'screw';
+    // It takes longer over a floor than the stepper, so its vanes are longer:
+    // the car is to be still on one when it gets there.
+    vane = 24 * Inch;
+    homing = 'Homing to reset the selector';
+
+    constructor(floors) {
+      this.last = floors.length - 1;
+      this.reset();
+    }
+    reset() {
+      this.place(0);
+      this.passed = 0;                // how many notching vanes it has passed
+      this.up = this.down = false;    // whether it is on one
+      this.missing = false;           // and its switch has stuck
+    }
+    // Where the carriage is, and the floor whose followers it pushed over last.
+    place(floor) {
+      this.at = this.floor = floor;
+      this.speed = 0;
+      this.lost = false;
+    }
+
+    get still() { return this.speed === 0; }
+    indicated(floor) { return this.floor === floor; }
+    get state() { return this.still ? `at the ${Elevator.Names[this.floor]} floor` : `going ${this.speed > 0 ? 'up' : 'down'} from floor to floor`; }
+    faults(s) { return [[s.screw, 'selector motor open'], [s.pawl, 'notching switch sticking'], [this.lost, 'selector out of step']]; }
+
+    // The screw's angle, which carries the carriage up as it turns clockwise
+    // seen from above, as a right-hand thread does.
+    get angle() { return -2 * PI * Turns * this.at; }
+    get height() { return this.at * Spacing; }
+    // How far each floor's followers are pushed over now.
+    over(j) { return push((this.at - j) * Spacing); }
+
+    // The contacts on the followers' rods, with the cams where they are, and the
+    // vanes. A switch that sticks misses one notching vane in three.
+    read(lift) {
+      const vanes = lift.vaned(), { pawl } = lift.works.settings, { notchUp, notchDown } = vanes;
+      if ((notchUp && !this.up) || (notchDown && !this.down)) this.missing = !!pawl && ++this.passed % 3 === 0;
+      this.up = notchUp;
+      this.down = notchDown;
+      return { ...vanes, notchUp: notchUp && !this.missing, notchDown: notchDown && !this.missing, step: lift.floors.map((_, k) => this.over(k) > Throw), stopped: this.over(round(this.at)) > Stop };
+    }
+
+    // Its motor, the screw and the carriage on it.
+    step(dt, lift) {
+      const { contacts: c } = lift, want = lift.works.settings.screw ? 0 : ((c.SNU ? 1 : 0) - (c.SND ? 1 : 0)) * Rate;
+      if (want) this.speed += (want - this.speed) * (1 - exp(-dt / Spin));
+      else this.speed -= sign(this.speed) * min(abs(this.speed), Grip * dt);
+      this.at += (this.speed * dt) / Turns;
+      if (this.at < 0 || this.at > this.last) {
+        // The nut against its stop.
+        this.at = min(this.last, max(0, this.at));
+        this.speed = 0;
+      }
+      const here = round(this.at);
+      if (this.over(here) > Throw) this.floor = here;
+      if (c.LV && !c.HR && this.still) this.lost = this.floor !== lift.near && !c.UTR && !c.DTR;
+    }
+  };
+})();
+</script>
+<script>
+'use strict';
+
 // The traction elevator's controller: selective collective, for four stops or
 // more, and generator field control, all by relays. Like the hydraulic one's it
 // is put together for this simulation from what such controllers did around
 // 1950, and is no one maker's drawing.
 //
-// For a selector it has a stepping switch, as Westinghouse's and Armor's
-// notching selectors did. Nothing tells it where the car is. A vane in the
+// It comes with one of three selectors. The first is a stepping switch, as
+// Westinghouse's and Armor's notching selectors had. Nothing tells it where the car is. A vane in the
 // hoistway stands before each landing, each way, about as far off as the car
 // needs to slow down in; they are all alike, and as a switch on the car passes
 // one, a magnet notches the stepper a floor on. If there is a call at the floor
@@ -5847,11 +6262,22 @@ const Traction = (() => {
 // home. A car stopped between floors can go on the way it was going; if it has
 // nothing that way, or it has been run by hand, it goes down to the bottom
 // landing to have the stepper put right before it answers anything.
+//
+// The screw drive selector is worked the same way. Its motor takes longer over a
+// floor than the stepper's magnets do, and stops by itself when it gets there.
+//
+// The pie plate selector always knows where the car is. A brush on it, as far
+// ahead of the car as that needs to slow down in, picks in the relay of the floor
+// the car is coming to, and there it stops if there is a call. Two more brushes
+// slow it down further, and another lets the ring of fingers down onto that
+// floor's plate, by which it levels. Nothing in the hoistway is needed for that.
+// A car stopped between floors goes down to the next one.
 const TractionController = (() => {
   // Phase I recalls it to the first floor.
   const recalling = (c) => c.FS && !c.F2;
-  // The circuit, for a car with so many floors to go to.
-  const circuit = (floors) => {
+  // The circuit, for a car with so many floors to go to and this selector.
+  const circuit = (floors, selector) => {
+    const pie = selector === 'pie', screw = selector === 'screw', it = screw ? 'screw' : 'stepper';
     const Every = Array.from({ length: floors }, (_, k) => k + 1), top = `${floors}F`, named = (k) => Elevator.Names[k - 1];
     const some = (test) => Every.some(test);
 
@@ -5861,10 +6287,11 @@ const TractionController = (() => {
     const called = (c, k) => c[`${k}C`] || c[`${k}U`] || c[`${k}D`] || (k === 1 && recalling(c));
     // Going on up, or down, with calls that way.
     const onUp = (c) => c.UP && c.UA, onDown = (c) => c.DN && c.DA;
-    // At the top or bottom landing, the stepper is there too.
-    const inStep = (c) => !(c.UTR && !c[top]) && !(c.DTR && !c['1F']);
+    // At the top or bottom landing, the stepper is there too. The pie plate
+    // can't be anywhere else.
+    const inStep = (c) => pie || !(c.UTR && !c[top]) && !(c.DTR && !c['1F']);
     // A call at this landing that the car is standing at, and that it would
-    // answer now, by which way it is going. Which landing it is, the stepper
+    // answer now, by which way it is going. Which landing it is, the selector
     // says.
     const here = (c) => c.LZ && !c.HR && inStep(c) && some((k) => c[`${k}F`] && (c[`${k}C`] || (c[`${k}U`] && !c.HD && !onDown(c)) || (c[`${k}D`] && !c.HU && !onUp(c))));
     const hallUp = (c) => some((k) => c[`${k}F`] && c[`${k}U`]), hallDown = (c) => some((k) => c[`${k}F`] && c[`${k}D`]);
@@ -5873,8 +6300,12 @@ const TractionController = (() => {
     const lampDown = (c) => onDown(c) || (!onUp(c) && (hallDown(c) ? !c.LW || !hallUp(c) : !hallUp(c) && c.DA && !c.UA));
     // The stepper has just notched to a floor to stop at, the car still on the
     // vane that notched it: for a car call, a hall call the same way, or nothing
-    // further to go for.
-    const stopHere = (c) => c.NX && !c.HR && some((k) => c[`${k}F`] && (c[`${k}C`] || (c.UP && (c[`${k}U`] || !c.UA)) || (c.DN && (c[`${k}D`] || !c.DA))));
+    // further to go for. Or the pie plate's brush for that has come to it.
+    const wanted = (c, k) => c[`${k}F`] && (c[`${k}C`] || (c.UP && (c[`${k}U`] || !c.UA)) || (c.DN && (c[`${k}D`] || !c.DA)));
+    const ahead = (c, i, k) => (c.U && i.stopUp[k - 1]) || (c.D && i.stopDown[k - 1]);
+    const stopHere = pie ? (c, i) => !c.HR && !c.LZ && some((k) => ahead(c, i, k) && wanted(c, k)) : (c) => c.NX && !c.HR && some((k) => wanted(c, k));
+    // Going down to the next floor, it stops where the ring may come down.
+    const release = (c, i) => (c.U && i.releaseUp) || (c.D && i.releaseDown);
     // The leveling switches may move the car, its doors open or shut.
     const levels = (c) => c.LZ && (c.DR || c.DZ) && !c.RN && !byHand(c);
     const answered = (c, k) => c[`${k}F`] && (c.DO || (c.F2 && c.LV));
@@ -5901,14 +6332,18 @@ const TractionController = (() => {
       return [name, `Hall call ${way === 'U' ? 'up' : 'down'}, ${named(k)} floor`,
               (c, i) => i.live && (i[button] || c[name]) && calls(c) && !c.FS && !c.IS && !(c[`${k}F`] && c.DO && c[lamp])];
     };
-    const floor = (k) => [`${k}F`, `The stepper is on its contact for the ${named(k)} floor`, (c, i) => i.live && i.step[k - 1], { pick: 0.012, drop: 0.012 }];
-    // Calls above the floor the stepper is at, or below it.
+    // The pie plate's are picked in by the brush ahead as the car runs, or by the
+    // one level with it, and hold until another floor's is in.
+    const floor = (k) => (pie
+      ? [`${k}F`, `The car is at the ${named(k)} floor, or that is the next it can stop at`, (c, i) => i.live && ((c.RN ? ahead(c, i, k) : i.step[k - 1]) || (c[`${k}F`] && !some((j) => j !== k && c[`${j}F`]))), { pick: 0.012, drop: 0.012 }]
+      : [`${k}F`, screw ? `The screw’s carriage is at the ${named(k)} floor` : `The stepper is on its contact for the ${named(k)} floor`, (c, i) => i.live && i.step[k - 1], { pick: 0.012, drop: 0.012 }]);
+    // Calls above the floor the selector is at, or below it.
     const beyond = (c, way) => some((j) => c[`${j}F`] && some((k) => way * (k - j) > 0 && called(c, k)));
 
     // A relay for each floor and each call, and those that go by them: with four
     // floors two rows of eight, and with more a row to each kind.
     const carCalls = Every.map(carCall), floorRelays = Every.map(floor), upCalls = Every.slice(0, -1).map((k) => hallCall(k, 'U')), downCalls = Every.slice(1).map((k) => hallCall(k, 'D'));
-    const above = ['UA', 'Calls above the stepper’s floor', (c, i) => i.live && beyond(c, 1)], below = ['DA', 'Calls below the stepper’s floor', (c, i) => i.live && beyond(c, -1)];
+    const above = ['UA', pie ? 'Calls above the floor it can stop at' : `Calls above the ${it}’s floor`, (c, i) => i.live && beyond(c, 1)], below = ['DA', pie ? 'Calls below the floor it can stop at' : `Calls below the ${it}’s floor`, (c, i) => i.live && beyond(c, -1)];
 
     // c.X is relay X's front contact, made when it is in; i has the switches.
     // The rungs, as they stand on the panel, top row first.
@@ -5921,7 +6356,7 @@ const TractionController = (() => {
         ['GR', 'Generator ready: the set up to speed and its exciter built up', (c, i) => i.live && c.Δ && i.ready, { pick: 0.05, drop: 0.05 }],
         ['FP', 'Hoist motor’s field proved', (c, i) => i.live && i.field],
         ['RN', 'Run', (c, i) => i.live && c.DR && c.GR && !byHand(c) && !c.DO && (c.RN || (!here(c) && inStep(c))) && ((c.UP && i.upLimit) || (c.DN && i.downLimit)) && !(c.ST && c.LZ), { pick: 0.04, drop: 0.03 }],
-        ['ST', 'Stop: the stepper has come to a floor with a call', (c, i) => i.live && c.SAF && ((c.RN && (stopHere(c) || (c.U && !i.upSlow[2]) || (c.D && !i.downSlow[2])))
+        ['ST', pie ? 'Stop: the brush ahead has found a call' : `Stop: the ${it} has come to a floor with a call`, (c, i) => i.live && c.SAF && ((c.RN && (stopHere(c, i) || (pie && c.HR && release(c, i)) || (c.U && !i.upSlow[2]) || (c.D && !i.downSlow[2])))
           || (c.ST && (c.RN || c.U || c.D || (c.LZ && !c.LV)))), { pick: 0.02 }],
       ],
       ...(floors > 4 ? [carCalls, floorRelays, [...upCalls, above], [...downCalls, below]] : [[...carCalls, ...floorRelays], [...upCalls, ...downCalls, above, below]]),
@@ -5931,7 +6366,7 @@ const TractionController = (() => {
         ['LW', 'It last went up', (c, i) => i.live && ((c.U && c.RN) || (c.LW && !(c.D && c.RN)))],
         ['HU', 'Hall lantern up', (c, i) => i.live && !c.HD && calls(c) && (((c.ST || c.DO) && lampUp(c)) || (c.HU && !(c.CL && !c.ST && !c.DO)))],
         ['HD', 'Hall lantern down', (c, i) => i.live && !c.HU && calls(c) && (((c.ST || c.DO) && lampDown(c)) || (c.HD && !(c.CL && !c.ST && !c.DO))), { pick: 0.024 }],
-        ['HM', 'Stopped between floors, where the stepper can’t be trusted', (c, i) => i.live && c.DR && !c.LZ && !c.RN && !byHand(c), { pick: 2, timer: 'on' }],
+        ['HM', pie ? 'Stopped between floors' : `Stopped between floors, where the ${it} can’t be trusted`, (c, i) => i.live && c.DR && !c.LZ && !c.RN && !byHand(c), { pick: 2, timer: 'on' }],
         ['DZ', 'Door zone', (c, i) => i.live && i.doorZone],
         ['LV', 'Stopped level', (c, i) => i.live && c.LZ && c.DZ && !c.LU && !c.LD && !c.U && !c.D && !c.RN],
       ],
@@ -5940,9 +6375,9 @@ const TractionController = (() => {
         ['LN', 'The last three inches', (c, i) => i.live && i.inner],
         ['LU', 'Leveling up: below the floor', (c, i) => i.live && i.below && !c.LD],
         ['LD', 'Leveling down: above the floor', (c, i) => i.live && i.above && !c.LU],
-        ['1A', 'First accelerating relay, by a dashpot', (c, i) => i.live && i.lifted && (c.U || c.D) && ((c.RN && !(c.SL && !c.SV)) || byHand(c)) && clear(c, i, 2), { pick: 0.45, drop: 0.05, timer: 'on' }],
-        ['2A', 'Second accelerating relay', (c, i) => i.live && c['1A'] && c.RN && !c.SL && clear(c, i, 1), { pick: 0.45, drop: 0.05, timer: 'on' }],
-        ['3A', 'Third accelerating relay: full field', (c, i) => i.live && c['2A'] && c.RN && !c.HR && !(c.ST && !c.UV && !c.DV) && clear(c, i, 0), { pick: 0.45, drop: 0.05, timer: 'on' }],
+        ['1A', 'First accelerating relay, by a dashpot', (c, i) => i.live && i.lifted && (c.U || c.D) && ((c.RN && !(pie ? c.S3 || (c.HR && c.ST) : c.SL && !c.SV)) || byHand(c)) && clear(c, i, 2), { pick: 0.45, drop: 0.05, timer: 'on' }],
+        ['2A', 'Second accelerating relay', (c, i) => i.live && c['1A'] && c.RN && !(pie ? c.S2 || c.HR : c.SL) && clear(c, i, 1), { pick: 0.45, drop: 0.05, timer: 'on' }],
+        ['3A', 'Third accelerating relay: full field', (c, i) => i.live && c['2A'] && c.RN && !c.HR && !(pie ? c.ST || c.RP : c.ST && !c.UV && !c.DV) && clear(c, i, 0), { pick: 0.45, drop: 0.05, timer: 'on' }],
         ['PT', 'Opens the loop, a moment after the stop', (c, i) => i.live && !c.U && !c.D, { pick: 0.35, timer: 'on' }],
       ],
       [
@@ -5963,16 +6398,25 @@ const TractionController = (() => {
           && (c.UA || c.DA || c.UP || c.DN || c.RN || c.U || c.D || c.HM || c.HR || c.DO || !c.CL || byHand(c) || (c.LZ && (c.LU || c.LD)) || here(c)), { drop: 45, timer: 'off' }],
         ['YT', 'Star to delta timer, for the set', (c, i) => i.live && c.MG, { pick: 2.6, timer: 'on' }],
       ],
-      // By the stepper.
-      [
+      // By the selector.
+      pie ? [
+        ['RM', 'Ring magnet: holds the ring of fingers up, clear of the plates', (c, i) => i.live && c.SAF && ((c.RN && !c.RR) || (byHand(c) && (c.U || c.D)))],
+        ['RR', 'Ring release: a brush has come to the floor it is stopping at, and the ring comes down on its plate', (c, i) => i.live && c.RN && (((c.ST || c.HR) && release(c, i)) || c.RR)],
+        ['RP', 'The ring is down on a plate: no going at full speed', (c, i) => i.live && i.ringDown],
+        ['S2', 'Second step of the slowdown, by its brush', (c, i) => i.live && c.RN && c.ST && ((c.U && i.secondUp) || (c.D && i.secondDown) || c.S2)],
+        ['S3', 'Third step of the slowdown, by its brush', (c, i) => i.live && c.RN && c.ST && ((c.U && i.thirdUp) || (c.D && i.thirdDown) || c.S3)],
+        ['HR', 'Goes down to the next floor, after a stop between floors', (c, i) => i.live && (c.HM || c.HR) && !c.LZ && !byHand(c)],
+      ] : [
         ['UV', 'Up notching: going up, its switch on the car is on a notching vane', (c, i) => i.live && i.notchUp && (c.U || (c.LW && !c.D))],
         ['DV', 'Down notching: going down, its switch on the car is on a notching vane', (c, i) => i.live && i.notchDown && (c.D || (!c.LW && !c.U))],
-        ['NX', 'One notch for each vane, however its switch bounces', (c, i) => i.live && (c.UV || c.DV) && (c.SNU || c.SND || c.NX), { pick: 0.035 }],
+        // The screw has to be off the floor it is leaving first, and it may be off
+        // the vane by the time it is at the next.
+        ['NX', 'One notch for each vane, however its switch bounces', screw ? (c, i) => i.live && (c.SNU || c.SND || ((c.UV || c.DV) && c.NX)) : (c, i) => i.live && (c.UV || c.DV) && (c.SNU || c.SND || c.NX), { pick: screw ? 0.1 : 0.035, drop: screw ? 0.03 : 0.01 }],
         ['SV', 'Slowdown: its switch on the car is on a slowdown vane', (c, i) => i.live && c.RN && ((c.U && i.slowUp) || (c.D && i.slowDown))],
         ['SL', 'Slowing: a stop found, and the slowdown vane reached', (c, i) => i.live && c.ST && (c.SV || c.SL)],
-        ['UTR', 'Up terminal reset: standing at the top landing, drives the stepper there', (c, i) => i.live && c.LZ && !i.upSlow[2] && !c.U && !c.D && !c.RN],
-        ['DTR', 'Down terminal reset: standing at the bottom landing, drives the stepper there', (c, i) => i.live && c.LZ && !i.downSlow[2] && !c.U && !c.D && !c.RN],
-        ['HR', 'Homing: goes down to the bottom landing to have the stepper reset', (c, i) => i.live && (c.HM || c.HR || (byHand(c) && (c.U || c.D))) && !(c.DTR && c['1F'])],
+        ['UTR', `Up terminal reset: standing at the top landing, drives the ${it} there`, (c, i) => i.live && c.LZ && !i.upSlow[2] && !c.U && !c.D && !c.RN],
+        ['DTR', `Down terminal reset: standing at the bottom landing, drives the ${it} there`, (c, i) => i.live && c.LZ && !i.downSlow[2] && !c.U && !c.D && !c.RN],
+        ['HR', `Homing: goes down to the bottom landing to have the ${it} reset`, (c, i) => i.live && (c.HM || c.HR || (byHand(c) && (c.U || c.D))) && !(c.DTR && c['1F'])],
       ],
     ];
 
@@ -5992,9 +6436,14 @@ const TractionController = (() => {
       ['BK', 'Brake', (c, i) => i.live && c.SAF && (c.P || i.brakeFirst) && (c.U || c.D), { pick: 0.03, drop: 0.02 }],
     ];
 
+    // The screw's own, that run its motor. Each holds in from when a vane calls
+    // for it until the carriage has come to a floor.
+    const Starters = [['U', 'up', 'UV', 'UTR', top, 'SND'], ['D', 'down', 'DV', 'DTR', '1F', 'SNU']].map(([way, going, vane, reset, end, other]) => [
+      `SN${way}`, `Screw ${going}: runs the selector’s motor to take its carriage a floor ${going}`, (c, i) => i.live && !c[other] && ((c[vane] && !c.NX) || (c[`SN${way}`] && !i.stopped) || (c[reset] && !c[end])), { pick: 0.03, drop: 0.01 },
+    ]);
     // The stepper's own. Each pulls it round by one floor as it pulls in, and
     // lets go again before the next; driving it home, one breaks its own circuit.
-    const Magnets = [
+    const Magnets = pie ? [] : screw ? Starters : [
       ['SNU', 'Up notching magnet: pulls the stepper a floor up', (c, i) => i.live && ((c.UV && !c.NX) || (c.UTR && !c[top] && !c.SNU)), { pick: 0.03, drop: 0.03 }],
       ['SND', 'Down notching magnet: pulls the stepper a floor down', (c, i) => i.live && ((c.DV && !c.NX) || (c.DTR && !c['1F'] && !c.SND)), { pick: 0.03, drop: 0.03 }],
     ];
@@ -6006,8 +6455,8 @@ const TractionController = (() => {
     // it has at full speed.
     static Steps = [0.09, 0.34, 0.66, 1];
 
-    constructor(floors = Traction.Stops.set) {
-      super(...circuit(floors));
+    constructor(floors = Traction.Stops.set, selector = 'stepper') {
+      super(...circuit(floors, selector));
       this.reset();
     }
 
@@ -6032,9 +6481,9 @@ const TractionController = (() => {
 <script>
 'use strict';
 
-// The traction elevator, whole: the machinery, the relays, the stepper they
-// count floors on, the car's switches and the vanes they pass, and the doors at
-// every landing, run together.
+// The traction elevator, whole: the machinery, the relays, the selector they
+// keep track of the floors with, the car's switches and the vanes they pass, and
+// the doors at every landing, run together.
 const TractionLift = (() => {
   const T = Traction, { Inch, Fpm } = T;
   const { abs, max, min, sign } = Math;
@@ -6044,7 +6493,7 @@ const TractionLift = (() => {
   // Where the vanes and cams in the hoistway stand, from each floor.
   const LevelReach = 9 * Inch, Inner = 3 * Inch, DoorZone = 2.75 * Inch;
   const LevelOn = 0.4 * Inch, LevelOff = 0.22 * Inch;  // off level, and near enough again
-  // The terminal switches, that slow it at either end whatever the stepper
+  // The terminal switches, that slow it at either end whatever the selector
   // says: just inside where the vanes should have, as parts of that distance,
   // the last of them never nearer than the leveling vanes. Then the limit and
   // the final.
@@ -6054,13 +6503,13 @@ const TractionLift = (() => {
   const AccessDown = 2.1, AccessUp = 1.9;
 
   // The vanes before each landing, each way, as parts of the distance they are
-  // set for: the notching vane, a foot long, whose near end starts the
-  // slowdown, and the slowdown vane, whose two ends go on with it. Each is
-  // given as how far from the landing it starts and ends.
-  const NotchLength = 12 * Inch, Slowing = [0.96, 0.66, 0.32];
-  const vanes = (slow) => ({ notch: [Slowing[0] * slow + NotchLength, Slowing[0] * slow], slow: [Slowing[1] * slow, Slowing[2] * slow] });
-  // How long the stepper takes over a floor.
-  const Stepping = 0.025;
+  // set for: the notching vane, as long as the selector needs, whose near end
+  // starts the slowdown, and the slowdown vane, whose two ends go on with it.
+  // Each is given as how far from the landing it starts and ends. The pie plate
+  // needs none of them, and has a brush for each step of it.
+  const Slowing = [0.96, 0.66, 0.32];
+  const vanes = (slow, long = Stepper.Vane) => ({ notch: [Slowing[0] * slow + long, Slowing[0] * slow], slow: [Slowing[1] * slow, Slowing[2] * slow] });
+  const Selectors = Object.fromEntries([Stepper, PieSelector, ScrewSelector].map((one) => [one.key, one]));
 
   const Settings = {
     power: true, carStop: false, topStop: false, pitStop: false,
@@ -6072,11 +6521,15 @@ const TractionLift = (() => {
   class TractionLift extends Elevator {
     static Marks = { LevelReach, Inner, DoorZone, LevelOn, LevelOff, Limit, FinalLimit };
     static vanes = vanes;
+    static Slowing = Slowing;
     static settings() { return { ...Settings }; }
 
-    // With doors of this kind, and so many floors.
-    constructor(kind = 'center', stops = T.Stops.set, works = new Traction(stops), controller = new TractionController(stops)) {
+    // With doors of this kind, so many floors, and one selector or another. The
+    // one with a computer has no use for any, and leaves a stepper in its place.
+    constructor(kind = 'center', stops = T.Stops.set, selector = 'stepper', works = new Traction(stops), controller = new TractionController(stops, selector)) {
       super(works, controller);
+      this.selector = new Selectors[selector](this.floors);
+      if (selector === 'stepper') this.stepper = this.selector;
       this.settings = this.constructor.settings();
       this.fit(kind);
     }
@@ -6096,9 +6549,7 @@ const TractionLift = (() => {
       this.works.reset();
       this.controller.reset();
       this.resetDoors();
-      // The floor the stepper is at and how far round it has turned to it, how
-      // often it has been pulled, and whether it was found out of step.
-      this.stepper = { at: 0, turn: 0, pulls: 0, up: false, down: false, lost: false };
+      this.selector.reset();
       this.below = this.above = false;
       this.overload = false;
       this.boarding = this.works.settings.load;
@@ -6153,7 +6604,7 @@ const TractionLift = (() => {
         [s.ropes, 'hoist ropes parted'], [y.jaws, 'governor tripped'], [y.governorOpen && !y.jaws, 'governor switch open'], [y.wedges > 0, 'safeties set'],
         [y.plank && !y.jaws, 'safety switch open'], [y.pastEnd, 'past the final limit'],
         [s.wear > 0, 'hoist ropes worn'], [s.grooves > 0, 'sheave grooves worn'], [s.lining > 0, 'oil on the brake'], [s.brakeStuck, 'brake stuck open'], [s.brakeCoil, 'brake coil open'],
-        [s.motorField, 'motor field open'], [s.generatorField, 'generator field open'], [s.suicide, 'suicide circuit open'], [s.pawl, 'stepper pawl worn'], [this.stepper.lost, 'stepper out of step'],
+        [s.motorField, 'motor field open'], [s.generatorField, 'generator field open'], [s.suicide, 'suicide circuit open'], ...this.selector.faults(s),
         [this.overload, 'motor overload tripped'],
         [doors.debris, 'grit in the sills'], [doors.stickyLock, 'lock pivots gummed up'],
         ...this.controller.forced.map((r) => [true, `${r.name} relay ${r.forced === 'in' ? 'held in' : 'blocked out'}`]),
@@ -6167,26 +6618,34 @@ const TractionLift = (() => {
       this.overload = false;
       for (const r of this.controller.relays) r.forced = '';
       this.configureDoors({ ...this.car.settings, debris, stickyLock });
-      // The stepper put where the car is, if it is anywhere.
-      if (abs(this.h - this.floors[this.near]) < LevelReach) this.stepper.at = this.stepper.turn = this.near;
-      this.stepper.lost = false;
+      // The selector put where the car is, if it is anywhere.
+      if (abs(this.h - this.floors[this.near]) < LevelReach) this.selector.place(this.near);
+      this.selector.lost = false;
       this.wake();
     }
 
-    // The switches the relays see, with the car and the stepper where they are.
-    switches() {
-      const { settings: s, works: y, stepper, floors, top } = this, h = y.h, last = floors.length - 1;
-      const on = (name) => this.on(name), from = h - floors[this.near];
-      // The leveling switches, on their vanes: on when the car is off level,
-      // and off again nearer than that.
+    // The switches on the car, as they pass the vanes in the hoistway.
+    vaned() {
+      const { works: y, floors } = this, h = y.h, last = floors.length - 1, from = h - floors[this.near], { notch, slow } = vanes(y.slowdown, this.selector.vane);
+      // The leveling switches: on when the car is off level, and off again
+      // nearer than that.
       const beyond = (was, off) => off < LevelReach && off > (was ? LevelOff : LevelOn);
       this.below = beyond(this.below, -from);
       this.above = beyond(this.above, from);
-      const locked = floors.map((_, i) => { const m = this.at(i); return m.doorLock && m.hatchContact; });
-      const access = this.accessFloor, { notch, slow } = vanes(y.slowdown), slowdowns = this.slowdowns, { wait } = y.adjusted, within = h < top + LevelOn && h > -LevelOn;
       // Whether the car is where a vane before one of the landings, this way,
       // is in its switch.
       const passing = (way, [from, to]) => floors.some((f, k) => { const off = way * (f - h); return k !== (way > 0 ? 0 : last) && off <= from && off >= to; });
+      return {
+        doorZone: abs(from) < DoorZone, zone: abs(from) < LevelReach, inner: abs(from) < Inner, below: this.below, above: this.above,
+        notchUp: passing(1, notch), notchDown: passing(-1, notch), slowUp: passing(1, slow), slowDown: passing(-1, slow),
+      };
+    }
+
+    // The switches the relays see, with the car and the selector where they are.
+    switches() {
+      const { settings: s, works: y, floors, top } = this, h = y.h, last = floors.length - 1, on = (name) => this.on(name);
+      const locked = floors.map((_, i) => { const m = this.at(i); return m.doorLock && m.hatchContact; });
+      const access = this.accessFloor, slowdowns = this.slowdowns, { wait } = y.adjusted, within = h < top + LevelOn && h > -LevelOn;
       const calls = {};
       for (const name of Object.keys(this.callRelays)) calls[name] = on(name);
       return {
@@ -6200,9 +6659,7 @@ const TractionLift = (() => {
         // it. Off the end landings' leveling vanes and on toward the pit or
         // the roof, the wait is cut short, or it could roll onto a final limit.
         past: !within, waiting: wait > 0 && this.freed < wait && within, brakeFirst: wait > 0 && this.freed < wait + 0.1,
-        advance: s.advance, doorZone: abs(from) < DoorZone, zone: abs(from) < LevelReach, inner: abs(from) < Inner, below: this.below, above: this.above,
-        notchUp: passing(1, notch), notchDown: passing(-1, notch), slowUp: passing(1, slow), slowDown: passing(-1, slow),
-        step: floors.map((_, k) => abs(stepper.turn - k) < 0.6),  // its wiper bridges two on the way
+        advance: s.advance, ...this.selector.read(this),
         upSlow: slowdowns.map((d) => h < top - d), downSlow: slowdowns.map((d) => h > d),
         upLimit: h < top + Limit, downLimit: h > -Limit,
         doorOpen: on('doorOpen'), doorClose: on('doorClose'), cancel: on('cancel') || s.fire2 === 'hold',
@@ -6228,35 +6685,20 @@ const TractionLift = (() => {
       const hands = !c.BK && !c.P;
       y.step(dt, { set: s.power ? controller.motor : 'off', speed: this.field, loop: c.P, field: c.FF, brake: c.BK, suicide: !c.U && !c.D,
                    release: hands && !!this.held.lever, wind: hands ? wind : 0 });
-      this.notch(dt);
+      this.selector.step(dt, this);
       this.board(dt);
       this.stepDoors(dt, s.power);
       this.watch();
     }
 
-    // The stepper: a magnet pulling in takes it a floor round, as far as its
-    // stop at either end. A worn pawl slips one time in three.
-    notch(dt) {
-      const { stepper: s, contacts: c } = this;
-      for (const [side, name, way] of [['up', 'SNU', 1], ['down', 'SND', -1]]) {
-        if (c[name] && !s[side]) {
-          ++s.pulls;
-          if (!this.works.settings.pawl || s.pulls % 3) s.at = clamp(s.at + way, 0, this.floors.length - 1);
-        }
-        s[side] = c[name];
-      }
-      const left = s.at - s.turn, most = dt / Stepping;
-      s.turn = abs(left) <= most ? s.at : s.turn + most * sign(left);
-      if (c.LV && !c.HR) s.lost = s.at !== this.near && !c.UTR && !c.DTR;
-    }
-    // What the car's floor indicator shows: the stepper's floor, right or not.
-    indicated(floor) { return Math.round(this.stepper.turn) === floor; }
+    // What the car's floor indicator shows: the selector's floor, right or not.
+    indicated(floor) { return this.selector.indicated(floor); }
 
     // Each run, as a mechanic adjusting it would measure it: how it gets up to
     // speed and slows, what the motor draws, and where the car stops.
     watch() {
       const y = this.works, c = this.contacts, t = this.trip, driven = c.U || c.D;
-      if (!driven || y.shoes < 1 || y.worm !== 0 || abs(y.v) > 0.002) this.strained = y.time;
+      if (!driven || y.shoes < 1 || abs(y.v) > 0.002) this.strained = y.time;
       if (c.LV) this.wasLevel = true;
       else if (driven && this.wasLevel) {
         if (!c.RN && !c.IN && !c.AC) ++this.relevels;
@@ -6277,7 +6719,7 @@ const TractionLift = (() => {
       if (!c.SAF && t.emergency === undefined) t.emergency = y.h;
       if (t.emergency === undefined) t.loss = max(t.loss, -quicker);
       // Where the slowdown starts, from the landing ahead.
-      if (c.ST && !t.slowAt && !this.seen.notchUp && !this.seen.notchDown) t.slowAt = min(...this.floors.map((f) => t.way * (f - y.h)).filter((d) => d > 0), 9);
+      if (c.ST && !t.slowAt && !(t.way > 0 ? this.seen.notchUp : this.seen.notchDown)) t.slowAt = min(...this.floors.map((f) => t.way * (f - y.h)).filter((d) => d > 0), 9);
       if (c.LZ && c.ST && t.levelAt === null) t.levelAt = speed;
       if (t.levelAt !== null && !c.LN && driven) t.levelSpeed = speed;
       if (driven) t.at = y.h;
@@ -6308,13 +6750,13 @@ const TractionLift = (() => {
       if (!c.SAF) return [`${moving ? 'Stopping' : 'Stopped'}, ${where}`, 'bad'];
       if (c.IN) return [moving ? `Inspection, going ${way}` : 'On inspection', 'busy'];
       if (c.AC) return [moving ? `Hoistway access, ${way}` : 'On hoistway access', 'busy'];
+      if (y.time - this.strained > 2) return ['Stalled: the field is too weak', 'bad'];
       if (moving && (c.U || c.D || c.P)) {
-        if (c.RN && c.HR) return ['Homing to reset the stepper', 'busy'];
+        if (c.RN && c.HR) return [this.selector.homing, 'busy'];
         if (c.RN) return [recalling(c) ? `Fire recall, going ${way}` : c.ST ? `Slowing, going ${way}` : `Going ${way}`, 'busy'];
         return [`Leveling ${way}`, 'busy'];
       }
       if (moving) return [`Moving ${way}, undriven`, 'bad'];
-      if (y.time - this.strained > 2) return ['Stalled: the field is too weak', 'bad'];
       const door = this.control.state;
       if (door === 'opening') return ['Doors opening', 'busy'];
       if (door === 'closing') return [this.control.nudging ? 'Nudging the doors closed' : 'Doors closing', 'busy'];
@@ -6327,7 +6769,7 @@ const TractionLift = (() => {
     get atRest() {
       const y = this.works, c = this.contacts;
       return !this.moving && y.still && !c.MG && !Object.keys(this.pressed).length && !Object.values(this.held).some(Boolean)
-             && y.set === 0 && y.exciter < 1 && y.shoes === 0 && this.stepper.turn === this.stepper.at && !(abs(this.boarding) > 1 && this.doorway)
+             && y.set === 0 && y.exciter < 1 && y.shoes === 0 && this.selector.still && !(abs(this.boarding) > 1 && this.doorway)
              && this.controller.relays.every((r) => r.fed === r.in || r.forced);
     }
   }
@@ -7113,7 +7555,8 @@ class HydroComputer extends Computer {
     if (this.hand) {
       this.leveling = false;
       if (may) want = (io.IU || io.AU) && io.UN ? 1 : (io.ID || io.AD) && io.DN ? -1 : 0;
-      fast = true;
+      // The larger motor would take it up too fast for that.
+      fast = want < 0 || !i.quick;
     } else {
       if (!this.run) this.begin(dt, io, may);
       if (this.run && !may) this.halt();
@@ -8401,19 +8844,16 @@ const ComputerLift = (() => {
 
   // ---- The hydraulic one. ----
 
-  // Where the car meets its slowdown magnets, below each landing and above it,
-  // and the terminal slowdown switches a little nearer, with the emergency ones
-  // nearer yet.
-  const Slowdowns = { up: 20 * Inch, down: 24 * Inch };
-  const Ends = { up: 18 * Inch, down: 22 * Inch, emergency: 10 * Inch };
+  // The car meets its slowdown magnets where the relays' vanes would be, below
+  // each landing and above it, and the terminal slowdown switches a little nearer.
+  // The emergency ones are nearer yet.
+  const Emergency = 10 * Inch;
 
   class HydroComputerLift extends Computered(Lift) {
-    static Slowdowns = Slowdowns;
-    static Ends = Ends;
-    constructor(kind = 'center', stops = Hydraulics.Stops.set) { super(kind, stops, new HydroComputer(stops)); }
+    constructor(kind = 'center', stops = Hydraulics.Stops.set, size = 'standard') { super(kind, stops, size, new HydroComputer(stops)); }
 
-    hang() { return new Tape(this.floors, Slowdowns); }
-    get ends() { return Ends; }
+    hang() { return new Tape(this.floors, { up: this.marks.UpSlowdown, down: this.marks.DownSlowdown }); }
+    get ends() { return { up: this.marks.UpTerminal, down: this.marks.DownTerminal, emergency: Emergency }; }
     // The pit's stop switch and the final limit.
     string(i) { return !this.settings.pitStop && i.topFinal; }
   }
@@ -8423,7 +8863,7 @@ const ComputerLift = (() => {
   class TractionComputerLift extends Computered(TractionLift) {
     // The drive's encoder not read, or one of the three phases that feed it lost.
     static settings() { return { ...super.settings(), encoder: false, phase: false }; }
-    constructor(kind = 'center', stops = Traction.Stops.set) { super(kind, stops, new DriveTraction(stops), new TractionComputer(stops)); }
+    constructor(kind = 'center', stops = Traction.Stops.set) { super(kind, stops, 'stepper', new DriveTraction(stops), new TractionComputer(stops)); }
 
     hang() { return new Tape(this.floors); }
     get ends() { const { slow, emergency } = this.controller.ends; return { up: slow, down: slow, emergency }; }
@@ -8563,7 +9003,8 @@ class Noises {
   began(name, now) { return !this.last(name, !!now) && !!now; }
 
   // Every relay, contactor and magnet as it pulls in and drops out. No two of
-  // them sound quite alike.
+  // them sound quite alike. Of the selectors only the stepper is heard: the
+  // others make next to no noise, but for their relays in the controller.
   hearRelays() {
     const { controller } = this.lift, big = new Set(controller.contactors), magnets = new Set(controller.magnets);
     controller.relays.forEach((r, k) => {
@@ -8571,8 +9012,8 @@ class Noises {
       this.relays.set(r, r.in);
       if (was === undefined || was === r.in) return;
       const pitch = 0.88 + 0.26 * ((k * 0.618) % 1);
-      if (magnets.has(r)) this.strike(r.in ? 'notch' : 'click', 'stepper', 1, r.in ? 1 : 0.8, r.since);
-      else if (big.has(r)) this.strike(r.in ? 'slam' : 'unslam', 'controller', 1, pitch, r.since);
+      if (magnets.has(r) && this.lift.selector.loud) this.strike(r.in ? 'notch' : 'click', 'stepper', 1, r.in ? 1 : 0.8, r.since);
+      else if (big.has(r) || magnets.has(r)) this.strike(r.in ? 'slam' : 'unslam', 'controller', 1, pitch, r.since);
       else this.strike(r.in ? 'click' : 'clack', 'controller', 1, pitch, r.since);
     });
   }
@@ -8646,10 +9087,10 @@ class Noises {
 
 class HydraulicNoises extends Noises {
   hearMachine(y) {
-    const { Psi, Gpm, Fpm, Area, RatedCurrent, Belting } = Hydraulics, Synchronous = 60 * Math.PI, turn = 2 * Math.PI;
+    const { Psi, Gpm, Fpm, Area, Belting } = Hydraulics, Synchronous = 60 * Math.PI, turn = 2 * Math.PI;
     const run = y.motor / Synchronous, pumping = Math.min(1.1, y.shaft / (Synchronous * Belting));
     // The motor, then the pump, whose screws whine the harder it is pushed.
-    this.hum('unitHum', this.slipping(y.motor, Synchronous, y.current > 0) * Math.min(1, 0.3 + 0.13 * (y.current / RatedCurrent)));
+    this.hum('unitHum', this.slipping(y.motor, Synchronous, y.current > 0) * Math.min(1, 0.3 + 0.13 * (y.current / y.unit.current)));
     this.hum('motor', run * run, y.motor / turn);
     this.hum('fan', run * run, 250 + 450 * run);
     this.hum('pump', pumping * (0.25 + (0.75 * y.pump) / (300 * Psi)), (3 * y.shaft) / turn);
@@ -8992,10 +9433,10 @@ class Hoistway {
   // goes, how far down the ground is drawn, how far its walls stand from the
   // rails, and the cam that works the terminal switches, by its ends' heights
   // on the car. One whose controller is a computer has a tape in place of
-  // vanes.
-  constructor(kind, { works, marks, pit, top, ground, clear, cam, controller, tape = null }) {
+  // vanes, and one with a selector that levels the car by itself needs none.
+  constructor(kind, { works, marks, pit, top, ground, clear, cam, controller, tape = null, floorSelector = null }) {
     const { floors } = works;
-    Object.assign(this, { kind, works, floors, marks, pit, top, ground, cam, controller, tape });
+    Object.assign(this, { kind, works, floors, marks, pit, top, ground, cam, controller, tape, floorSelector });
     this.root = new Part();
     this.scenes = floors.map((y, floor) => {
       const scene = new Scene(kind);
@@ -9027,7 +9468,7 @@ class Hoistway {
     this.buildCar();
     this.buildPanel();
     if (tape) this.taped = new TapeDrawing(this, tape);
-    else this.buildVaneSwitches();
+    else if (!floorSelector || floorSelector.vane) this.buildVaneSwitches();
     this.buildTerminals();
     this.build(behind);
     // How far the light reaches, and from how far off the names of the whole of
@@ -9345,7 +9786,7 @@ class Hoistway {
       this.lamps[t.name].color = made ? [0.1, 0.8, 0.25] : t.open ? Hoistway.ButtonOff : [0.9, 0.08, 0.05];
     }
     if (this.taped) this.taped.pose(lift);
-    else { lit('vane-up', i.below); lit('vane-down', i.above); lit('vane-zone', i.doorZone); }
+    else if (this.unit) { lit('vane-up', i.below); lit('vane-down', i.above); lit('vane-zone', i.doorZone); }
     const supply = controller.live;
     this.floors.forEach((_, floor) => lit(`floor${floor + 1}`, supply && lift.indicated(floor), 1));
     lit('up', lift.goingUp); lit('down', lift.goingDown);
@@ -9378,6 +9819,7 @@ class Hoistway {
     const { h } = lift, out = [], u = this.unit, i = lift.seen;
     for (const t of this.terminals) if (Math.abs(t.at[1] - at[1]) < 1.3) out.push({ text: `${t.title}: ${this.madeIn(i, t.name) ? 'made' : 'open'}`, at: t.at, tone: this.madeIn(i, t.name) ? 'made' : t.open ? undefined : 'open' });
     if (this.taped) return [...out, ...this.taped.labels(lift, at)];
+    if (!u) return out;
     out.push({ text: 'leveling and door zone switches', at: [u.x, h + u.y, u.lanes.zone] });
     for (const floor of this.floors) if (Math.abs(floor + u.y - at[1]) < 1.3) {
       out.push({ text: 'level-up vane', at: [this.rails[0] - 0.02, floor + u.y - 0.15, u.lanes.up] }, { text: 'door zone vane', at: [this.rails[0] - 0.02, floor + u.y + 0.03, u.lanes.zone] }, { text: 'level-down vane', at: [this.rails[0] - 0.02, floor + u.y + 0.15, u.lanes.down] });
@@ -9405,7 +9847,7 @@ class Hoistway {
   labelsFor(lift, camera, show) {
     const { target, distance, eye } = camera, [x, h, z] = target;
     if (distance > this.afar) return this.labels(lift);
-    const own = this.ownLabels(lift, target, distance);
+    const own = this.ownLabels(lift, target, distance, eye);
     if (own) return own;
     if (x < this.rails[0] + 0.3 && distance < 3) return this.switchLabels(lift, target);
     // On the car, the floor it goes by itself; else whichever is looked at.
@@ -9493,8 +9935,9 @@ class Hoistway {
 // red stop on any that is held by hand. The covers are off.
 class RelayRack {
   // On this face, the small relays and the contactors each where a function of
-  // its place in its row and of the row says.
-  constructor(root, controller, face, small, big) {
+  // its place in its row and of the row says. The selector's own go with it,
+  // unless they are drawn there.
+  constructor(root, controller, face, small, big, own = null) {
     const P = Hoistway.Paint, shapes = RelayRack.shapes(), still = new Part(root);
     this.relays = {};
     this.fine = new Part(root);
@@ -9510,6 +9953,7 @@ class RelayRack {
     };
     controller.rows.forEach((row, j) => row.forEach((relay, i) => place(relay.name, small(i, j), 'small')));
     controller.contactors.forEach((relay, i) => place(relay.name, big(i), 'big'));
+    if (own) controller.magnets.forEach((relay, i) => place(relay.name, own(i), 'big'));
   }
 
   // From afar the moving parts are too small to see, and are not drawn.
@@ -9558,6 +10002,755 @@ class RelayRack {
     return { small: make(1, 4), big: make(1.5, 3) };
   }
 }
+</script>
+<script>
+'use strict';
+
+// What the pie plate's and the screw drive's drawings are made of: parts placed
+// in inches, a few shapes used over and over, and the paints they have in common. Angles round
+// an upright are seen from above, counterclockwise from the right.
+const Pieces = (() => {
+  const { box, disc, plate, circle, Shape } = Shapes;
+  const { cos, sin, PI, abs, hypot } = Math;
+  const { Inch } = Traction;
+
+  const Paints = {
+    Cast: { color: [0.05, 0.051, 0.055], rough: 0.5, metal: 0.3 },
+    Molded: { color: [0.026, 0.027, 0.029], rough: 0.42 },
+    Browned: { color: [0.43, 0.32, 0.27], metal: 1, rough: 0.36 },
+    Polished: { color: [0.72, 0.71, 0.69], metal: 1, rough: 0.2 },
+    Lever: { color: [0.42, 0.42, 0.43], metal: 1, rough: 0.46 },
+    Engraved: { color: [0.86, 0.86, 0.84], rough: 0.6 },
+    Red: { color: [0.62, 0.07, 0.06], rough: 0.5 },
+    Rail: { color: [0.62, 0.6, 0.55], metal: 1, rough: 0.42 },
+    Dark: { color: [0.004, 0.004, 0.005], rough: 0.9 },
+  };
+  const Glow = [1, 0.5, 0.05];
+
+  class Piece extends Part {
+    // In inches, as everything here is.
+    put(material, ...shapes) { return super.put(material, ...shapes.map((s) => new Shape().add(s).map((p) => p.map((v) => v * Inch)))); }
+    // Moved, and turned about the upright.
+    stand(x, y, z, turn = 0) { const c = cos(turn), s = sin(turn); this.local = [c, 0, -s, 0, 0, 1, 0, 0, s, 0, c, 0, x * Inch, y * Inch, z * Inch, 1]; return this; }
+    // Moved, and turned about an axle along x.
+    roll(x, y, z, turn = 0) { const c = cos(turn), s = sin(turn); this.local = [1, 0, 0, 0, 0, c, s, 0, 0, -s, c, 0, x * Inch, y * Inch, z * Inch, 1]; return this; }
+    at(x, y, z = 0, turn = 0) { return super.at(x * Inch, y * Inch, z * Inch, turn); }
+    // A shape a unit long along x, laid from one point to another.
+    span(a, b) {
+      const d = b.map((v, i) => (v - a[i]) * Inch), l = hypot(...d) || 1e-9, x = d.map((v) => v / l);
+      const u = abs(x[2]) < 0.9 ? [0, 0, 1] : [0, 1, 0];
+      const y = [u[1] * x[2] - u[2] * x[1], u[2] * x[0] - u[0] * x[2], u[0] * x[1] - u[1] * x[0]], m = hypot(...y);
+      const v = y.map((q) => q / m), w = [x[1] * v[2] - x[2] * v[1], x[2] * v[0] - x[0] * v[2], x[0] * v[1] - x[1] * v[0]];
+      this.local = [...d, 0, ...v, 0, ...w, 0, ...a.map((q) => q * Inch), 1];
+      return this;
+    }
+  }
+  const turnY = (shape, t) => { const c = cos(t), s = sin(t), f = ([x, y, z]) => [x * c + z * s, y, z * c - x * s]; return shape.map(f, f); };
+  // From facing the front to facing up, its top away from the front.
+  const lay = (shape) => { const f = ([x, y, z]) => [x, z, -y]; return shape.map(f, f); };
+  const upright = (r, y0, y1, x = 0, z = 0, options = {}) => disc(r, y0, y1, { bevel: 0.03, ...options }).alongY().move(x, 0, z);
+  const across = (r, x0, x1, y = 0, z = 0, options = {}) => disc(r, x0, x1, { bevel: 0.03, ...options }).alongX().move(0, y, z);
+  const deep = (r, z0, z1, x = 0, y = 0, options = {}) => disc(r, z0, z1, { bevel: 0.03, ...options }).move(x, y);
+  const block = (x0, y0, z0, x1, y1, z1, bevel = 0.03) => box(x0, y0, z0, x1, y1, z1, bevel);
+  const round = (a, r) => [r * cos(a), -r * sin(a)];
+  // A section [out from the shaft, up], run round the shaft from one angle to
+  // another; `drop` is how far down it bends on the way.
+  function sweep(section, from, to, steps, drop = () => 0) {
+    const s = new Shape(), n = section.length;
+    const angle = (k) => from + ((to - from) * k) / steps;
+    const place = ([r, y], a) => [r * cos(a), y - drop(a), -r * sin(a)];
+    const way = Shapes.area(section) > 0 ? 1 : -1;
+    for (let i = 0; i < n; ++i) {
+      const p = section[i], q = section[(i + 1) % n], nr = way * (q[1] - p[1]), ny = -way * (q[0] - p[0]);
+      let last = null;
+      for (let k = 0; k <= steps; ++k) {
+        const a = angle(k), here = [p, q].map((c) => s.vertex(...place(c, a), nr * cos(a), ny, -nr * sin(a)));
+        if (last) s.quad(last[0], last[1], here[1], here[0]);
+        last = here;
+      }
+    }
+    for (const [a, side] of [[from, -1], [to, 1]]) {
+      const ends = section.map((c) => s.vertex(...place(c, a), -side * sin(a), 0, -side * cos(a)));
+      for (let i = 1; i + 1 < n; ++i) s.tri(ends[0], ends[i], ends[i + 1]);
+    }
+    return s;
+  }
+  // A line through a few points, smoothed.
+  const flow = (points, n = 5) => {
+    const at = (i) => points[Math.max(0, Math.min(points.length - 1, i))], out = [];
+    for (let i = 0; i + 1 < points.length; ++i) {
+      const [a, b, c, d] = [at(i - 1), at(i), at(i + 1), at(i + 2)];
+      for (let k = 0; k < n; ++k) { const t = k / n; out.push(b.map((v, m) => 0.5 * (2 * v + (c[m] - a[m]) * t + (2 * a[m] - 5 * v + 4 * c[m] - d[m]) * t * t + (3 * v - a[m] - 3 * c[m] + d[m]) * t * t * t))); }
+    }
+    return [...out, at(points.length - 1)];
+  };
+  const screw = (r, high = 0.12) => new Shape().add(disc(r, 0, high, { bevel: 0.03, segments: 20 }));
+  const slot = (r, high = 0.12) => box(-r * 0.92, -0.025, high - 0.02, r * 0.92, 0.025, high + 0.006, 0.002);
+  const hex = (r, high) => plate(circle(0, 0, r, 6, 0.3), 0, high, { crease: 0.1, bevel: 0.03 });
+
+  // What is making contact glows, if it is wanted to.
+  const light = (lamp, on) => {
+    lamp.plain = lamp.plain || { color: lamp.color, metal: lamp.metal || 0 };
+    Object.assign(lamp, on ? { color: Glow, metal: 0, glow: 0.85 } : { ...lamp.plain, glow: 0 });
+  };
+
+  return { Piece, Paints, turnY, lay, upright, across, deep, block, round, sweep, flow, screw, slot, hex, light };
+})();
+</script>
+<script>
+'use strict';
+
+// The pie plate selector drawn, in inches: x to the right, y up from the machine
+// room's floor, z toward whoever is looking at its front. The upright shaft
+// stands at x = 0, z = 0. Angles round it are seen from above, counterclockwise
+// from the right. Laid out from photographs of a real one; what they don't show
+// is left plain.
+const PieDrawing = (() => {
+  const { disc, lathe, plate, hull, tube, coil, Shape } = Shapes;
+  const { Paint, letters, prism } = Look;
+  const { Piece, turnY, lay, upright, across, deep, block, round, sweep, flow, screw, slot, hex, light } = Pieces;
+  const { Cast, Molded, Browned, Polished, Lever, Engraved, Red, Rail, Dark } = Pieces.Paints;
+  const { cos, sin, PI, abs, sqrt, sinh, cosh, hypot } = Math;
+  const { Inch } = Traction, { Turn, Tracks, Fingers, Brushes, Press, Ramp, Slope } = PieSelector;
+  const Degree = PI / 180;
+
+  // ---- Where things stand. ----
+
+  const Table = 11, Axle = 8.2, Dial = 12;
+  const Lowest = 20.2;                       // the lowest plate's top
+  const Rise = PieSelector.Pitch / Inch;     // from one turn to the next
+  const Above = 4.35;                        // over the highest, for the ring held up
+  const Tube = [-7.6, 1.5], Chain = [-9.7, 0.6, 3.2], Coil = -4.1;
+  // The tape's wheel stands out at its left, over the hoistway.
+  const Wheel = { x: -13.2, r: Turn / Inch / 2 / PI, teeth: 44 };
+  const Bars = -4.3;                         // the floor bars, below the fingers' tips
+  const Column = (k) => -8.1 + 0.95 * k;
+  const Pivot = 2.95;
+  // How far up the thread it is, so far round it. The plates and the fingers'
+  // tips are both pitched so; the ring itself is level, a little under the
+  // lowest finger.
+  const thread = (a) => (Rise * a) / 2 / PI, Under = 0.215;
+  const Anchor = [6.35, 27, 4.9];
+
+  // ---- Paints. ----
+
+  const FramePaint = { color: [0.03, 0.032, 0.037], rough: 0.36, phantom: true };
+  const PanelBlack = { color: [0.02, 0.021, 0.023], rough: 0.34, phantom: true };
+  const PlateMetal = { color: [0.72, 0.725, 0.74], metal: 1, rough: 0.34 };
+  const Collar = { color: [0.27, 0.275, 0.285], metal: 0.85, rough: 0.5 };
+  const RingBrass = { color: [0.52, 0.4, 0.2], metal: 1, rough: 0.4 };
+  const DialSteel = { color: [0.3, 0.3, 0.305], metal: 0.55, rough: 0.55 };
+  const Pad = { color: [0.42, 0.13, 0.11], rough: 0.6 };
+  const Label = { color: [0.6, 0.59, 0.55], rough: 0.5 };
+  const Foil = { color: [0.62, 0.61, 0.57], metal: 0.4, rough: 0.42 };
+  const Braids = [[0.36, 0.1, 0.08], [0.13, 0.13, 0.135], [0.3, 0.33, 0.28], [0.42, 0.35, 0.22]].map((color) => ({ color, rough: 0.85 }));
+  const Braid = { color: [0.06, 0.053, 0.048], rough: 0.8, phantom: true };
+  const Tape = { color: [0.5, 0.51, 0.53], metal: 1, rough: 0.32 };
+
+  // A chain hanging loose between two points: where it is at so many places
+  // along it, [across, up].
+  function hang(across_, up, length, n) {
+    const reach = sqrt(Math.max(length * length - up * up, across_ * across_ * 1.0001)), want = reach / across_;
+    let lo = 1e-4, hi = 12;
+    for (let k = 0; k < 40; ++k) { const u = (lo + hi) / 2; if (sinh(u) / u < want) lo = u; else hi = u; }
+    const a = across_ / (lo + hi), middle = across_ / 2 - a * Math.asinh(up / (2 * a * sinh(across_ / (2 * a))));
+    const base = a * cosh(-middle / a);
+    // Even along its length, which is what keeps the pieces alike.
+    const from = a * sinh(-middle / a), to = a * sinh((across_ - middle) / a);
+    return Array.from({ length: n + 1 }, (_, k) => { const x = middle + a * Math.asinh((from + ((to - from) * k) / n) / a); return [x, a * cosh((x - middle) / a) - base]; });
+  }
+
+  return class PieDrawing {
+    static Wheel = Wheel;
+    static Axle = Axle;
+
+    // For this selector, stood here in the machine room and turned so far.
+    constructor(parent, { floors }, [x, y, z], turn) {
+      this.root = new Piece(parent).stand(x / Inch, y / Inch, z / Inch, turn);
+      this.fine = new Piece(this.root);
+      this.stands = [x, y, z];
+      this.turn = turn;
+      this.floors = floors;
+      this.at = floors.map((h) => Lowest + (h / Turn) * Rise);
+      this.top = this.at[floors.length - 1] + Above;
+      this.level = Lowest;
+      this.buildFrame();
+      this.buildDrive();
+      this.buildShaft();
+      this.buildBars();
+      this.buildCrosshead();
+      this.buildCables();
+    }
+
+    // The frame, its table, the guide tube and the rails.
+    buildFrame() {
+      const f = new Piece(this.root), Top = this.top, { at: At } = this, L = -11.2, R = 7, B = -8.6, F = 5.6;
+      for (const [x, sx] of [[L, 1], [R, -1]])
+        for (const [z, sz] of [[B, 1], [F, -1]])
+          f.put(FramePaint, block(x, 0.25, z, x + sx * 1.5, Top, z + sz * 0.2), block(x, 0.25, z, x + sx * 0.2, Top, z + sz * 1.5), block(x - sx * 0.3, 0, z - sz * 0.3, x + sx * 2.2, 0.25, z + sz * 2.2));
+      // The cap and the box on it, which come off to look down from above.
+      const cap = (this.cap = new Piece(f));
+      cap.put(FramePaint, block(L - 0.15, Top, B - 0.15, R + 0.15, Top + 4, F + 0.15, 0.12), block(L + 1.1, Top + 4.3, B + 1, R - 1.4, Top + 9.6, F - 1.4, 0.08));
+      f.put(FramePaint, block(L + 0.2, 0.5, B + 0.2, R - 0.2, 0.7, F - 0.2),
+            // The side by the gears, closed.
+            plate([[0.5, B + 0.2], [0.5, F - 0.2], [9.5, F - 0.2], [16.5, B + 0.2]], L - 0.02, L + 0.1, { bevel: 0.03 }).alongX());
+      for (const x of [L + 0.75, R - 0.75]) for (const y of [Top + 0.7, Top + 3.3]) cap.put(Cast, hex(0.3, 0.2).move(x, y, F + 0.15));
+      for (const x of [L + 2.2, R - 2.6]) cap.put(Paint.Brass, screw(0.16, 0.08).move(x, Top + 6.4, F - 1.4));
+      f.put(Cast, block(L + 0.3, Table - 0.9, B + 0.3, R - 0.3, Table, F - 0.3, 0.1), block(L + 0.3, Table - 1.7, F - 0.55, R - 0.3, Table, F - 0.3, 0.08), block(-1.2, Table - 3.2, F - 0.55, 0.4, Table - 1.6, F - 0.3, 0.2));
+      f.put(Cast, upright(1.25, Table, Table + 0.7, ...Tube, { bevel: 0.1 }), upright(1.05, Table + 0.7, Table + 0.85, ...Tube), upright(1.1, Table, Dial - 0.25));
+      f.put(Polished, upright(0.75, Table + 0.8, Top, ...Tube));
+      f.put(Rail, block(-9.95, Table, -6.8, -9.05, Top, -6.2), block(-9.95, Table, -6.8, -9.75, Top, -5.4), block(1.7, Table, -6.8, 2.6, Top, -6.2), block(2.4, Table, -6.8, 2.6, Top, -5.4));
+      // The last stops' switches, on their own rail.
+      f.put(Rail, block(-10.75, Table, -3.4, -10.45, Top, -2.6));
+      for (const y of [Table + 3.6, Top - 5]) f.put(Molded, block(-10.45, y, -3.7, -9.75, y + 1.9, -2.3)).put(Paint.Brass, block(-9.75, y + 0.5, -3.3, -9.55, y + 1.4, -2.7));
+      // The floors' names, level with their plates.
+      f.put(Label, block(2.75, Table + 5, -5.45, 3.35, Top - 3, -5.4, 0.005));
+      At.forEach((_, j) => f.put(Red, block(2.76, At[j] - 0.27, -5.4, 3.34, At[j] + 0.27, -5.385, 0.003)).put(Engraved, letters(String(j + 1), 3.05, At[j], 0.27, -5.385, -5.375)));
+    }
+
+    // The tape, its wheel, the axle and gears, and the chain.
+    buildDrive() {
+      const { r, x, teeth } = Wheel, w = (this.wheel = new Piece(this.root));
+      const rim = (r0, r1, x0, x1) => lathe([[r0, x0], [r1, x0], [r1, x1], [r0, x1], [r0, x0]], 72).alongX();
+      w.put(FramePaint, rim(r - 0.75, r - 0.02, -0.5, 0.5), rim(r - 0.55, r + 0.16, -0.62, -0.5), rim(r - 0.55, r + 0.16, 0.5, 0.62), across(1.15, -0.9, 0.9, 0, 0, { bevel: 0.08 }));
+      w.put(Paint.Bright, rim(r + 0.1, r + 0.18, -0.6, -0.52), rim(r + 0.1, r + 0.18, 0.52, 0.6), across(0.5, -1.1, 1.1));
+      for (let k = 0; k < 5; ++k) {
+        const a = (2 * PI * k) / 5, c = cos(a), s = sin(a), f = ([q, y, z]) => [q, y * c - z * s, y * s + z * c];
+        // An outline [out, wide], stood up along y.
+        w.put(FramePaint, plate(hull([[0.6, 0, 0.7], [r - 0.6, 0, 0.42]], 20), -0.28, 0.28, { bevel: 0.08 }).alongX().map(f, f));
+      }
+      for (let k = 0; k < teeth; ++k) {
+        const a = (2 * PI * k) / teeth, c = cos(a), s = sin(a), f = ([q, y, z]) => [q, y * c - z * s, y * s + z * c];
+        w.put(Paint.Bright, disc(0.1, 0, 0.16, { segments: 10, bevel: 0.05 }).alongY().move(0, r - 0.02).map(f, f));
+      }
+      // The tape goes over it, up on the car's side and down on the other.
+      const t = new Piece(this.root);
+      const over = Array.from({ length: 49 }, (_, k) => (PI * k) / 48), face = new Shape();
+      for (const [rr, out] of [[r + 0.05, 1], [r + 0.015, -1]]) {
+        let last = null;
+        for (const a of over) { const here = [-0.42, 0.42].map((q) => face.vertex(q, rr * sin(a), rr * cos(a), 0, out * sin(a), out * cos(a))); if (last) face.quad(last[0], last[1], here[1], here[0]); last = here; }
+      }
+      t.put(Tape, face.move(x, Axle, 0), block(x - 0.42, 0, r + 0.015, x + 0.42, Axle, r + 0.05, 0.005), block(x - 0.42, 0, -r - 0.05, x + 0.42, Axle, -r - 0.015, 0.005));
+      const holes = new Shape();
+      for (let k = 0; k < Math.floor(Axle) - 1; ++k) holes.add(disc(0.11, -0.004, 0.004, { segments: 12 }).move(0, k + 0.5));
+      this.tape = [1, -1].map((side) => new Piece(this.fine).put(Dark, new Shape().add(holes)));
+
+      const axle = (this.axle = new Piece(this.root));
+      axle.put(Polished, across(0.45, x, -0.55));
+      // Two bevel gears alike, with their points where the axles would meet.
+      const gear = () => {
+        const s = lathe([[0, 0.62], [0.62, 0.62], [1.1, 1.1], [0.9, 1.3], [0.62, 1.3], [0.62, 1.7], [0, 1.7]], 40);
+        for (let k = 0; k < 24; ++k) s.add(tube([[0.64, 0, 0.62], [1.13, 0, 1.1]], 0.05, 6).turnZ((2 * PI * k) / 24));
+        return s;
+      };
+      const facing = gear(), f = ([q, y, z]) => [-z, y, q];
+      axle.put(Lever, facing.map(f, f));
+      this.gear = new Piece(this.root).put(Lever, gear().alongY());
+      const g = new Piece(this.root);
+      g.put(Cast, block(-10.7, 5.4, -1.2, -8.3, Table - 0.9, 4.6, 0.2), across(1.2, -8.3, -8, Axle, 0), across(0.9, -11.7, -10.7, Axle, 0));
+      for (const z of [-0.8, 4.2]) for (const y of [5.9, 9.5]) g.put(Cast, hex(0.2, 0.15).alongX().move(-8.3, y, z));
+
+      // Roller chain, its pins across. It moves by whole pairs of links, and its
+      // ends are out of sight.
+      const Half = 0.5, runs = new Shape(), pins = new Shape();
+      const side = (y, q) => plate(hull([[y, 0, 0.19], [y + Half, 0, 0.19]], 12), q - 0.03, q + 0.03, { bevel: 0.015 }).alongX();
+      for (let y = Table - 1; y < this.top + 1; y += 2 * Half) {
+        runs.add(side(y, -0.17), side(y, 0.17), side(y + Half, -0.24), side(y + Half, 0.24));
+        for (const q of [y, y + Half]) { runs.add(across(0.14, -0.14, 0.14, q, 0, { segments: 12 })); pins.add(across(0.07, -0.3, 0.3, q, 0, { segments: 8 })); }
+      }
+      this.chain = [Chain[1], Chain[2]].map(() => new Piece(this.fine).put(Paint.ChainSteel, runs).put(Paint.Bright, pins));
+      g.put(Dark, block(Chain[0] - 0.45, Table, Chain[1] - 0.4, Chain[0] + 0.45, Table + 0.02, Chain[1] + 0.4, 0.002), block(Chain[0] - 0.45, Table, Chain[2] - 0.4, Chain[0] + 0.45, Table + 0.02, Chain[2] + 0.4, 0.002));
+    }
+
+    // The upright shaft with its dial and plates.
+    buildShaft() {
+      const s = (this.shaft = new Piece(this.root));
+      s.put(Browned, upright(0.55, Table + 0.9, this.top + 0.5, 0, 0, { segments: 40 })).put(Polished, upright(0.45, Axle + 1.2, Table + 1));
+      s.put(DialSteel, upright(3.6, Dial, Dial + 0.06, 0, 0, { segments: 96, bevel: 0.01 }));
+      // Half an inch of the car's travel to each mark.
+      const marks = new Shape(), Marks = Turn / Inch * 2;
+      for (let k = 0; k < Marks; ++k) marks.add(turnY(block(3.6 - (k % 2 ? 0.14 : 0.24), Dial + 0.055, -0.009, 3.603, Dial + 0.066, 0.009, 0.001), (2 * PI * k) / Marks));
+      s.put(Engraved, marks);
+      for (const a of [20, 200]) s.put(Collar, turnY(upright(0.12, Dial + 0.06, Dial + 0.1, 1.05, 0, { segments: 16 }), a * Degree));
+      this.floors.forEach((h, j) => {
+        const flat = (shape) => turnY(lay(shape).move(0, Dial), (2 * PI * h) / Turn);
+        s.put(Red, flat(plate([[1.2, 0], [1.75, -0.12], [2.75, -0.14], [3.3, 0], [2.75, 0.14], [1.75, 0.12]], 0.06, 0.067, { bevel: 0.002 })));
+        s.put(Engraved, flat(letters(String(j + 1), 2.25, 0, 0.21, 0.067, 0.074)));
+      });
+      // What the arrows are read against, which does not turn.
+      const index = new Piece(this.root), edge = Array.from({ length: 17 }, (_, k) => round((-26 + (52 * k) / 16) * Degree, 3.68));
+      index.put(Paint.Galvanized, prism([...edge, [5.9, -1.65], [5.9, 1.65]], Dial, Dial + 0.06, { bevel: 0.01 }));
+      index.put(Cast, block(4.6, Table, -1.2, 5.8, Dial, 1.2));
+      for (let k = -6; k <= 6; ++k) index.put(k ? Paint.DialInk : Red, turnY(block(3.72, Dial + 0.055, k ? -0.01 : -0.022, k % 2 ? 3.9 : k ? 4.02 : 4.5, Dial + 0.066, k ? 0.01 : 0.022, 0.001), k * 3.75 * Degree));
+
+      this.plates = this.at.map((_, j) => {
+        const p = new Piece(s), y = -PieSelector.Thick / Inch;
+        // Its middle is along x here, and it climbs like a thread. Each track
+        // stands a little proud of the grooves beside it, and its ends are
+        // turned down, the inner ones further round.
+        // Between the outer band and the next is a dark groove.
+        const bounds = [1, 1.34, 1.67, 2.07], Groove = 0.05;
+        p.put(Dark, sweep([[bounds[2] - 0.01, y + 0.005], [bounds[2] + Groove, y + 0.005], [bounds[2] + Groove, -0.028], [bounds[2] - 0.01, -0.028]], -Tracks[2].half, Tracks[2].half, 50, (a) => -thread(a)));
+        Tracks.forEach(({ half }, k) => {
+          const r0 = bounds[k] + (k === 2 ? Groove - 0.01 : 0), r1 = bounds[k + 1], end = half + Slope;
+          p.put(PlateMetal, sweep([[r0, y], [r1, y], [r1, -0.03], [r1 - 0.04, 0], [r0 + 0.04, 0], [r0, -0.03]], -end, end, Math.round(end / Degree),
+                                  (a) => { const past = Math.max(0, abs(a) - half) / Slope; return (Ramp / Inch) * past * past - thread(a); }));
+        });
+        // Inside them it is plain, where it is riveted on.
+        p.put(PlateMetal, sweep([[0.8, y], [1, y], [1, -0.03], [0.8, -0.03]], -88 * Degree, 88 * Degree, 88, (a) => -thread(a)));
+        const ring = (from, to) => sweep([[0.55, -0.5], [0.84, -0.5], [0.84, 0.05], [0.78, 0.1], [0.55, 0.1]], from * Degree, to * Degree, 20);
+        // The clamp is all beneath the plate, so lower at its low end, and inside
+        // where any finger goes.
+        p.put(Molded, ring(-90, 90), block(-0.02, -0.6, 0.5, 0.48, -0.25, 0.86, 0.04), block(-0.02, -0.5, -0.86, 0.48, 0, -0.5, 0.04));
+        p.put(Collar, ring(90, 270), block(-0.48, -0.6, 0.5, -0.04, -0.25, 0.86, 0.04), block(-0.48, -0.5, -0.86, -0.04, 0, -0.5, 0.04));
+        for (const z of [0.64, -0.64]) p.put(Dark, upright(0.07, 0.09, 0.104, 0.26, z, { segments: 14 }));
+        // Its clamp's screws, and its floor stamped between them.
+        const away = ([q, v, z]) => [-z, v, q];
+        for (const [v, z] of [[-0.42, 0.69], [-0.25, -0.69]]) p.put(Paint.Brass, screw(0.15).map(away, away).move(-0.48, v, z)).put(Dark, slot(0.15).map(away, away).move(-0.48, v, z));
+        p.put(Engraved, turnY(letters(String(j + 1), 0, -0.22, 0.24, 0.835, 0.845), -90 * Degree));
+        for (const a of [-24, 0, 24]) p.put(Lever, upright(0.03, thread(a * Degree) - 0.03, thread(a * Degree) + 0.006, ...round(a * Degree, 0.92), { segments: 10, bevel: 0.004 }));
+        return p;
+      });
+    }
+
+    // The floor bars across the back, with a contact for each brush.
+    buildBars() {
+      const b = new Piece(this.root);
+      const { at: At } = this;
+      this.contacts = At.map((_, j) => {
+        const y = At[j] - Press / Inch + Bars;
+        b.put(Molded, block(-9.6, y - 0.24, -6.2, 2.2, y + 0.24, -5.86, 0.02));
+        for (let k = 0; k <= 10; ++k) b.put(Molded, block(Column(k - 0.5) - 0.04, y - 0.24, -6.45, Column(k - 0.5) + 0.04, y + 0.24, -6.2, 0.01), block(Column(k - 0.5) - 0.04, y - 0.24, -5.86, Column(k - 0.5) + 0.04, y + 0.24, -5.76, 0.01));
+        for (const x of [-9.5, 2.1]) b.put(Paint.Zinc, hex(0.2, 0.14).move(x, y, -5.86));
+        return Brushes.map(({ column }) => {
+          const x = Column(column), lamp = { color: [0.72, 0.68, 0.58], metal: 1, rough: 0.3, glow: 0 };
+          // Its nut behind lights with it.
+          const c = new Piece(this.fine).put(lamp, block(x - 0.2, y - 0.15, -5.86, x + 0.2, y + 0.15, -5.72, 0.03), hex(0.2, 0.15).move(x, y, -6.42));
+          b.put(Paint.Brass, deep(0.09, -6.75, -6.2, x, y, { segments: 12 }));
+          c.lamp = lamp;
+          return c;
+        });
+      });
+      // Each brush's contacts are wired together from floor to floor, all but
+      // the indicator's.
+      for (const { column } of Brushes.slice(1))
+        for (let j = 0; j + 1 < At.length; ++j) {
+          const x = Column(column), y0 = At[j] - Press / Inch + Bars, y1 = At[j + 1] - Press / Inch + Bars;
+          b.put(Braids[1], tube(Shapes.curve([x, y0, -6.65], [x + 0.55, (y0 + y1) / 2, -7], [x, y1, -6.65], 10).map(([q, y], i) => [q, y, -6.65 - 0.3 * sin((PI * i) / 10)]), 0.045, 6));
+        }
+    }
+
+    // What the chain carries: the magnet, the ring with its fingers, and the
+    // brushes at the back.
+    buildCrosshead() {
+      const c = (this.crosshead = new Piece(this.root));
+      const [tx, tz] = Tube;
+      c.put(Cast, upright(1.2, -7.6, -2.4, tx, tz, { bevel: 0.1, bore: 0.76 }), prism(hull([[tx, tz, 1.05], [Coil, 0, 0.95]], 24), -7.1, -6.6, { bevel: 0.06 }),
+            prism(hull([[tx, tz, 0.75], [Coil + 0.1, 0, 0.62]], 24), -3.45, -3.1, { bevel: 0.05 }), block(tx - 0.45, -5.6, -4.5, tx + 0.45, -4.7, tz - 0.6, 0.08),
+            block(Chain[0] - 0.4, -6.4, Chain[2] - 0.1, tx, -5, Chain[2] + 0.42, 0.08), block(tx - 0.6, -6.4, tz + 0.6, tx + 0.4, -5, Chain[2] + 0.42, 0.08));
+      c.put(Paint.Brass, hex(0.22, 0.2).move(-8.7, -5.7, Chain[2] + 0.42));
+      // The magnet: its coil between two caps.
+      c.put(Cast, upright(1, -3.5, -2.9, Coil, 0, { bevel: 0.08 }), upright(1, -6.65, -6.1, Coil, 0, { bevel: 0.08 }));
+      this.coil = { ...Foil };
+      c.put(this.coil, upright(0.88, -6.1, -3.5, Coil, 0)).put(Pad, upright(0.9, -3.68, -3.5, Coil, 0));
+
+      // The slotted board, and its brushes behind.
+      const [x0, x1] = [Column(-0.5), Column(9.5)];
+      for (let k = 0; k < 10; ++k) for (const q of [-1, 1]) c.put(PanelBlack, block(Column(k) + q * 0.28 - 0.17, -7.2, -4.8, Column(k) + q * 0.28 + 0.17, -1.5, -4.62), block(Column(k) + q * 0.44 - 0.03, -7.2, -4.62, Column(k) + q * 0.44 + 0.03, -1.5, -4.5));
+      c.put(Rail, block(x0, -1.55, -4.85, x1, -1.1, -4.55), block(x0, -7.6, -4.85, x1, -7.15, -4.55));
+      for (let k = 0; k < 10; ++k) c.put(Paint.Brass, deep(0.14, -4.55, -4.48, Column(k), -1.32, { segments: 14 }), deep(0.14, -4.55, -4.48, Column(k), -7.37, { segments: 14 }));
+      this.brushes = Brushes.map(({ column }) => {
+        const b = new Piece(c), lamp = { color: [0.66, 0.66, 0.66], metal: 1, rough: 0.3, glow: 0 };
+        b.put(Molded, block(-0.26, -0.15, -5.02, 0.26, 0.75, -4.8), block(-0.09, 0.1, -4.8, 0.09, 0.5, -4.45, 0.01)).put(Paint.Brass, hex(0.16, 0.12).move(0, 0.3, -4.45));
+        // A spring strip, its end curled onto the bar.
+        const strip = [[-5.02, 0.62], [-5.12, 0.6], [-5.3, 0.36], [-5.52, 0.14], [-5.6, 0.02]];
+        for (let k = 0; k + 1 < strip.length; ++k) {
+          const [z, y] = strip[k], [u, v] = strip[k + 1];
+          b.put(Lever, plate([[-0.17, 0], [0.17, 0], [0.17, 1], [-0.17, 1]], -0.02, 0.02, { bevel: 0.004 }).map(([q, t, n]) => { const l = hypot(u - z, v - y); return [q, y + (v - y) * t - (n * (u - z)) / l, z + (u - z) * t + (n * (v - y)) / l]; }, ([q, , n]) => { const l = hypot(u - z, v - y); return n ? [0, (-n * (u - z)) / l, (n * (v - y)) / l] : [q, 0, 0]; }));
+        }
+        b.put(lamp, across(0.11, -0.17, 0.17, 0, -5.61, { segments: 18 }));
+        b.lamp = lamp;
+        b.column = column;
+        return b;
+      });
+
+      // The ring, on the magnet's plunger.
+      const r = (this.ring = new Piece(c));
+      const lip = (y0, y1, out) => sweep([[2.78, y0], [out, y0], [out, y1], [2.78, y1]], 22 * Degree, 348 * Degree, 72);
+      r.put(RingBrass, ...[[-1.3, -1.2, 3.1], [-1.2, -0.95, 3], [-0.95, -0.87, 3.07], [-0.87, -0.5, 3], [-0.5, -0.42, 3.07]].map(([y0, y1, out]) => lip(y0 - Under, y1 - Under, out)));
+      // The slots each finger's block is bolted through, to slide round in.
+      for (const { at: a } of Fingers) r.put(Dark, sweep([[2.99, -0.78 - Under], [3.004, -0.78 - Under], [3.004, -0.59 - Under], [2.99, -0.59 - Under]], a - 9 * Degree, a + 9 * Degree, 12));
+      r.put(Cast, block(Coil - 0.5, -1.6 - Under, -0.55, -2.95, -0.65 - Under, 0.55, 0.08), upright(0.58, -2.9, -0.55 - Under, Coil, 0, { bevel: 0.06 }));
+      r.put(Polished, upright(0.32, -4.6, -2.9, Coil, 0));
+      this.fingers = Fingers.map(({ id, track, at }) => this.buildFinger(r, Tracks[track].r / Inch, id, thread(at - PieSelector.Level)));
+      // Their wires, gathered under the ring and in at the magnet.
+      Fingers.forEach((f, i) => {
+        const a = f.at, way = PieSelector.wrap(PI - a), high = thread(a - PieSelector.Level), y = -1.62 - Under - 0.11 * (i % 4), out = 3.3 + 0.1 * (i % 3), n = Math.max(3, Math.round(abs(way) / 0.16));
+        const path = [[4.05, high - 0.3, a], [4.22, high - 0.55, a], [4.15, -1.05 - Under, a + way * 0.02], [3.75, y + 0.1, a + way * 0.05]];
+        for (let k = 0; k <= n; ++k) path.push([out + 0.04 * sin(3 * k + i), y - 0.12 * sin((PI * k) / n), a + way * (0.1 + 0.82 * (k / n))]);
+        r.put(Braids[i % 4], tube(flow([...path.map(([q, v, b]) => { const [x, z] = round(b, q); return [x, v, z]; }), [Coil + 0.35 * sin(i), -2.45, 1.05 * cos(i) + 0.2], [Coil + 0.3 * sin(i), -3.1, 1.1]]), 0.055, 7));
+      });
+    }
+
+    // One finger, out from the shaft along x: a molded block standing so high
+    // over the ring, its name on its sides, and an arm on a pin with a spring
+    // under its tail and its shoe at the plates.
+    buildFinger(ring, tip, id, high) {
+      const f = new Piece(ring), arm = new Piece(f), lamp = { color: [0.7, 0.7, 0.7], metal: 1, rough: 0.3, glow: 0 };
+      f.put(Molded, block(2.55, -0.42, -0.28, 3.95, -0.16, 0.28), block(2.6, -0.16, -0.28, 3.4, 0.2, -0.2), block(2.6, -0.16, 0.2, 3.4, 0.2, 0.28));
+      const named = letters(id, 3, 0.02, 0.22, 0.28, 0.288);
+      f.put(Engraved, named, turnY(letters(id, -3, 0.02, 0.22, 0.28, 0.288), PI));
+      f.put(Cast, block(2.6, -0.45 - Under - high, -0.2, 3.35, -0.42, 0.2, 0.02));
+      f.put(Paint.Bright, deep(0.06, -0.31, 0.31, Pivot, 0.12, { segments: 12 })).put(Collar, across(0.17, 2.98, 3.16, -0.685 - Under - high, 0, { segments: 16 }));
+      // The arm, about its pin.
+      const t = tip - Pivot;
+      arm.put(Lever, block(t - 0.1, 0.0, -0.13, 0.75, 0.06, 0.13, 0.01));
+      // The shoe wraps its end.
+      arm.put(lamp, block(t - 0.12, -0.06, -0.15, t + 0.16, 0.08, 0.15, 0.015), block(t - 0.12, -0.12, -0.13, t + 0.12, -0.05, 0.13, 0.03));
+      arm.put(Dark, upright(0.05, 0.08, 0.086, t + 0.02, 0, { segments: 10 }));
+      // Its button is out past the plates' edge.
+      arm.put(Pad, upright(0.17, 0.06, 0.15, -0.58, 0, { segments: 20, bevel: 0.04 }));
+      arm.put(Lever, block(t + 0.72, 0.06, -0.24, 0.8, 0.1, 0.24, 0.01)).put(Paint.Brass, block(-0.35, 0.1, -0.2, 0.3, 0.14, 0.2, 0.01), upright(0.05, 0.14, 0.17, -0.18, 0, { segments: 10 }), upright(0.05, 0.14, 0.17, 0.14, 0, { segments: 10 }));
+      for (const z of [-0.17, 0.17]) {
+        f.put(Paint.BlackSteel, block(3.9, -0.42, z - 0.12, 4.02, 0.5, z + 0.12, 0.02), block(3.45, 0.44, z - 0.12, 4.02, 0.52, z + 0.12, 0.02)).put(Paint.Zinc, screw(0.13, 0.08).alongX().move(4.02, 0.02, z));
+        f.put(Red, tube(flow([[4.1, -0.05, z], [4.14, -0.2, z], [4.12, -0.5, z * 0.9]], 3), 0.085, 10));
+      }
+      f.spring = new Piece(f).put(Paint.Copper, coil(0.11, 0.022, 1, 5, 14).alongY());
+      return Object.assign(f, { arm, lamp, tip });
+    }
+
+    // The cables from the crosshead to the frame, each in short pieces.
+    buildCables() {
+      const piece = new Piece().put(Braid, disc(1, 0, 1, { bevel: 0, segments: 12 }).alongX());
+      // Round once it is stretched: only its length is in proportion.
+      piece.shapes.get(Braid).map(([x, y, z]) => [x / Inch, y * 0.27, z * 0.27]);
+      this.cables = [0, 1, 2].map((k) => ({ k, parts: Array.from({ length: 24 }, () => { const p = new Piece(this.fine); p.shapes = piece.shapes; return p; }) }));
+      new Piece(this.root).put(FramePaint, block(5.6, Anchor[1] - 0.6, Anchor[2] - 0.6, 6.9, Anchor[1] + 0.6, Anchor[2] + 0.55, 0.06));
+      this.hung = NaN;
+    }
+    hangCables(y) {
+      if (abs(y - this.hung) < 0.004) return;
+      this.hung = y;
+      for (const { k, parts } of this.cables) {
+        const a = [-5.9 + 0.62 * k, y - 6.9, 2.6 + 0.15 * k], b = [Anchor[0] - 0.05, Anchor[1] + 0.3 - 0.62 * k * 0.4, Anchor[2] - 0.35 + 0.5 * k * 0.5];
+        const flat = hypot(b[0] - a[0], b[2] - a[2]), points = hang(flat, b[1] - a[1], 20.6 + 0.35 * k, parts.length).map(([x, up]) => [a[0] + ((b[0] - a[0]) * x) / flat, a[1] + up, a[2] + ((b[2] - a[2]) * x) / flat]);
+        // A little into the next one, so that no gap shows at the bends.
+        parts.forEach((p, i) => { const [u, v] = [points[i], points[i + 1]]; p.span(u, v.map((q, d) => q + 0.06 * (q - u[d]))); });
+      }
+    }
+
+    // Everything where the selector has it.
+    pose(s, live, eye) {
+      // From afar the small parts are not worth drawing. Its cap is off while
+      // looking down from over it.
+      const [x, up, z] = this.stands, aside = hypot(eye[0] - x, eye[2] - z), over = eye[1] - up - this.top * Inch;
+      this.fine.visible = hypot(aside, over) < 9;
+      this.cap.visible = !(over > 0 && over > 1.2 * aside);
+      const turn = s.angle, y = Lowest - Press / Inch + s.height / Inch;
+      this.level = y;
+      this.shaft.stand(0, 0, 0, turn);
+      this.gear.stand(0, Axle, 0, turn);
+      this.axle.roll(0, Axle, 0, turn);
+      this.wheel.roll(Wheel.x, Axle, 0, turn);
+      this.plates.forEach((p, j) => p.stand(0, this.at[j], 0, s.facing(j) - s.angle));
+      const past = s.x / Inch, mod = (a, b) => ((a % b) + b) % b;
+      this.tape.forEach((t, k) => t.at(Wheel.x, mod(k ? -past : past, 1), k ? -Wheel.r - 0.05 : Wheel.r + 0.05));
+      this.chain.forEach((c, k) => c.at(Chain[0], mod(k ? s.height / Inch : -s.height / Inch, 1) - 0.5, Chain[1 + k]));
+      this.crosshead.at(0, y);
+      this.ring.at(0, s.ring.up / Inch);
+      s.fingers.forEach((f, i) => {
+        const p = this.fingers[i], bend = f.bend / Inch, tilt = -Math.asin(Math.max(-0.5, Math.min(0.5, bend / (Pivot - p.tip))));
+        p.stand(0, thread(f.at - PieSelector.Level), 0, f.at);
+        p.arm.at(Pivot, 0.12, 0, tilt);
+        // The spring under the arm's tail is squeezed as its tip is lifted.
+        const tail = Math.max(0.05, 0.28 + 0.4 * sin(tilt));
+        p.spring.local = [1, 0, 0, 0, 0, tail, 0, 0, 0, 0, 1, 0, (Pivot + 0.4) * Inch, -0.16 * Inch, 0, 1];
+        light(p.lamp, live && f.closed);
+      });
+      s.brushes.forEach((b, i) => {
+        const p = this.brushes[i];
+        p.at(Column(p.column), Bars + (b.off * PieSelector.Pitch) / Turn / Inch);
+        light(p.lamp, live && b.closed);
+        this.contacts.forEach((row, j) => light(row[i].lamp, live && b.floor === j));
+      });
+      if (this.fine.visible) this.hangCables(y);
+    }
+
+    // From its own inches to where that is in the building.
+    beyond(x, y, z) { const c = cos(this.turn), s = sin(this.turn), [ox, oy, oz] = this.stands; return [ox + (x * c + z * s) * Inch, oy + y * Inch, oz + (z * c - x * s) * Inch]; }
+
+    // Its places to be seen from: the whole of it, and close to the ring, which
+    // goes up and down with it.
+    places() {
+      const { turn } = this;
+      return {
+        selector: { at: this.beyond(-0.6, (this.top + 9) / 2, 0), wide: 0.3, high: ((this.top + 4) / 2) * Inch, turn: turn + 0.13, rise: 0.27 },
+        ring: { at: this.beyond(-0.4, this.level - 0.3, 0.3), wide: 0.135, high: 0.11, turn: turn + 0.2, rise: 0.52, rides: 'selector' },
+      };
+    }
+
+    // The names of its parts: of the whole, or close to the ring, of its
+    // fingers, or behind it of the brushes.
+    labels(lift, [, ty], distance, eye) {
+      const { selector: s } = lift, { stuck, magnet } = lift.works.settings, y = this.level, up = s.ring.up / Inch, near = distance < 0.9, [ox, , oz] = this.stands;
+      const back = (eye[0] - ox) * sin(this.turn) + (eye[2] - oz) * cos(this.turn) < 0, low = (ty - this.stands[1]) / Inch < 16;
+      const list = [], name = (text, x, v, z, tone) => list.push({ text, at: this.beyond(x, v, z), tone }), made = (on) => (on ? 'made' : undefined);
+      const ring = magnet ? 'ring’s magnet: open' : `ring’s magnet: ${lift.contacts.RM ? 'holding' : 'let go'}`, wrong = magnet ? 'open' : made(lift.contacts.RM);
+      if (near && back) {
+        s.brushes.forEach((b) => name(`${b.id}, ${b.name.toLowerCase()}`, Column(b.column), y + Bars + (b.off * PieSelector.Pitch) / Turn / Inch, -5.65, made(b.closed)));
+        name('floor bar', -9.4, this.at[s.near] - Press / Inch + Bars, -6.1);
+      } else if (near && !low) {
+        s.fingers.forEach((f) => { const [x, z] = round(f.at, 3.2), dirty = f.id === 'UL' && lift.works.settings.finger; name(`${f.id}, ${f.name.toLowerCase()}${dirty ? ': dirty' : ''}`, x, y + up + 0.15, z, dirty ? 'open' : made(f.closed)); });
+        const [x, z] = round(s.facing(s.near), 1.9);
+        name(`${Elevator.Names[s.near]} floor’s plate`, x, this.at[s.near], z);
+        name(ring, Coil, y - 4.8, 0.85, wrong);
+      } else {
+        name('pie plates, one for each floor', 1.6, this.at[this.at.length - 1] - 0.2, 0);
+        name(stuck ? 'ring of fingers: stuck up' : `ring of fingers: ${s.ring.up > PieSelector.Lift / 2 ? 'up' : 'down'}`, 2.8, y + up - 0.9, 1, stuck ? 'open' : undefined);
+        name(ring, Coil, y - 4.8, 0.85, wrong);
+        name('guide tube', Tube[0], y + 3.5 > this.top - 1 ? y - 9.5 : y + 3.5, Tube[1] + 0.7);
+        name('chain', Chain[0], Table + 3, Chain[2] + 0.2);
+        name('dial', -2, Dial, 2.4);
+        name('tape wheel', Wheel.x, Axle + 5, 5);
+        name('tape, to the car', Wheel.x, 2.2, Wheel.r);
+        name('bevel gears', -0.4, Axle + 0.6, 1);
+        name('crosshead', Tube[0], y - 5, Tube[1] + 1.2);
+        name('floor bars and brushes', -5, y - 3.2, -4.6);
+      }
+      return list;
+    }
+  };
+})();
+</script>
+<script>
+'use strict';
+
+// The screw drive selector drawn, in inches: x to the right, y up, z toward
+// whoever is looking at its front. The lead screw stands at x = 0, z = 0. It is
+// laid out from videos of real ones, and stands in the controller, with the two
+// contactors that run its motor under it.
+const ScrewDrawing = (() => {
+  const { plate, lathe, tube, Shape } = Shapes;
+  const { Paint, letters } = Look;
+  const { Piece, upright, across, deep, block, round, flow, screw, slot, hex, light } = Pieces;
+  const { Molded, Polished, Lever, Engraved, Dark } = Pieces.Paints;
+  const { cos, sin, PI, max, exp } = Math;
+  const { Inch } = Traction, S = ScrewSelector;
+  const Degree = PI / 180;
+
+  // ---- Where things stand. ----
+
+  // Up from under its lower casting: the first floor's followers, and where the
+  // screw comes out of that. The rest goes by how many floors there are.
+  const Step = S.Spacing / Inch, First = 4.3, Low = 2;
+  const Tip = 1.6, Point = S.Point / Inch, Head = S.Head / Inch, Reach = S.Reach / Inch;
+  const Button = Tip + Head - Reach;         // the middle of a follower's head, at rest
+  const Rods = 0.475, Front = 0.86, Back = -2.1, Touch = -0.55;
+  const Panel = -3.62;                       // the controller's, behind it
+  const Leaves = [2.67, 3.47, 4.27, 5.07];
+
+  // ---- Paints. ----
+
+  const Green = { color: [0.05, 0.068, 0.066], rough: 0.46 };
+  const GreenCast = { color: [0.062, 0.084, 0.082], rough: 0.5, metal: 0.1 };
+  const Guide = { color: [0.022, 0.036, 0.031], rough: 0.5 };
+  const Strip = { color: [0.33, 0.32, 0.3], metal: 0.9, rough: 0.55 };
+  const ScrewSteel = { color: [0.27, 0.22, 0.19], metal: 1, rough: 0.4 };
+  const Thread = { color: [0.5, 0.44, 0.39], metal: 1, rough: 0.34 };
+  const Bronze = { color: [0.36, 0.21, 0.1], metal: 0.9, rough: 0.45 };
+  const CamMetal = { color: [0.42, 0.4, 0.3], metal: 0.85, rough: 0.48 };
+  const CamEdge = { color: [0.6, 0.58, 0.5], metal: 1, rough: 0.34 };
+  const BarPaint = { color: [0.42, 0.41, 0.37], rough: 0.55 };
+  const TapeGreen = { color: [0.012, 0.085, 0.05], rough: 0.35 };
+  const Rod = { color: [0.042, 0.043, 0.048], rough: 0.4 };
+  const Leaf = { color: [0.27, 0.26, 0.24], metal: 1, rough: 0.45 };
+  const Lug = { color: [0.72, 0.72, 0.7], metal: 1, rough: 0.3 };
+  const Wire = { color: [0.055, 0.054, 0.056], rough: 0.8 };
+  const MotorBlack = { color: [0.024, 0.025, 0.028], rough: 0.3 };
+  const Name = { color: [0.36, 0.36, 0.34], metal: 0.5, rough: 0.5 };
+  const SwitchGray = { color: [0.28, 0.29, 0.3], rough: 0.5 };
+  const silver = () => ({ color: [0.78, 0.77, 0.74], metal: 1, rough: 0.25, glow: 0 });
+
+  // The other side of it, as in a mirror.
+  const mirror = (shape) => {
+    const f = ([x, y, z]) => [-x, y, z], s = new Shape().add(shape);
+    s.map(f, f);
+    for (let k = 0; k < s.faces.length; k += 3) [s.faces[k + 1], s.faces[k + 2]] = [s.faces[k + 2], s.faces[k + 1]];
+    return s;
+  };
+
+  return class ScrewDrawing {
+    static Button = Button;
+    // How tall it is with so many floors, in inches.
+    static tall(floors) { return 18.9 + Step * (floors - 1); }
+
+    // For this selector, stood here on the controller's panel: the middle of its
+    // foot.
+    constructor(parent, { last }, [x, y, face]) {
+      this.stands = [x, y, face - Panel * Inch];
+      this.root = new Piece(parent).stand(x / Inch, y / Inch, face / Inch - Panel);
+      this.fine = new Piece(this.root);
+      this.at = Array.from({ length: last + 1 }, (_, j) => First + Step * j);
+      this.high = this.at[last] + 4.3;         // where the screw goes into the upper casting
+      this.tall = ScrewDrawing.tall(last + 1);
+      this.level = First;
+      this.time = 0;
+      this.buildFrame();
+      this.buildMotor();
+      this.buildScrew();
+      this.buildBanks();
+    }
+
+    // The two castings that hold it, each on a bar across the panel, and what
+    // stands between them.
+    buildFrame() {
+      const f = new Piece(this.root), { high: High } = this;
+      for (const m of [(s) => s, mirror]) {
+        for (const [y0, y1] of [[High + 0.9, High + 2.6], [0.3, 1.9]]) {
+          f.put(Green, m(block(2, y0, -1.6, 7.4, y1, -1.35)), m(block(6.9, y0, Panel, 7.4, y1, -1.6)));
+          // The castings' ears and their bolts.
+          f.put(GreenCast, m(block(1.4, y0 - 0.1, -1.35, 3.9, y1, -0.7, 0.12))).put(Paint.Zinc, m(hex(0.32, 0.24).move(3.3, (y0 + y1) / 2, -0.7)), ...[y0 + 0.3, y1 - 0.3].map((y) => m(hex(0.2, 0.14).move(7.1, y, -1.35))));
+        }
+        // The plates each side that the rods run through, and those behind that
+        // carry the contacts.
+        f.put(Strip, m(block(2.2, 1.4, -3.2, 2.32, High + 1, 0.5, 0.01)), m(block(5.75, 1.4, -3.3, 5.87, High + 1, -1.85, 0.01)));
+        f.put(Guide, m(block(1.08, 1.6, -0.75, 1.3, High + 0.4, 0.12)));
+      }
+      f.put(GreenCast, upright(2.3, High + 0.6, High + 3.1, 0, -0.1, { bevel: 0.16, segments: 48 }), upright(1.05, High, High + 0.7, 0, -0.1, { bevel: 0.05 }),
+            upright(2.05, 0, 1.7, 0, -0.1, { bevel: 0.16, segments: 48 }), upright(1.05, 1.6, Low, 0, -0.1, { bevel: 0.05 }));
+      f.put(Dark, block(-0.55, High + 1.35, 2.1, 0.55, High + 2.35, 2.205, 0.01));
+      // The bar with the floors marked on it, before the screw and between the
+      // cams.
+      f.put(BarPaint, block(-0.375, 1.4, 0.8, 0.375, High + 0.62, 1.14));
+      for (const y of [High + 0.32, 1.75]) f.put(Paint.Zinc, screw(0.17, 0.09).move(0, y, 1.14)).put(Dark, slot(0.17, 0.09).turnZ(0.5).move(0, y, 1.14));
+      this.at.forEach((y, j) => f.put(TapeGreen, block(-0.385, y - 0.2, 1.12, 0.385, y + 0.2, 1.15, 0.003)).put(Engraved, letters(String(j + 1), 0, y, 0.25, 1.15, 1.157)));
+    }
+
+    // The motor that steps it, on top.
+    buildMotor() {
+      const m = new Piece(this.root), M = this.high + 3.1;
+      m.put(GreenCast, upright(3, M, M + 0.8, 0, -0.1, { bevel: 0.2, segments: 56 }), upright(2.5, M + 0.8, M + 1.3, 0, -0.1, { bevel: 0.15, segments: 48 }));
+      for (let k = 0; k < 6; ++k) { const [x, z] = round((30 + 60 * k) * Degree, 2.72); m.put(Paint.Zinc, upright(0.16, M + 0.75, M + 0.95, x, z - 0.1, { segments: 6 })); }
+      m.put(MotorBlack, upright(1.95, M + 1.3, M + 6.5, 0, -0.1, { bevel: 0.12, segments: 56 }), upright(1.8, M + 6.5, M + 7.2, 0, -0.1, { bevel: 0.3, segments: 48 }), upright(2.02, M + 1.6, M + 1.95, 0, -0.1, { bevel: 0.05, segments: 56 }), upright(2.02, M + 5.9, M + 6.25, 0, -0.1, { bevel: 0.05, segments: 56 }));
+      // Its plate, bent round it, with nothing on it that can be read.
+      const bent = (x0, x1, y0, y1, r) => plate([...Array.from({ length: 9 }, (_, k) => { const x = x0 + ((x1 - x0) * k) / 8; return [Math.sqrt(r * r - x * x) - 0.1, x]; }), ...Array.from({ length: 9 }, (_, k) => { const x = x1 + ((x0 - x1) * k) / 8; return [Math.sqrt(1.9 * 1.9 - x * x) - 0.1, x]; })], y0, y1, { bevel: 0.002 }).alongY();
+      m.put(Name, bent(-1, 1, M + 2.9, M + 5.1, 1.975));
+      for (let k = 0; k < 6; ++k) m.put(Paint.DialInk, bent(-0.85, k % 3 === 1 ? 0.4 : 0.8 - 0.2 * (k % 2), M + 4.6 - 0.29 * k, M + 4.67 - 0.29 * k, 1.982));
+      // Its leads, in through the panel.
+      m.put(SwitchGray, block(1.6, M + 2.7, -1.1, 2.7, M + 4.3, 0.6, 0.1));
+      m.put(Wire, tube(flow([[2.6, M + 3, -0.2], [3.4, M + 2.7, -0.4], [4.7, M + 1.6, -1.8], [5.4, M + 0.8, -2.8], [5.7, M + 0.5, Panel - 0.1]]), 0.13, 8));
+    }
+
+    // The screw, and the carriage on it with its cams.
+    buildScrew() {
+      const s = (this.screw = new Piece(this.root)), { high: High } = this, lead = Step / S.Turns, turns = (High - Low + 0.2) / lead, steps = Math.ceil(turns * 14);
+      s.put(ScrewSteel, upright(0.5, Low - 0.6, High + 0.4, 0, 0, { segments: 32 }));
+      // A right-hand thread: it climbs counterclockwise, seen from above.
+      for (let k = 0; k < S.Starts; ++k) s.put(Thread, tube(Array.from({ length: steps + 1 }, (_, i) => { const a = (2 * PI * turns * i) / steps, [x, z] = round(a + (2 * PI * k) / S.Starts, 0.495); return [x, Low - 0.1 + (lead * a) / 2 / PI, z]; }), 0.046, 6));
+
+      const c = (this.carriage = new Piece(this.root));
+      c.put(Bronze, block(-1, -1.35, -0.6, 1, 1.35, 0.74, 0.08), upright(0.8, 1.3, 1.45, 0, 0), upright(0.8, -1.45, -1.3, 0, 0));
+      const outline = [[0.44, -1.2], [Tip + Point - 1.2, -1.2], [Tip, -Point], [Tip, Point], [Tip + Point - 1.2, 1.2], [0.44, 1.2]];
+      const pocket = [[0.54, -1.08], [1.5, -0.12], [1.5, 0.12], [0.54, 1.08]];
+      for (const m of [(q) => q, mirror]) {
+        c.put(CamMetal, m(plate(outline, 0.74, 0.96, { bevel: 0.01 }))).put(CamEdge, m(plate(outline, 0.96, 1.09, { holes: [pocket], bevel: 0.015 })));
+        c.put(CamMetal, m(deep(0.41, 0.94, 1.1, 0.95, 0)));
+        c.put(Paint.Bright, m(deep(0.35, 1.1, 1.15, 0.95, 0)), m(screw(0.24, 0.12).move(0.95, 0, 1.15))).put(Dark, m(slot(0.24, 0.12).turnZ(0.6).move(0.95, 0, 1.15)));
+      }
+    }
+
+    // A follower each side for every floor, and what is on its two rods.
+    buildBanks() {
+      const fixed = new Piece(this.root), dome = [...Array.from({ length: 9 }, (_, k) => [Head * sin((k * PI) / 16), -Head * cos((k * PI) / 16)]), [Head, 0.02], [0.2, 0.06], [0, 0.06]];
+      const sleeve = lathe([[0, 0], [0.17, 0], [0.17, 0.07], [0.148, 0.1], [0.148, 0.62], [0.17, 0.65], [0.17, 0.73], [0, 0.73]], 18).alongX();
+      this.banks = [-1, 1].map((side) => this.at.map((y, j) => {
+        const m = side > 0 ? (s) => s : mirror, rods = new Piece(this.fine), leaves = new Piece(this.fine), lamps = [silver(), silver()];
+        rods.put(Paint.Bright, m(lathe(dome, 28).alongX().move(Button, 0, 0.92))).put(Lever, m(block(Button + 0.05, -0.74, 0.62, Button + 0.17, 0.74, 1.14, 0.02)));
+        [Rods, -Rods].forEach((up, k) => {
+          rods.put(Lever, m(across(0.07, Button + 0.1, 5.98, up, Front, { segments: 10, bevel: 0.01 })), m(hex(0.13, 0.08).alongX().move(Button + 0.17, up, Front)));
+          for (let n = 0; n < 5; ++n) rods.put(Rod, m(new Shape().add(sleeve).move(1.92 + 0.8 * n, up, Front)));
+          fixed.put(Paint.Nylon, m(block(2.05, y + up - 0.24, -0.1, 2.2, y + up + 0.24, 0.5, 0.02)));
+          fixed.put(Molded, m(block(2.45, y + up - 0.21, -2.5, 5.75, y + up + 0.21, Back + 0.05)));
+          Leaves.forEach((x, n) => {
+            leaves.put(Leaf, m(block(x - 0.014, up - 0.17, Back, x + 0.014, up + 0.17, Front + 0.12, 0.004)));
+            leaves.put(lamps[k], m(across(0.075, x + 0.01, x + 0.055, up, Touch, { segments: 12, bevel: 0.01 })));
+            // Its tip is taller than the rod before it, to be seen past it.
+            fixed.put(Leaf, m(block(x + 0.225, y + up - 0.15, Back, x + 0.25, y + up + 0.15, Touch - 0.4, 0.004))).put(lamps[k], m(block(x + 0.225, y + up - 0.27, Touch - 0.4, x + 0.25, y + up + 0.27, Touch + 0.2, 0.004)));
+            fixed.put(lamps[k], m(across(0.075, x + 0.18, x + 0.226, y + up, Touch, { segments: 12, bevel: 0.01 })));
+            fixed.put(Lug, m(block(x - 0.07, y + up - 0.06, -3.05, x + 0.07, y + up + 0.06, -2.48, 0.01)));
+            // Two of the four are wired from here.
+            if (n % 2) fixed.put(Wire, m(tube(flow([[x, y + up, -3], [x + 0.25, y + up - 0.05, -3.35], [6.1, y + up - 0.3, -3.3 + 0.1 * k], [6.55 + 0.09 * ((j + n) % 5), y + up - 1, -2.75 + 0.14 * ((j + k) % 4)]], 4), 0.048, 6)));
+          });
+        });
+        return { side, rods, leaves, lamps };
+      }));
+      // The wires, laced up behind them, and in through the panel.
+      const top = this.at[this.at.length - 1];
+      for (const m of [(s) => s, mirror]) {
+        for (let k = 0; k < 9; ++k) { const x = 6.55 + 0.12 * (k % 4), z = -2.75 + 0.17 * Math.floor(k / 2); fixed.put(Wire, m(tube(flow([[x, top + 1.6 - 0.35 * k, z], [x + 0.06 * sin(k), 0.7 * top, z], [x - 0.05 * cos(k), 0.4 * top, z + 0.05], [x, 2.6, z], [x - 0.05, 2.1 - 0.06 * k, z - 0.4], [x - 0.1, 1.6, Panel - 0.1]]), 0.075, 7))); }
+        for (let y = 3.4; y < top + 1; y += 3.8) fixed.put(Molded, m(block(6.42, y - 0.07, -2.9, 7.05, y + 0.07, -1.95, 0.05)));
+      }
+    }
+
+    // Everything where the selector has it, at this time.
+    pose(s, live, eye, time) {
+      const y = First + s.height / Inch, past = time - this.time, [x, up, z] = this.stands;
+      this.time = time;
+      // What is looked at follows the carriage without its jerk.
+      this.level = past > 0 && past < 0.5 ? y + (this.level - y) * exp(-past / 0.16) : past ? y : this.level;
+      this.screw.stand(0, 0, 0, s.angle);
+      this.carriage.at(0, y);
+      // From afar the small parts are not worth drawing.
+      this.fine.visible = Math.hypot(eye[0] - x, eye[1] - up - 0.4, eye[2] - z) < 9;
+      if (!this.fine.visible) return;
+      for (const bank of this.banks) bank.forEach(({ side, rods, leaves, lamps }, j) => {
+        const over = s.over(j);
+        rods.at((side * over) / Inch, this.at[j]);
+        // Each leaf bends over from where it is held at the back.
+        const lean = (side * over) / Inch / (Front - Back);
+        leaves.local = [1, 0, 0, 0, 0, 1, 0, 0, lean, 0, 1, 0, -lean * Back * Inch, this.at[j] * Inch, 0, 1];
+        light(lamps[0], live && over > S.Throw);
+        light(lamps[1], live && over > (side < 0 ? S.Throw : S.Stop));
+      });
+    }
+
+    // From its own inches to where that is in the building.
+    beyond(x, y, z) { const [ox, oy, oz] = this.stands; return [ox + x * Inch, oy + y * Inch, oz + z * Inch]; }
+
+    // Its places to be seen from: the whole of it, and close to the carriage,
+    // which goes up and down.
+    places() {
+      return {
+        selector: { at: this.beyond(0, this.tall / 2 - 0.6, 0), wide: 0.24, high: (this.tall / 2 + 1.4) * Inch, turn: 0.3, rise: 0.12 },
+        carriage: { at: this.beyond(0, this.level, 0.9), wide: 0.125, high: 0.08, turn: 0.14, rise: 0.16, rides: 'selector' },
+      };
+    }
+
+    // The names of its parts: of the whole, or close to the carriage.
+    labels(lift, distance) {
+      const { selector: s } = lift, { screw } = lift.works.settings, { SNU, SND } = lift.contacts, y = First + s.height / Inch, j = s.floor, over = s.over(j) / Inch, { at: At } = this;
+      const list = [], name = (text, x, v, z, tone) => list.push({ text, at: this.beyond(x, v, z), tone }), made = (on) => (on ? 'made' : undefined);
+      const motor = screw ? 'its motor: open' : `its motor: ${SNU ? 'up a floor' : SND ? 'down a floor' : 'stopped'}`, running = screw ? 'open' : made(SNU || SND);
+      if (distance < 0.8) {
+        const next = j < s.last ? j + 1 : j - 1, low = j > s.last / 2;
+        name('cam', 1, y - 0.5, 1.1);
+        name('lead screw', 0.5, y + (low ? -2.3 : 2.3), 0.15);
+        name('floor bar', 0, y + (low ? -2.85 : 2.85), 1.14);
+        name('carriage', 0.7, y + 1.3, 0.7);
+        name('follower', -Button - s.over(next) / Inch, At[next], 1.1);
+        name(`${Elevator.Names[j]} floor’s contacts`, -4.6 - over, At[j] + Rods, Front, made(s.over(j) > S.Throw));
+        name(`${Elevator.Names[j]} floor’s screw stop`, 4.6 + over, At[j] - Rods, Front, made(s.over(j) > S.Stop));
+      } else {
+        name(motor, -1.4, this.high + 8.4, 1.2, running);
+        name('lead screw', 0.4, y > this.high / 2 ? 2.9 : this.high - 0.8, 0.4);
+        name('carriage, with its cams', -0.9, y, 1.1);
+        name('followers and contacts, a pair for each floor', -4.4, At[j ? 0 : 1], Front);
+        name('floor bar', 0, y > this.high / 2 ? 1.75 : this.high + 0.3, 1.14);
+      }
+      return list;
+    }
+  };
+})();
 </script>
 <script>
 'use strict';
@@ -9943,18 +11136,16 @@ class Building extends Hoistway {
   // From the top landing to the roof.
   static Headroom = 3.69;
 
-  // The cam on the car is as long as a floor's switch is to be made for, coming
-  // up to it, standing there and going on.
-  static Cam = [0.3, 0.3 + 2 * Lift.Marks.FloorReach];
-
-  // For this elevator: its hydraulics, its controller, and a tape if it has one.
-  constructor(kind, { works, controller, tape = null } = new Lift(kind.key)) {
-    super(kind, { works, marks: Lift.Marks, pit: Building.Pit, top: works.rise + Building.Headroom, ground: works.cylinderFoot - 0.35, clear: [0.16, 0.16], cam: Building.Cam, controller, tape });
+  // For this elevator: its hydraulics, its controller, where its vanes and
+  // switches are, and a tape if it has one. The cam on the car is as long as a
+  // floor's switch is to be made for, coming up to it, standing there and going on.
+  constructor(kind, { works, controller, marks, tape = null, ends = null } = new Lift(kind.key)) {
+    super(kind, { works, marks: { ...marks, ends }, pit: Building.Pit, top: works.rise + Building.Headroom, ground: works.cylinderFoot - 0.35, clear: [0.16, 0.16], cam: [0.3, 0.3 + marks.UpReach + marks.DownReach], controller, tape });
   }
 
   terminalSwitches() {
     if (this.tape) {
-      const { rise } = this.works, { Limit, FinalLimit } = this.marks, { up, down, emergency } = HydroComputerLift.Ends;
+      const { rise } = this.works, { Limit, FinalLimit, ends: { up, down, emergency } } = this.marks;
       return [['upTerminal', rise - up, 'up terminal slowdown, UT'], ['upEmergency', rise - emergency, 'up emergency slowdown, UTS'], ['upLimit', rise + Limit, 'up limit, UN', 0.018], ['topFinal', rise + FinalLimit, 'final limit', -0.018],
               ['downTerminal', down, 'down terminal slowdown, DT'], ['downEmergency', emergency, 'down emergency slowdown, DTS', 0.018], ['downLimit', -Limit, 'down limit, DN', -0.018]];
     }
@@ -9962,8 +11153,8 @@ class Building extends Hoistway {
     // car comes up to it or down, and is made while the cam is on it.
     const { rise } = this.works, { marks, floors } = this, open = true;
     return [['upSlow', rise - marks.UpTerminal, 'up terminal slowdown'], ['upLimit', rise + marks.Limit, 'up limit', 0.018], ['topFinal', rise + marks.FinalLimit, 'final limit', -0.018],
-            ...floors.slice(1).map((floor, k) => [`at${k + 2}`, floor - marks.FloorReach, `${Elevator.Names[k + 1]} floor switch`, 0, { open, down: false }]),
-            ['at1', marks.FloorReach, 'first floor switch', 0, { open }], ['downSlow', marks.DownTerminal, 'down terminal slowdown'], ['downLimit', -marks.Limit, 'down limit']];
+            ...floors.slice(1).map((floor, k) => [`at${k + 2}`, floor - marks.UpReach, `${Elevator.Names[k + 1]} floor switch`, 0, { open, down: false }]),
+            ['at1', marks.DownReach, 'first floor switch', 0, { open }], ['downSlow', marks.DownTerminal, 'down terminal slowdown'], ['downLimit', -marks.Limit, 'down limit']];
   }
   madeIn(i, name) { return /^at\d$/.test(name) ? i.at[name[2] - 1] : i[name]; }
 
@@ -9974,7 +11165,7 @@ class Building extends Hoistway {
     if (!this.tape) this.buildSlowdowns();
     this.buildBuffers();
     this.buildJack(H);
-    this.room = new MachineRoom(this.root, left - 0.2, back, behind, this.controller, this.ground);
+    this.room = new MachineRoom(this.root, left - 0.2, back, behind, this.controller, this.ground, this.works.unit);
     this.buildPipe();
     // What to see all of it by, and where the view may go.
     const low = this.ground, wide = right + 0.2 - (this.room.x0 - 0.1);
@@ -10175,9 +11366,10 @@ class Building extends Hoistway {
 // The unit is laid out as such units are, a tank on a frame over the motor and
 // pump. Its tank's size is a Canton unit's; the rest is drawn to suit.
 class MachineRoom {
-  constructor(root, x1, back, behind, controller, ground) {
+  constructor(root, x1, back, behind, controller, ground, unit) {
     const P = Building.Paint, { box } = Shapes;
     this.root = root;
+    this.power = unit;
     this.lamps = {};
     this.x1 = x1;
     this.x0 = x1 - 3.8;
@@ -10231,8 +11423,9 @@ class MachineRoom {
     this.sightAt = [gx, floor + 0.05, gz];
     this.sightFrom = 0.05;
 
-    // The motor, its shaft toward us, and the pump beside it.
-    const m = (this.motorAt = [u - 0.37, 0.335]), p = (this.pumpAt = [u + 0.1, 0.27]), mz = [cz - 0.36, cz + 0.17], r = 0.165;
+    // The motor, its shaft toward us, and the pump beside it: the larger ones a
+    // few frame sizes up, on more belts.
+    const large = this.power.hp > 30, m = (this.motorAt = [u - 0.37, large ? 0.37 : 0.335]), p = (this.pumpAt = [u + 0.1, 0.27]), mz = [cz - (large ? 0.4 : 0.36), cz + 0.17], r = large ? 0.2 : 0.165, g = large ? 1.24 : 1;
     still.put(P.UnitBlue, disc(r, mz[0], mz[1], { bevel: 0.006, segments: 56 }).move(...m),
               lathe([[0, mz[1]], [r - 0.012, mz[1]], [r - 0.03, mz[1] + 0.035], [0.062, mz[1] + 0.055], [0.055, mz[1] + 0.075], [0, mz[1] + 0.075]], 48).move(...m),
               lathe([[0, mz[0]], [0, mz[0] - 0.05], [r - 0.05, mz[0] - 0.05], [r - 0.012, mz[0] - 0.02], [r - 0.012, mz[0]]], 48).move(...m));
@@ -10243,19 +11436,19 @@ class MachineRoom {
     still.put(P.Zinc, box(m[0] - 0.045, m[1] + r + 0.011, cz - 0.14, m[0] + 0.045, m[1] + r + 0.0125, cz - 0.08, 0.0003));
 
     const pz = [cz - 0.2, cz + 0.2];
-    still.put(P.Casting, disc(0.075, pz[0], pz[1], { segments: 40 }).move(...p), ...[[pz[0], pz[0] + 0.03], [pz[1] - 0.03, pz[1]]].map(([a, b]) => disc(0.098, a, b, { segments: 40, bevel: 0.003 }).move(...p)), disc(0.05, pz[1], pz[1] + 0.06, { segments: 32 }).move(...p));
-    for (const z of [pz[0] + 0.05, pz[1] - 0.09]) still.put(P.Casting, box(p[0] - 0.075, 0.145, z, p[0] + 0.075, p[1] - 0.03, z + 0.04, 0.003));
+    still.put(P.Casting, disc(0.075 * g, pz[0], pz[1], { segments: 40 }).move(...p), ...[[pz[0], pz[0] + 0.03], [pz[1] - 0.03, pz[1]]].map(([a, b]) => disc(0.098 * g, a, b, { segments: 40, bevel: 0.003 }).move(...p)), disc(0.05, pz[1], pz[1] + 0.06, { segments: 32 }).move(...p));
+    for (const z of [pz[0] + 0.05, pz[1] - 0.09]) still.put(P.Casting, box(p[0] - 0.075 * g, 0.145, z, p[0] + 0.075 * g, p[1] - 0.03, z + 0.04, 0.003));
     still.put(P.GrayPaint, box(p[0] - 0.11, 0.12, cz - D + 0.05, p[0] + 0.11, 0.145, cz + D - 0.05));
-    for (let k = 0; k < 6; ++k) still.put(P.Zinc, disc(0.007, pz[1], pz[1] + 0.008, { segments: 6 }).move(p[0] + 0.085 * cos((k * PI) / 3), p[1] + 0.085 * sin((k * PI) / 3)));
+    for (let k = 0; k < 6; ++k) still.put(P.Zinc, disc(0.007, pz[1], pz[1] + 0.008, { segments: 6 }).move(p[0] + 0.085 * g * cos((k * PI) / 3), p[1] + 0.085 * g * sin((k * PI) / 3)));
 
-    // Sheaves in the ratio the pump is belted at, and three belts.
-    const rm = 0.103, rp = rm / Hydraulics.Belting, sz = cz + 0.3, lanes = [0.012, 0.031, 0.05], wide = 0.062;
+    // Sheaves in the ratio the pump is belted at, and three belts, or five.
+    const rm = large ? 0.122 : 0.103, rp = rm / Hydraulics.Belting, sz = cz + 0.3, lanes = Array.from({ length: large ? 5 : 3 }, (_, k) => 0.012 + 0.019 * k), wide = lanes[lanes.length - 1] + 0.012;
     const sheave = (part, radius, shaftFrom) => {
       const rim = [[0.8 * radius, 0], [radius + 0.004, 0]];
       for (const l of lanes) rim.push([radius + 0.004, l - 0.0075], [radius - 0.007, l - 0.004], [radius - 0.007, l + 0.004], [radius + 0.004, l + 0.0075]);
       rim.push([radius + 0.004, wide], [0.8 * radius, wide], [0.8 * radius, 0]);
-      part.put(P.Casting, lathe(rim, 56, 0.2), plate(circle(0, 0, 0.82 * radius, 48), 0.022, 0.04, { holes: [0, 1, 2, 3].map((k) => circle(0.53 * radius * cos((k * PI) / 2 + 0.4), 0.53 * radius * sin((k * PI) / 2 + 0.4), 0.17 * radius, 18)) }), disc(0.034, 0.004, 0.058, { segments: 32 }));
-      part.put(P.Bright, disc(0.021, shaftFrom, 0.072, { segments: 28 }));
+      part.put(P.Casting, lathe(rim, 56, 0.2), plate(circle(0, 0, 0.82 * radius, 48), 0.022, 0.04, { holes: [0, 1, 2, 3].map((k) => circle(0.53 * radius * cos((k * PI) / 2 + 0.4), 0.53 * radius * sin((k * PI) / 2 + 0.4), 0.17 * radius, 18)) }), disc(0.034, 0.004, wide - 0.004, { segments: 32 }));
+      part.put(P.Bright, disc(0.021, shaftFrom, wide + 0.01, { segments: 28 }));
       part.put(P.Tag, box(0.86 * radius, -0.004, wide - 0.0002, radius + 0.002, 0.004, wide + 0.0008, 0.0002));
     };
     this.motorSheave = new Part(this.root);
@@ -10281,7 +11474,7 @@ class MachineRoom {
       return on(m, rm, down - (s - run) / rm);
     };
     this.beltRatio = rp;
-    this.chalk = [0, 1, 2].map(() => new Part(this.root).put(P.WhitePlastic, box(0.0012, -0.009, sz + lanes[2] - 0.0045, 0.0026, 0.009, sz + lanes[2] + 0.0052, 0.0002)));
+    this.chalk = [0, 1, 2].map(() => new Part(this.root).put(P.WhitePlastic, box(0.0012, -0.009, sz + wide - 0.0165, 0.0026, 0.009, sz + wide - 0.0068, 0.0002)));
 
     // The suction from the tank, and the discharge round to the valve.
     const v = (this.valveAt = [u + 0.43, 0.5]), vz = [cz + 0.27, cz + 0.41];
@@ -10468,7 +11661,7 @@ class MachineRoom {
     add('oil tank', [u + 0.2, 1.42, cz + 0.49]);
     add('oil', [u - 0.2, this.tankFloor + 0.8 * y.oilLevel, cz + 0.48]);
     add('sight glass', [this.sightAt[0], this.sightAt[1] + 0.3, this.sightAt[2]]);
-    add('motor, 30 hp', [this.motorAt[0] - 0.12, this.motorAt[1] + 0.1, cz + 0.17]);
+    add(`motor, ${this.power.hp} hp`, [this.motorAt[0] - 0.12, this.motorAt[1] + 0.1, cz + 0.17]);
     add('screw pump', [this.pumpAt[0] + 0.06, this.pumpAt[1] + 0.04, cz + 0.2]);
     add(y.slipping && y.motor > 5 ? 'V-belts: slipping' : 'V-belts', [this.onBelt(0.25)[0], this.onBelt(0.25)[1], this.sheaveZ + 0.06], y.slipping && y.motor > 5 ? 'open' : undefined);
     add('suction', [this.pumpAt[0], 0.62, cz - 0.06]);
@@ -10500,9 +11693,11 @@ class MachineRoom {
 'use strict';
 
 // The traction elevator's building: a tall hoistway with the counterweight on
-// rails of its own at the left of it, ropes up to the machine room on top, the governor's rope at the right, before each landing the vanes
-// that notch the stepper and slow the car, and in the pit an oil buffer under
-// the car and another under the counterweight.
+// rails of its own at the left of it, ropes up to the machine room on top, the
+// governor's rope at the right, before each landing the vanes that notch the
+// selector and slow the car, or the tape that turns the pie plate one instead,
+// and in the pit an oil buffer under the car and another under the
+// counterweight.
 class TractionBuilding extends Hoistway {
   static Pit = -1.45;
   // From the top landing to under the machine room's floor.
@@ -10512,9 +11707,10 @@ class TractionBuilding extends Hoistway {
   static Hitch = Cab.Height + 0.034 + 0.5;
   static CounterHeight = 2.6;
 
-  // For this elevator: its machinery, its controller, and a tape if it has one.
-  constructor(kind, { works, controller, tape = null } = new TractionLift(kind.key)) {
-    super(kind, { works, marks: TractionLift.Marks, pit: TractionBuilding.Pit, top: works.top + TractionBuilding.Headroom, ground: TractionBuilding.Pit - 1.1, clear: [0.64, 0.34], cam: [-0.3, 2.25], controller, tape });
+  // For this elevator: its machinery, its controller, and either its selector or
+  // the tape its computer reads.
+  constructor(kind, { works, controller, selector, tape = null } = new TractionLift(kind.key)) {
+    super(kind, { works, marks: TractionLift.Marks, pit: TractionBuilding.Pit, top: works.top + TractionBuilding.Headroom, ground: TractionBuilding.Pit - 1.1, clear: [0.64, 0.34], cam: [-0.3, 2.25], controller, tape, floorSelector: tape ? null : selector });
   }
 
   // The machine room's floor, and how high the counterweight hangs with the car
@@ -10545,11 +11741,13 @@ class TractionBuilding extends Hoistway {
     this.buildCounterweight();
     this.buildHitch(mx, mz);
     this.buildSafeties(mz);
-    if (this.tape) this.vanes = [];
-    else this.buildVanes(mz);
+    this.vanes = [];
+    if (this.floorSelector?.vane) this.buildVanes(mz);
+    else if (this.floorSelector) this.selectorTape = { x: cab.x1 + 0.15, z: mz - 0.35, r: Traction.Inch * PieDrawing.Wheel.r };
     this.buildPit(mx, mz);
     this.room = new TractionRoom(this, behind);
     this.buildLines();
+    if (this.selectorTape) this.buildSelectorTape();
     const low = this.ground, high = this.roomFloor + 2.75, { x0, x1 } = this.room;
     this.frame = { middle: [(x0 + x1) / 2, (high + low) / 2], wide: (x1 - x0) / 2 + 0.8, high: (high - low) / 2 + 0.7 };
     this.limits = [[x0 - 0.3, x1 + 0.3], [low, high + 0.4], [-2.5, back + 0.3]];
@@ -10660,7 +11858,7 @@ class TractionBuilding extends Hoistway {
   // The places above or below a landing where a lane's vanes start and end,
   // nearest the ground first.
   vaneAt({ way, slow }, lift) {
-    const at = TractionLift.vanes(lift.works.slowdown)[slow ? 'slow' : 'notch'].map((off) => this.notching.y - way * off);
+    const at = TractionLift.vanes(lift.works.slowdown, lift.selector.vane)[slow ? 'slow' : 'notch'].map((off) => this.notching.y - way * off);
     return at.sort((a, b) => a - b);
   }
 
@@ -10714,6 +11912,37 @@ class TractionBuilding extends Hoistway {
     this.governorRope = new Part(this.root).put(P.Rope, tube(loop(g, room.governorAt[1], this.tension.at[1]), 0.0048, 8));
   }
 
+  // The steel tape that turns the pie plate selector: from an arm on the car's
+  // top up over the wheel in the machine room, down again behind to a weighted
+  // one in the pit, and back up to an arm under the car.
+  buildSelectorTape() {
+    const { box, lathe, disc } = Shapes, P = Hoistway.Paint, { selectorTape: t, pit, cab, car, roomFloor: F } = this, { x, z, r } = t, still = new Part(this.root), wide = 0.0105, y = -1.08;
+    Object.assign(t, { low: y, over: Cab.Height + 0.3, under: -0.36 });
+    const run = (side, y0, y1) => box(x - wide, y0, z + side * (r + 0.0008) - 0.0005, x + wide, y1, z + side * (r + 0.0008) + 0.0005, 0);
+    still.put(P.TapeSteel, run(-1, y, F));
+    t.up = new Part(this.root).put(P.TapeSteel, run(1, 0, 1));
+    t.down = new Part(this.root).put(P.TapeSteel, run(1, 0, 1));
+    // Round the bottom of the wheel in the pit.
+    const bend = Array.from({ length: 24 }, (_, k) => [Math.PI + (Math.PI * k) / 24, Math.PI + (Math.PI * (k + 1)) / 24]);
+    still.put(P.TapeSteel, ...bend.map(([a, b]) => { const at = (q, s) => [z + (r + s) * Math.cos(q), y + (r + s) * Math.sin(q)]; return Shapes.plate([at(a, 0.0003), at(a, 0.0013), at(b, 0.0013), at(b, 0.0003)].map(([p, q]) => [q, p]), x - wide, x + wide, { bevel: 0 }).alongX(); }));
+    t.wheel = new Part(this.root).put(P.Casting, lathe([[0.8 * r, -0.013], [r, -0.013], [r, 0.013], [0.8 * r, 0.013], [0.8 * r, -0.013]], 48, 0.3).alongX(), disc(0.03, -0.022, 0.022).alongX(), box(-0.005, -0.85 * r, -0.014, 0.005, 0.85 * r, 0.014), box(-0.005, -0.014, -0.85 * r, 0.005, 0.014, 0.85 * r));
+    // Its arms, and the weight on them.
+    for (const s of [-1, 1]) still.put(P.GrayPaint, box(x + s * 0.034 - 0.005, pit + 0.12, z - 0.02, x + s * 0.034 + 0.005, y + 0.035, z + 0.02, 0.002));
+    still.put(P.Zinc, disc(0.009, -0.045, 0.045).alongX().move(x, y, z)).put(P.Weight, box(x - 0.06, pit + 0.05, z - 0.1, x + 0.06, pit + 0.13, z + 0.1, 0.006));
+    t.weightAt = [x + 0.05, y, z + 0.1];
+    // The arms on the car.
+    const front = z + r;
+    car.put(P.GrayPaint, box(cab.x1 - 0.09, Cab.Height + 0.03, front - 0.03, cab.x1 - 0.08, t.over + 0.02, front + 0.03, 0.001), box(cab.x1 - 0.09, t.over + 0.012, front - 0.02, x + 0.02, t.over + 0.022, front + 0.02, 0.001),
+            box(cab.x1 - 0.09, t.under - 0.022, front - 0.02, x + 0.02, t.under - 0.012, front + 0.02, 0.001), box(cab.x1 - 0.09, t.under - 0.012, front - 0.03, cab.x1 - 0.08, -0.06, front + 0.03, 0.001));
+    for (const [h, s] of [[t.over, 1], [t.under, -1]]) car.put(P.Zinc, box(x - 0.016, Math.min(h - 0.03 * s, h + 0.05 * s), front - 0.004, x + 0.016, Math.max(h - 0.03 * s, h + 0.05 * s), front + 0.006, 0.001));
+  }
+  poseSelectorTape(h) {
+    const { up, down, wheel, x, z, r, low, over, under } = this.selectorTape, run = (part, from, to) => { part.local = [1, 0, 0, 0, 0, to - from, 0, 0, 0, 0, 1, 0, 0, from, 0, 1]; };
+    run(up, h + over, this.roomFloor);
+    run(down, low, h + under);
+    Hoistway.turnX(wheel, x, low, z, h / r);
+  }
+
   // ---- Where the elevator has it. ----
 
   pose(lift, shown) {
@@ -10754,6 +11983,7 @@ class TractionBuilding extends Hoistway {
       spring.local = [1, 0, 0, 0, 0, top - 0.03 - head, 0, 0, 0, 0, 1, 0, x, head, mz, 1];
     }
     this.tension.wheel.at(...this.tension.at, -y.governorTurn);
+    if (this.selectorTape) this.poseSelectorTape(h);
     for (const lane of this.vanes) {
       const [from, to] = this.vaneAt(lane, lift);
       for (const { floor, part } of lane.strips) part.local = [1, 0, 0, 0, 0, to - from, 0, 0, 0, 0, 1, 0, 0, floor + from, 0, 1];
@@ -10776,6 +12006,7 @@ class TractionBuilding extends Hoistway {
     add('machine', room.machineAt);
     add('controller', room.controllerAt);
     if (this.taped) add('steel tape', [this.taped.x, top - 4.07, this.taped.z]);
+    if (this.selectorTape) add('selector’s tape', [this.selectorTape.x, top - 3.9, this.selectorTape.z + this.selectorTape.r]);
     add(this.tape ? 'SCR drive' : 'motor-generator set', this.tape ? room.drive.at : room.setAt);
     add('buffers', [this.buffers.car.x, -0.8, mz]);
     add('traveling cable', [this.cable.x, (this.cable.from + h - 0.25 - this.cable.length) / 2, this.cable.z]);
@@ -10790,6 +12021,7 @@ class TractionBuilding extends Hoistway {
     add(lift.settings.pitStop ? 'pit stop switch: pushed' : 'pit stop switch', this.pitStopAt, lift.settings.pitStop ? 'open' : undefined);
     add('ladder', this.ladderAt);
     if (this.taped) add('tape’s spring', this.taped.springAt);
+    if (this.selectorTape) add('selector tape’s weight', this.selectorTape.weightAt);
     add('guide shoe rollers', [this.rails[1], h - 0.52, mz]);
     return out;
   }
@@ -10809,7 +12041,7 @@ class TractionBuilding extends Hoistway {
   }
 
   switchLabels(lift, at) {
-    if (this.tape) return super.switchLabels(lift, at);
+    if (!this.vanes.length) return super.switchLabels(lift, at);
     const u = this.notching, x = this.rails[0] - 0.02, out = [...super.switchLabels(lift, at), { text: 'notching and slowdown switches', at: [u.x, lift.h + u.y, u.lanes.slowUp] }];
     for (const lane of this.vanes) {
       const [from, to] = this.vaneAt(lane, lift), way = lane.way > 0 ? 'up' : 'down', middle = (from + to) / 2;
@@ -10819,11 +12051,12 @@ class TractionBuilding extends Hoistway {
   }
   topLabels(lift) {
     const [mx, mz] = this.middle;
-    return [...super.topLabels(lift), { text: 'rope hitch', at: [mx, lift.h + TractionBuilding.Hitch - 0.1, mz + 0.1] }];
+    const t = this.selectorTape;
+    return [...super.topLabels(lift), { text: 'rope hitch', at: [mx, lift.h + TractionBuilding.Hitch - 0.1, mz + 0.1] }, ...(t ? [{ text: 'selector’s tape', at: [t.x, lift.h + t.over + 0.1, t.z + t.r] }] : [])];
   }
 
-  ownLabels(lift, [x, h, z], distance) {
-    if (h > this.roomFloor - 0.25) return this.room.labelsAt(lift, [x, h, z], distance);
+  ownLabels(lift, [x, h, z], distance, eye) {
+    if (h > this.roomFloor - 0.25) return this.room.labelsAt(lift, [x, h, z], distance, eye);
     if (x > this.cab.x1 - 0.45 && distance < 3 && Math.abs(h - lift.h + 0.4) < 0.45) return this.safetyLabels(lift);
     return h < -0.2 ? this.pitLabels(lift) : null;
   }
@@ -10845,8 +12078,10 @@ class TractionBuilding extends Hoistway {
 
 // The machine room over the hoistway: the geared machine with its brake and
 // its motor on beams over the ropes, the governor to the right of it, and past
-// the hoistway the motor-generator set and the controller, with the stepper
-// that counts the floors. Like the rest it is cut away toward us, and has no roof.
+// the hoistway the motor-generator set and the controller. In that is the
+// stepper that counts the floors or the screw drive that does; the pie plate
+// selector stands by itself, its tape's wheel over the car's side. Like the rest
+// it is cut away toward us, and has no roof.
 //
 // The machine is laid out as overhead worm-geared ones are, the worm under the
 // gear and the motor on the end of the worm. Its gears turn as they would mesh,
@@ -10873,6 +12108,8 @@ class TractionRoom {
     // go through it: laid in strips, each broken where a hole is.
     const { deflector: d } = this, holes = [[building.counterX - 0.06, d.x + d.r + 0.05, mz - 0.25, mz + 0.19], [mx - 0.05, mx + 0.05, mz - 0.1, mz + 0.1]];
     for (const s of [-1, 1]) holes.push([g.x + s * g.r - 0.022, g.x + s * g.r + 0.022, g.z - 0.03, g.z + 0.03]);
+    const t = building.selectorTape;
+    if (t) for (const s of [-1, 1]) holes.push([t.x - 0.022, t.x + 0.022, t.z + s * t.r - 0.012, t.z + s * t.r + 0.012]);
     const slab = new Part(root), cuts = [x0, x1, ...holes.flatMap(([a, b]) => [a, b])].sort((a, b) => a - b);
     for (let i = 0; i + 1 < cuts.length; ++i) {
       const [a, b] = [cuts[i], cuts[i + 1]], across = holes.filter(([p, q]) => p < b - 1e-6 && q > a + 1e-6).sort((p, q) => p[2] - q[2]);
@@ -10893,7 +12130,8 @@ class TractionRoom {
       this.buildComputer(x1 - 0.62, controller);
     } else {
       this.buildSet(right + 0.36);
-      this.buildController(x1 - 0.62, controller);
+      this.buildController(x1 - 0.62, controller, building.floorSelector);
+      if (t) this.buildPie(building.floorSelector, t);
     }
     this.disconnect = Hoistway.disconnect(root, x1 - 1.83, F + 1.52, z1, high);
   }
@@ -11086,13 +12324,13 @@ class TractionRoom {
 
   // ---- The controller. ----
 
-  buildController(cx, controller) {
+  buildController(cx, controller, selector) {
     const { box, disc, plate, coil } = Shapes, P = Hoistway.Paint, { z1, floor: F, root } = this, still = new Part(root), { PI } = Math;
     const rows = controller.rows.length, half = 0.48, foot = F + 0.12, top = F + 1.084 + 0.137 * rows, face = z1 + 0.16, left = cx - half - 0.46, aside = cx - half - 0.22;
     this.cabinet = { cx, half, foot, top, face, left };
     // A panel standing on a frame of angle, open in front and behind: the
     // relays and contactors at the right of it, and at the left the meters,
-    // the stepper and the fuses.
+    // the stepper or the screw drive, and the fuses.
     for (const x of [left - 0.012, cx + half + 0.012]) {
       still.put(P.BlackSteel, box(x - 0.02, F, face - 0.045, x + 0.02, top + 0.02, face - 0.005, 0.002), box(x - 0.03, F, z1 + 0.01, x + 0.03, F + 0.012, face + 0.06, 0.002));
       for (const y of [F + 0.7, F + 1.7]) still.put(P.BlackSteel, box(x - 0.015, y, z1, x + 0.015, y + 0.03, face - 0.02));
@@ -11100,13 +12338,17 @@ class TractionRoom {
     still.put(P.PanelWhite, box(left, F + 0.42, face - 0.022, cx + half, top, face, 0.002));
     const first = top - 0.13;
     const small = (i, j) => [cx + (i - 3.5) * 0.107, first - 0.137 * j], big = (i) => [cx - 0.34 + 0.225 * (i % 4), first - 0.137 * (rows - 1) - 0.165 - 0.175 * (i >> 2)];
-    this.rack = new RelayRack(root, controller, face, small, big);
+    // The screw drive, as tall as it has floors, and its contactors under it.
+    const { Inch } = Traction, screw = selector.key === 'screw', under = top - 0.232 - ScrewDrawing.tall(this.stops) * Inch;
+    this.rack = new RelayRack(root, controller, face, small, big, screw ? (i) => [aside - 0.09 + 0.18 * i, under - 0.1] : null);
     for (let j = 0; j < rows; ++j) still.put(P.GrayPaint, box(cx - half + 0.03, first - 0.075 - 0.137 * j, face, cx + half - 0.03, first - 0.062 - 0.137 * j, face + 0.03, 0.001));
 
-    this.buildStepper(aside, top - 0.55);
+    if (screw) this.screwDrive = new ScrewDrawing(root, selector, [aside, under, face]);
+    else if (selector.key === 'stepper') this.buildStepper(aside, top - 0.55);
+    else this.buildTerminals(aside, top - 0.3);
     // Fuses, in their clips.
     for (let k = 0; k < 4; ++k) {
-      const x = aside - 0.135 + 0.09 * k, y = top - 1.12;
+      const x = aside - 0.135 + 0.09 * k, y = screw ? under - 0.36 : top - 1.12;
       still.put(P.Phenolic, box(x - 0.026, y - 0.1, face, x + 0.026, y + 0.1, face + 0.012, 0.002)).put(P.CarrierIvory, disc(0.013, y - 0.05, y + 0.05).alongY().move(x, 0, face + 0.032));
       still.put(P.Copper, ...[-1, 1].flatMap((s) => [disc(0.0135, Math.min(s * 0.05, s * 0.068), Math.max(s * 0.05, s * 0.068)).alongY().move(x, y, face + 0.032), box(x - 0.016, y + s * 0.06 - 0.007, face + 0.012, x + 0.016, y + s * 0.06 + 0.007, face + 0.03, 0.001)]));
     }
@@ -11130,6 +12372,31 @@ class TractionRoom {
       still.put(P.CarrierIvory, disc(0.017, F + 0.16, F + 0.37).alongY().move(x, 0, face - 0.02)).put(P.ChainSteel, coil(0.0185, 0.0022, 0.18, 14, 12).alongY().move(x, F + 0.175, face - 0.02));
     }
     for (const y of [F + 0.13, F + 0.37]) still.put(P.BlackSteel, box(left, y, face - 0.045, cx + half, y + 0.022, face + 0.004, 0.001));
+  }
+
+  // The pie plate selector on the floor, its tape's wheel over the tape in the
+  // hoistway, and its conduit to the controller.
+  buildPie(selector, { x, z }) {
+    const { Inch } = Traction, { floor: F, z1, cabinet: { left } } = this, { Wheel } = PieDrawing, at = x - Wheel.x * Inch, back = z - 7 * Inch;
+    this.pie = new PieDrawing(this.root, selector, [at, F, z], 0);
+    new Part(this.root).put(Hoistway.Paint.Zinc, Hoistway.pipe([[at + 6.6 * Inch, F + 0.32, back], [at + 0.28, F + 0.32, back], [at + 0.28, F + 0.32, z1 + 0.07], [left + 0.1, F + 0.32, z1 + 0.07], [left + 0.1, F + 0.62, z1 + 0.07]], 0.018, 0.05));
+  }
+  // Where its wires come in, in the stepper's place: two strips of terminals.
+  buildTerminals(x, top) {
+    const { box, disc } = Shapes, P = Hoistway.Paint, { face } = this.cabinet, still = new Part(this.root);
+    for (const s of [-1, 1]) {
+      const cx = x + 0.095 * s;
+      still.put(P.Phenolic, box(cx - 0.03, top - 0.6, face, cx + 0.03, top, face + 0.02, 0.002)).put(P.WhitePlastic, box(cx - 0.007, top - 0.595, face + 0.02, cx + 0.007, top - 0.005, face + 0.021, 0.0003));
+      for (let k = 0; k < 20; ++k) {
+        const y = top - 0.025 - 0.029 * k, wire = [P.StopRed, P.Insulator, P.KeyBlue, P.WhitePlastic][(k * 7 + (s > 0 ? 2 : 0)) % 4];
+        for (const e of [-1, 1]) {
+          still.put(P.Brass, disc(0.0065, face + 0.02, face + 0.026, { segments: 12 }).move(cx + 0.019 * e, y));
+          still.put(wire, box(Math.min(cx + 0.019 * e, cx + 0.052 * e), y - 0.0016, face + 0.021, Math.max(cx + 0.019 * e, cx + 0.052 * e), y + 0.0016, face + 0.0242, 0.0008));
+        }
+      }
+      for (const e of [-1, 1]) still.put(P.Insulator, box(cx + 0.055 * e - 0.005, top - 0.61, face, cx + 0.055 * e + 0.005, top - 0.012, face + 0.012, 0.003));
+    }
+    this.terminalsAt = [x + 0.095, top - 0.1, face + 0.025];
   }
 
   // ---- What the one with a computer has instead. ----
@@ -11288,7 +12555,9 @@ class TractionRoom {
       this.boards.pose(lift, eye);
       this.drive.pose(lift, eye);
     } else {
-      this.poseStepper(lift);
+      if (this.stepperAt) this.poseStepper(lift);
+      if (this.pie) this.pie.pose(lift.selector, controller.live, eye);
+      if (this.screwDrive) this.screwDrive.pose(lift.selector, controller.live, eye, y.time);
       turnX(this.setShaft, ...this.setFrom, -y.setTurn);
       for (const m of this.meters) m.needle.at(m.at[0], m.at[1], 0, m.angle(y[m.reads]));
     }
@@ -11316,7 +12585,7 @@ class TractionRoom {
       add('drive’s transformer', this.setMiddle);
       add('encoder', this.encoderAt);
     } else {
-      add('floor stepper', this.stepperAt);
+      add(...this.selectorAt);
       add('motor-generator set', this.setAt);
     }
     add('controller', this.controllerAt);
@@ -11360,6 +12629,13 @@ class TractionRoom {
       { text: 'down notching magnet', at: [x - 0.135, y - 0.13, z + 0.05], tone: c.SND ? 'made' : undefined },
     ];
   }
+  // How high the ring or the carriage is, for the view to go with.
+  get selectorLevel() { return ((this.pie || this.screwDrive)?.level || 0) * Traction.Inch; }
+  // What the selector is called, and a place on it.
+  get selectorAt() {
+    const { stepperAt, pie, screwDrive: s } = this;
+    return stepperAt ? ['floor stepper', stepperAt] : pie ? ['pie plate selector', pie.beyond(5, pie.top + 1, 5.6)] : ['screw drive selector', s.beyond(1.2, s.tall - 3, 1.4)];
+  }
   setLabels() {
     if (this.boards) return [{ text: 'drive’s transformer', at: this.setMiddle }];
     const [x, y, z] = this.setFrom;
@@ -11372,14 +12648,16 @@ class TractionRoom {
       { text: 'fuses', at: this.fusesAt }, { text: 'terminals', at: this.terminalsAt }, { text: 'braking resistors', at: this.resistorsAt },
     ];
     return [{ text: 'loop voltage and current', at: this.metersAt }, { text: 'set’s line contactor', at: at('MG') }, { text: 'up and down contactors', at: at('U') }, { text: 'loop contactor', at: at('P') }, { text: 'brake contactor', at: at('BK') },
-            { text: 'safety string relay', at: at('SAF') }, { text: 'accelerating relays', at: at('2A') }, { text: 'car calls', at: at('2C') }, { text: 'hall calls', at: at('2U') }, { text: 'field resistors', at: this.resistorsAt }, { text: 'floor stepper', at: this.stepperAt }, { text: 'notching relays', at: at('NX') }];
+            { text: 'safety string relay', at: at('SAF') }, { text: 'accelerating relays', at: at('2A') }, { text: 'car calls', at: at('2C') }, { text: 'hall calls', at: at('2U') }, { text: 'field resistors', at: this.resistorsAt },
+            ...(this.pie ? [{ text: 'selector’s terminals', at: this.terminalsAt }, { text: 'ring and slowdown relays', at: at('RM') }] : [{ text: this.selectorAt[0], at: this.selectorAt[1] }, { text: 'notching relays', at: at('NX') }]), ...(this.screwDrive ? [{ text: 'screw’s motor contactors', at: at('SND') }] : [])];
   }
 
   // Whichever of them go with what is looked at, from so near.
-  labelsAt(lift, [x, h], distance) {
+  labelsAt(lift, [x, h, z], distance, eye) {
     if (distance > 6) return this.labels(lift);
-    const { floor: F } = this;
-    const [sx, sy] = this.stepperAt || [0, 0];
+    const { floor: F, pie, screwDrive } = this, [sx, sy] = this.stepperAt || [0, 0], from = pie ? pie.stands : screwDrive ? screwDrive.stands : null;
+    if (pie && distance < 3.2 && Math.hypot(x - from[0], z - from[2]) < 0.45) return pie.labels(lift, [x, h, z], distance, eye);
+    if (screwDrive && distance < 1.9 && Math.abs(x - from[0]) < 0.24 && h > from[1] - 0.06) return screwDrive.labels(lift, distance);
     if (distance < 1.8 && Math.abs(x - sx) < 0.25 && Math.abs(h - sy) < 0.3) return this.stepperLabels(lift);
     if (distance < 4.8 && x > this.cabinet.left - 0.1 && h > F + 0.75) return this.controllerLabels(lift);
     if (distance < 3.6 && x > (this.setFrom || [this.setMiddle[0] - 0.4])[0] - 0.05) return this.setLabels(lift);
@@ -11388,7 +12666,7 @@ class TractionRoom {
   }
 
   places() {
-    const { floor: F, cabinet: c, setMiddle: m, stepperAt: s, governorAt: g, boards, drive } = this, [x, y, z] = this.wormAt;
+    const { floor: F, cabinet: c, setMiddle: m, stepperAt: s, governorAt: g, boards, drive, pie, screwDrive } = this, [x, y, z] = this.wormAt;
     return {
       room: { at: [(this.x0 + this.x1) / 2, F + 0.95, this.mz], wide: (this.x1 - this.x0) / 2 + 0.1, high: 1.35, turn: 0.32, rise: 0.2 },
       machine: { at: [x + 0.32, y + 0.2, z], wide: 1.05, high: 0.72, turn: 0.4, rise: 0.16 },
@@ -11397,7 +12675,7 @@ class TractionRoom {
       ...(boards ? {
         boards: { at: [boards.middle[0], boards.middle[1], c.face], wide: 0.52, high: 0.25, turn: 0, rise: 0 },
         drive: { at: [drive.middle[0], drive.middle[1], drive.middle[2]], wide: 0.28, high: 0.44, turn: 0.14, rise: 0.06 },
-      } : { stepper: { at: [s[0], s[1], s[2]], wide: 0.25, high: 0.26, turn: 0.16, rise: 0.06 } }),
+      } : s ? { stepper: { at: [s[0], s[1], s[2]], wide: 0.25, high: 0.26, turn: 0.16, rise: 0.06 } } : (pie || screwDrive).places()),
       controller: { at: [(c.left + c.cx + c.half) / 2, (c.top + F + 0.46) / 2, c.face], wide: 0.78, high: (c.top - F - 0.34) / 2, turn: 0.1, rise: 0.05 },
       ...(boards ? {} : { set: { at: [m[0], m[1], m[2]], wide: 0.95, high: 0.45, turn: 0.35, rise: 0.22 } }),
     };
@@ -11409,13 +12687,17 @@ class TractionRoom {
 
 // Where the building is seen from: the door simulator's camera, let go as far
 // as the building does, with places of its own to stand. Some of them go with
-// the car, so that one can ride along.
+// the car, so that one can ride along, or with what goes up and down in a
+// selector.
 class Viewer extends Camera {
   constructor(building) {
     super();
     this.now = this.copy({ ...this.now, turn: 0.42, rise: 0.1 });
     this.goal = this.copy(this.now);
+    // Whether the view goes with what it is on, which that is, and how high it
+    // was.
     this.riding = false;
+    this.mount = 'car';
     this.height = 0;
     this.building = building;
   }
@@ -11434,12 +12716,13 @@ class Viewer extends Camera {
 
   whole(at_once = false) {
     this.riding = false;
+    this.mount = 'car';
     super.whole(at_once);
   }
 
-  // The car's height now; riding along, the view goes with it.
-  follow(h) {
-    const by = h - this.height;
+  // Riding along, the view goes up and down with the car or the like.
+  follow(lift) {
+    const h = this.mount === 'car' ? lift.h : this.built.room.selectorLevel, by = h - this.height;
     this.height = h;
     if (!this.riding || !by) return;
     for (const v of [this.goal, this.now]) v.target[1] += by;
@@ -11458,6 +12741,8 @@ class Viewer extends Camera {
     const { at, wide, high, turn, rise, rides } = this.built.places(lift)[name];
     const t = Math.tan(Renderer.FieldOfView / 2), distance = Math.max(high / (t * (1 - this.covered)), wide / (t * this.aspect));
     this.riding = !!rides;
+    this.mount = rides === 'selector' ? rides : 'car';
+    this.follow(lift);
     this.goal = { target: [at[0], at[1] + (this.covered * distance * t) * Math.cos(rise), at[2]], distance, rise, turn: turn + 2 * Math.PI * Math.round((this.goal.turn - turn) / (2 * Math.PI)) };
   }
 }
@@ -11500,6 +12785,8 @@ class Desk {
   constructor(lift) { this.lift = lift; }
   get id() { return `${this.key} ${this.control}`; }
   get stops() { return this.lift.floors.length; }
+  // What else is chosen of it, if there is anything to choose.
+  get option() { return undefined; }
 
   // How it is run. Hoistway access is from the bottom landing or the top one.
   get modes() {
@@ -11545,11 +12832,11 @@ class Desk {
   get travel() { return this.lift.h / this.lift.top; }
 
   // The stop, the load and the doors, that any car has.
-  rideReadings(fastest) {
+  rideReadings(fastest, down = fastest) {
     const { lift } = this, { number, feet, off } = Desk, { Inch, Fpm } = Traction, from = () => lift.h - lift.floors[lift.near], at = () => Math.abs(from()) < 9 * Inch;
     return [
       ['Car floor', () => (at() ? off(from()) : `${feet(lift.h)} up`), () => at() && lift.v === 0 && Math.abs(from()) > 0.5 * Inch],
-      ['Speed', () => { const v = lift.v / Fpm; return Math.abs(v) < 0.05 ? '0 fpm' : `${number(Math.abs(v), Math.abs(v) < 20 ? 1 : 0)} fpm ${v > 0 ? 'up' : 'down'}`; }, () => Math.abs(lift.v) > fastest * Fpm],
+      ['Speed', () => { const v = lift.v / Fpm; return Math.abs(v) < 0.05 ? '0 fpm' : `${number(Math.abs(v), Math.abs(v) < 20 ? 1 : 0)} fpm ${v > 0 ? 'up' : 'down'}`; }, () => Math.abs(lift.v) > (lift.v > 0 ? fastest : down) * Fpm],
       ['Acceleration', () => `${number(lift.acceleration / 0.3048, 2)} ft/s²`],
       ['Releveled', () => `${lift.relevels} ${lift.relevels === 1 ? 'time' : 'times'}`],
     ];
@@ -11647,7 +12934,11 @@ class HydraulicDesk extends Desk {
   capacity = Hydraulics.Capacity;
   pages = [['run', 'Run'], ['valve', 'Valve'], ['oil', 'Oil'], ['faults', 'Faults'], ['relays', 'Relays'], ['doors', 'Doors']];
 
-  constructor(kind, stops = Hydraulics.Stops.set, lift = new Lift(kind, stops)) { super(lift); }
+  // The sizes of motor there are to choose from.
+  static Options = { name: 'Motor', ask: 'motor', of: Object.entries(Hydraulics.Units).map(([key, { hp, fpm }]) => [key, `${hp} hp`, `A ${hp} hp motor${key === 'standard' ? '' : ' and a pump to match'}: up at ${key === 'standard' ? 'about' : 'up to'} ${fpm} fpm. The car starts at the first floor`]) };
+
+  constructor(kind, stops = Hydraulics.Stops.set, size = 'standard', lift = new Lift(kind, stops, size)) { super(lift); }
+  get option() { return this.lift.hydraulics.size; }
   build(kind) { return new Building(kind, this.lift); }
 
   get lamps() {
@@ -11666,10 +12957,10 @@ class HydraulicDesk extends Desk {
   get readings() {
     const { lift } = this, { number, off } = Desk, { Inch, Pound, Psi, Gallon, Gpm, Fpm } = Hydraulics, y = lift.hydraulics, trip = () => this.trip;
     return {
-      ride: this.rideReadings(130),
+      ride: this.rideReadings(y.unit.fpm + 30, 130),
       trip: [
         ['Run', () => (trip() ? `${trip().way > 0 ? 'Up' : 'Down'}, ${number(trip().load / Pound)} lb, ${number(trip().time, 1)} s` : '—')],
-        ['Full speed', () => (trip() ? `${number(trip().top / Fpm)} fpm` : '—'), () => trip()?.top > 125 * Fpm],
+        ['Full speed', () => (trip() ? `${number(trip().top / Fpm)} fpm` : '—'), () => trip() && trip().top > ((trip().way > 0 ? y.unit.fpm : 100) + 25) * Fpm],
         ['Up to speed in', () => (trip() ? `${number(trip().upAt / Inch)} in.` : '—')],
         ['Slowdown', () => (trip()?.slowAt > 0 && trip().reached ? `${number(trip().slowAt / Inch)} in. out` : '—')],
         ['Leveling for', () => (trip()?.levelAt != null && trip().reached ? `${number(trip().levelAt / Inch, 1)} in. at ${number(trip().levelSpeed / Fpm, 1)} fpm` : '—')],
@@ -11686,7 +12977,7 @@ class HydraulicDesk extends Desk {
         ['To the jack', () => { const q = y.lineFlow / Gpm; return `${number(Math.abs(q))} gpm${q < -0.5 ? ' back' : ''}`; }],
         ['Bypass piston', () => (y.shaft < 20 && y.bypass > 0.99 ? 'open' : `${number(100 * (1 - y.bypass))}% closed`)],
         ['Down piston', () => (y.down < 0.001 ? 'shut' : `${number(100 * y.down)}% open`)],
-        ['Motor', () => `${number((y.motorSpeed * 60) / (2 * Math.PI))} rpm, ${number(y.current)} A`, () => y.current > 1.3 * Hydraulics.RatedCurrent && lift.controller.motor === 'delta'],
+        ['Motor', () => `${number((y.motorSpeed * 60) / (2 * Math.PI))} rpm, ${number(y.current)} A`, () => y.current > 1.3 * y.unit.current && lift.controller.motor === 'delta'],
         ['Pump', () => `${number((y.shaft * 60) / (2 * Math.PI))} rpm${y.slipping && y.motor > 5 ? ', belts slipping' : ''}`, () => y.slipping && y.motor > 5],
       ],
       oil: [
@@ -11763,9 +13054,9 @@ class HydraulicDesk extends Desk {
   get held() { return { ...this.commonHeld(), m: () => 'manual' }; }
 
   get notes() {
-    const { Inch } = Hydraulics;
+    const { lift } = this, { Inch } = Hydraulics;
     return {
-      mode: () => this.modeNote('. It runs no slower than the valve has it.'),
+      mode: () => this.modeNote(lift.hydraulics.unit.fpm > 150 ? '. Down, it runs no slower than the valve has it. Up, the larger motor is too fast for anyone on the car’s top, so it goes at leveling speed.' : '. It runs no slower than the valve has it.'),
       trip: () => {
         const t = this.trip;
         if (!t || !t.reached || t.levelAt === null || t.inspection) return 'Run the car and its ride is measured here, as one would to adjust the valve.';
@@ -11795,7 +13086,17 @@ class TractionDesk extends Desk {
   capacity = Traction.Capacity;
   pages = [['run', 'Run'], ['machine', 'Machine'], ['faults', 'Faults'], ['relays', 'Relays'], ['doors', 'Doors']];
 
-  constructor(kind, stops = Traction.Stops.set, lift = new TractionLift(kind, stops)) { super(lift); }
+  // What the relays can keep track of the car with.
+  static Options = {
+    name: 'Selector', ask: 'selector', of: [
+      ['stepper', 'Stepper', 'A stepper in the controller, notched along by vanes in the hoistway. The car starts at the first floor'],
+      ['pie', 'Pie plate', 'A pie plate selector in the machine room, turned by a tape from the car, with a ring of fingers that comes down to level it. The car starts at the first floor'],
+      ['screw', 'Screw drive', 'A screw drive in the controller, run on a floor at a time by its own motor as vanes in the hoistway go by. The car starts at the first floor'],
+    ],
+  };
+
+  constructor(kind, stops = Traction.Stops.set, selector = 'stepper', lift = new TractionLift(kind, stops, selector)) { super(lift); }
+  get option() { return this.lift.selector.key; }
   build(kind) { return new TractionBuilding(kind, this.lift); }
 
   get lamps() {
@@ -11830,6 +13131,7 @@ class TractionDesk extends Desk {
         ['Ropes slipped', () => (trip() ? (trip().slipped < 0.002 ? 'no' : Desk.feet(trip().slipped)) : '—'), () => trip()?.slipped > 0.01],
       ],
       drive: [
+        ['Selector', () => lift.selector.state, () => lift.selector.lost],
         ['The set', () => `${rpm(y.set)}, ${number(y.setAmps)} A`],
         ['Exciter', () => `${number(y.exciter)} V`],
         ['Generator’s field', () => (lift.field ? `set for ${number(Math.abs(lift.field) / Fpm)} fpm ${lift.field > 0 ? 'up' : 'down'}` : lift.contacts.U || lift.contacts.D ? 'on' : y.set > 20 ? 'killed by the suicide circuit' : 'off')],
@@ -11856,12 +13158,21 @@ class TractionDesk extends Desk {
     return { load: [this.loadSlider()], fault: [['wear', 'Ropes worn and stretchy', 0, 1, '', amount, ...this.slides('wear')], ['grooves', 'Sheave’s grooves worn', 0, 1, '', amount, ...this.slides('grooves')], ['lining', 'Oil on the brake’s linings', 0, 1, '', amount, ...this.slides('lining')]] };
   }
 
+  // What can be wrong with each selector.
+  get wrongs() {
+    return {
+      stepper: [['Stepper’s pawl worn', 'pawl']],
+      pie: [['Ring’s magnet open', 'magnet'], ['Ring stuck up', 'stuck'], ['Up leveling finger dirty', 'finger']],
+      screw: [['Selector’s motor open', 'screw'], ['Notching switch sticks', 'pawl']],
+    }[this.lift.selector.key];
+  }
+
   get switches() {
     return {
       safety: this.stopSwitches(),
       fault: [
         ['Hoist ropes part', 'X', ...this.failing('ropes')], ['Brake sticks open', '', ...this.failing('brakeStuck')], ['Brake’s coil open', '', ...this.failing('brakeCoil')], ['Hoist motor’s field open', '', ...this.failing('motorField')],
-        ['Generator’s field open', '', ...this.failing('generatorField')], ['Suicide circuit open', '', ...this.failing('suicide')], ['Stepper’s pawl worn', '', ...this.failing('pawl')],
+        ['Generator’s field open', '', ...this.failing('generatorField')], ['Suicide circuit open', '', ...this.failing('suicide')], ...this.wrongs.map(([label, name]) => [label, '', ...this.failing(name)]),
       ],
       doors: this.doorSwitches(),
     };
@@ -11871,26 +13182,37 @@ class TractionDesk extends Desk {
     full: 'the generator’s field with every accelerating relay in. The slowdown vanes and terminal switches are moved to suit', level: 'the generator’s field from 9 in. out to 3', land: 'the generator’s field for the last 3 in.', accel: 'how long each dashpot holds its relay back', slow: 'how far before each landing the notching vane ends and the slowdown starts',
     series: 'makes up for what a load takes off the speed: too strong and a heavy car runs away with it', spring: 'how hard the brake holds, and how suddenly', soft: 'how slowly the magnet lets the shoes down', wait: 'how long after the shoes are off the motor has its power. Until then the car drifts the way its load takes it, up with it empty and down with it full. Below nothing, the motor pulls before they are off. Rolling off an end landing cuts it short',
   };
+  // The pie plate has brushes on it where the others have vanes in the hoistway.
+  static Brushes = {
+    full: TractionDesk.What.full.replace('slowdown vanes', 'selector’s slowdown brushes'),
+    slow: 'how far ahead of the car the selector’s brushes find the calls, and so where the slowdown starts',
+  };
   get adjusters() {
-    const { lift } = this, { number } = Desk;
+    const { lift } = this, { number } = Desk, what = { ...TractionDesk.What, ...(lift.selector.vane ? {} : TractionDesk.Brushes) };
     return Object.entries(Traction.Adjusters).map(([name, a]) => {
       const k = a.unit === '%' ? 100 : 1, decimals = a.unit === 's' ? 2 : 0;
       return {
-        where: `${['spring', 'soft', 'wait'].includes(name) ? 'brake' : 'speed'}-adjusters`, id: name, name: a.name, title: `${a.name}: ${TractionDesk.What[name]}`, least: a.least, most: a.most, step: a.step || (a.most - a.least) / 28, fine: a.fine || (a.most - a.least) / 140, ends: a.ends,
+        where: `${['spring', 'soft', 'wait'].includes(name) ? 'brake' : 'speed'}-adjusters`, id: name, name: a.name, title: `${a.name}: ${what[name]}`, least: a.least, most: a.most, step: a.step || (a.most - a.least) / 28, fine: a.fine || (a.most - a.least) / 140, ends: a.ends,
         // The vanes' in inches from the landing, which go by the speed too.
         shown: name === 'slow' ? (v) => `${number((v * lift.works.slowing) / Traction.Inch)} in.` : (v) => `${number(k * v, decimals)}${a.unit === '%' ? '%' : ` ${a.unit}`}`, get: () => lift.works.adjusted[name], set: (v) => lift.adjust(name, v), factory: a.set,
       };
     });
   }
 
+  // The places on each selector to look at.
+  static Looks = {
+    stepper: [['stepper', 'Stepper', ';']],
+    pie: [['selector', 'Selector', ';'], ['ring', 'Ring', '\'']],
+    screw: [['selector', 'Selector', ';'], ['carriage', 'Carriage', '\'']],
+  };
   views = [
     ['whole', 'Whole', '0'], ['car', 'Car', '5'], ['doors', 'Operator', '6'], ['top', 'Car top', '7'], ['switches', 'Switches', 'N'], ['landing', 'Landing', '8'], ['pit', 'Pit', '9'], ['safeties', 'Safeties', 'J'],
-    ['machine', 'Machine', 'W'], ['brake', 'Brake', 'Y'], ['governor', 'Governor', 'Q'], ['stepper', 'Stepper', ';'], ['set', 'MG set', 'M'], ['controller', 'Controller', 'G'],
+    ['machine', 'Machine', 'W'], ['brake', 'Brake', 'Y'], ['governor', 'Governor', 'Q'], ...TractionDesk.Looks[this.lift.selector.key], ['set', 'MG set', 'M'], ['controller', 'Controller', 'G'],
   ];
   shortcuts = [
     ...this.calling, ...Desk.Running,
     [', .', 'Hold: wind the car down or up on the machine’s handwheel, the brake let off'], ['/', 'Hold: let the brake off by hand'], ['X', 'Part the hoist ropes, or mend them'], ...Desk.Viewing,
-    ['0', 'The whole elevator (or double-click)'], this.looking, ['J, N', 'Look at the car’s safeties, the hoistway switches'], ['W, Y', 'Look at the machine, its brake'], ['Q, ;', 'Look at the governor, the stepper'],
+    ['0', 'The whole elevator (or double-click)'], this.looking, ['J, N', 'Look at the car’s safeties, the hoistway switches'], ['W, Y', 'Look at the machine, its brake'], ['Q, ;', `Look at the governor, the ${this.lift.stepper ? 'stepper' : 'selector'}`], ...(this.lift.stepper ? [] : [['\'', `Look at the selector’s ${this.lift.selector.vane ? 'carriage' : 'ring'}, close to`]]),
     ['M, G', 'Look at the motor-generator set, the controller'],
   ];
   get keys() {
@@ -11900,7 +13222,7 @@ class TractionDesk extends Desk {
   get held() { return { ...this.commonHeld(), ',': () => 'windDown', '.': () => 'windUp', '/': () => 'lever' }; }
 
   get notes() {
-    const { Inch, Fpm, Foot } = Traction, { lift } = this, y = lift.works;
+    const { Inch, Fpm, Foot } = Traction, { lift } = this, y = lift.works, { vane: vanes } = lift.selector;
     return {
       mode: () => this.modeNote(', and slowly.'),
       trip: () => {
@@ -11908,8 +13230,8 @@ class TractionDesk extends Desk {
         if (!t || t.hand || t.short) return 'Run the car and its ride is measured here, as one would to adjust it.';
         if (!t.reached) return 'It stopped short of a floor.';
         if (t.slipped > 0.01) return 'The ropes slid in the sheave’s grooves: a gentler start or stop would spare them.';
-        if (t.levelAt > 75 * Fpm) return 'It was still quick at the leveling vanes: set the slowdown vanes sooner.';
-        if (t.loss > 7 * Foot) return 'It slowed hard: set the slowdown vanes sooner, or the brake softer.';
+        if (t.levelAt > 75 * Fpm) return `It was still quick ${vanes ? 'at the leveling vanes: set the slowdown vanes sooner' : 'as the ring came down to level it: set the slowdown sooner'}.`;
+        if (t.loss > 7 * Foot) return `It slowed hard: set the slowdown${vanes ? ' vanes' : ''} sooner, or the brake softer.`;
         if (Math.abs(t.stop) > 0.5 * Inch) return 'It stopped off level: a slower landing speed, or the brake set harder, stops it closer.';
         return 'Riders notice little under 4 or 5 ft/s². The usual aim is to stop within ¼ to ½ in. of the floor.';
       },
@@ -11978,7 +13300,7 @@ const ComputerDesk = (Base) => class extends Base {
 };
 
 class HydraulicComputerDesk extends ComputerDesk(HydraulicDesk) {
-  constructor(kind, stops = Hydraulics.Stops.set) { super(kind, stops, new HydroComputerLift(kind, stops)); }
+  constructor(kind, stops = Hydraulics.Stops.set, size = 'standard') { super(kind, stops, size, new HydroComputerLift(kind, stops, size)); }
   views = [...this.views, ['boards', 'Computer', ';']];
   shortcuts = this.shortcuts.map(([k, what]) => (k === 'G' ? ['G, ;', 'Look at the controller, the computer in it'] : [k, what]));
 
@@ -11989,7 +13311,9 @@ class HydraulicComputerDesk extends ComputerDesk(HydraulicDesk) {
 }
 
 class TractionComputerDesk extends ComputerDesk(TractionDesk) {
-  constructor(kind, stops = Traction.Stops.set) { super(kind, stops, new TractionComputerLift(kind, stops)); }
+  static Options = null;  // its tape is its selector
+  constructor(kind, stops = Traction.Stops.set) { super(kind, stops, 'stepper', new TractionComputerLift(kind, stops)); }
+  get option() { return undefined; }
   views = this.views.map((place) => ({ stepper: ['drive', 'Drive', ';'], set: ['boards', 'Computer', 'M'] })[place[0]] || place);
   shortcuts = this.shortcuts.map(([k, what]) => ({ 'Q, ;': [k, 'Look at the governor, the drive'], 'M, G': [k, 'Look at the computer, the controller'] })[k] || [k, what]);
 
@@ -12171,6 +13495,9 @@ class ToolView {
   // How many floors each has, whichever its controller.
   const Stops = { hydraulic: Hydraulics.Stops, traction: Traction.Stops }, floors = {};
   const mayHave = (name, n) => Number.isInteger(n) && n >= Stops[name].least && n <= Stops[name].most;
+  // What else there is to choose of each: its motor's size, or its selector.
+  const chosen = {};
+  for (const [name, { relay: { Options: { ask, of } } }] of Object.entries(Desks)) chosen[name] = [asked.get(ask), kept.get('options', {})?.[name]].find((v) => of.some(([key]) => key === v)) || of[0][0];
   for (const name of Object.keys(Desks)) floors[name] = [Number(kept.get('floors', {})?.[name]), Stops[name].set].find((n) => mayHave(name, n));
   // The one chosen, its side of the page, and what is drawn of it. The others,
   // once they have been looked at, wait as they were left.
@@ -12256,7 +13583,7 @@ class ToolView {
   };
   const goTo = (name) => {
     if (!camera) return;
-    camera.follow(lift.h);
+    camera.follow(lift);
     if (name === 'whole') camera.whole();
     else camera.go(name, lift);
     refresh();
@@ -12339,6 +13666,17 @@ class ToolView {
       b.setAttribute('aria-pressed', n === stops);
       return b;
     }));
+    const { Options } = desk.constructor;
+    if (Options) {
+      $('options-name').textContent = Options.name;
+      $('options').append(...Options.of.map(([key, textContent, title]) => {
+        const b = make('button', { type: 'button', textContent, title, onclick: () => setOption(key) });
+        b.setAttribute('aria-pressed', key === desk.option);
+        return b;
+      }));
+    } else {
+      $('options').parentElement.remove();
+    }
     // The calls: one button for each floor in the car, and at the landings one
     // for each way there is to go. With many floors they stand in line, each
     // floor's under the other's.
@@ -12515,15 +13853,25 @@ class ToolView {
     choose(desk.key, desk.control, true);
   }
 
+  // The same with another motor, or another selector.
+  function setOption(key) {
+    if (key === desk.option) return;
+    chosen[desk.key] = key;
+    kept.set('options', { ...chosen });
+    choose(desk.key, desk.control, true);
+  }
+
   // One elevator or the other, with relays or a computer. Each is made when
-  // first wanted, or wanted with other floors, and has the doors last chosen.
+  // first wanted, or wanted with other floors or the like, and has the doors last
+  // chosen.
   function choose(name, control = desk?.control || 'relay', looked = false) {
-    const id = `${name} ${control}`, stops = floors[name], was = desks[id];
-    if (was && desk === was && was.stops === stops) return;
+    const id = `${name} ${control}`, stops = floors[name], was = desks[id], Side = Desks[name][control], option = Side.Options ? chosen[name] : undefined;
+    const fits = was?.stops === stops && was.option === option;
+    if (fits && desk === was) return;
     const same = desk?.key === name && desk.stops === stops;
     lift?.release();
-    if (was?.stops !== stops) {
-      const made = (desks[id] = new Desks[name][control](doors, stops));
+    if (!fits) {
+      const made = (desks[id] = new Side(doors, stops, option));
       made.lift.onchange = () => { if (desk === made) refresh(); };
       if (was) {
         made.lift.setLike(was.lift);
@@ -12540,7 +13888,7 @@ class ToolView {
       try {
         setBuilding();
         camera = camera || new Viewer(building);
-        camera.follow(lift.h);
+        camera.follow(lift);
         if (!same) camera.whole(!looked);
       } catch (error) {
         broken(error);
@@ -12731,7 +14079,7 @@ class ToolView {
     const seconds = Math.max(0, (now - last) / 1000);
     last = now;
     lift.frame(seconds);
-    camera?.follow(lift.h);
+    camera?.follow(lift);
     const easing = camera ? camera.ease(Math.min(seconds, 0.05)) : false;
     paint();
     hear();
@@ -12764,7 +14112,7 @@ class ToolView {
   if (mayHave(first, Number(asked.get('floors')))) floors[first] = Number(asked.get('floors'));
   choose(first, wanted('control', ['relay', 'computer'], 'relay'));
 
-  // ?elevator=traction&control=computer&floors=6&load=1500&call=car2&after=12
+  // ?elevator=traction&selector=pie&floors=6&load=1500&call=car2&after=12
   // &look=machine starts there and stops, for a link or a screenshot. ?set=mode:inspection,pitStop:1 has
   // settings of the elevator, and ?with=burst:1 of its machinery.
   const pairs = (name) => (asked.get(name) || '').split(',').filter(Boolean).map((p) => p.split(':')).map(([k, v]) => [k, v === '1' ? true : v === '0' ? false : Number.isNaN(Number(v)) ? v : Number(v)]);
@@ -12775,7 +14123,7 @@ class ToolView {
   if (asked.has('after')) { lift.advance(Math.min(120, Math.max(0, Number(asked.get('after')) || 0))); lift.setPaused(true); }
   if (camera) {
     const settle = () => {
-      camera.follow(lift.h);
+      camera.follow(lift);
       if (places.some(([name]) => name === asked.get('look') && name !== 'whole')) camera.go(asked.get('look'), lift);
       if (asked.has('at')) Object.assign(camera.goal, { target: asked.get('at').split(',').map(Number), distance: Number(asked.get('distance')) || 2 });
       for (const k of ['turn', 'rise']) if (asked.has(k)) camera.goal[k] = Number(asked.get(k)) || 0;
@@ -12791,7 +14139,7 @@ class ToolView {
   setInterval(() => { if (desk.tool && !lift.running && !document.hidden) refresh(); }, 1000);
 
   // For the tests, and for looking into it from the console.
-  window.elevator = { renderer, show, paint, goTo, choose, setFloors, Player, get desk() { return desk; }, get lift() { return lift; }, get camera() { return camera; }, get building() { return building; } };
+  window.elevator = { renderer, show, paint, goTo, choose, setFloors, setOption, Player, get desk() { return desk; }, get lift() { return lift; }, get camera() { return camera; }, get building() { return building; } };
 }
 </script>
 </body>

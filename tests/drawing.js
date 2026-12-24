@@ -40,28 +40,28 @@ function DrawingTests({ test, check }) {
       return `${Math.round(points / 1000)} thousand points`;
     });
 
-  const building = new Building(Entrance.center), lift = new Lift();
-  const put = (h) => {
-    lift.hydraulics.h = h;
-    lift.near = lift.nearest(h);
-    lift.seen = lift.switches(0);
-    building.pose(lift, { eye });
+  const building = new Building(Entrance.center), lift = new Lift(), larger = new Lift('center', 3, 'large'), each = [[building, lift, ''], [new Building(Entrance.center, larger), larger, ' with the 60 hp motor']];
+  const put = (h, on = building, of = lift) => {
+    of.hydraulics.h = h;
+    of.near = of.nearest(h);
+    of.seen = of.switches(0);
+    on.pose(of, { eye });
   };
 
-  test('The terminal switches are worked where the car’s cam meets them', () => {
+  for (const [building, lift, which] of each) test(`The terminal switches are worked where the car’s cam meets them${which}`, () => {
     // The cam runs past x of the rail; each switch's roller stands at a height.
-    const marks = Lift.Marks, [foot, top] = Building.Cam;
-    const at = Object.fromEntries(building.terminals.map((t) => [t.name, t.at[1]])), made = (name, h) => { put(h); return building.madeIn(lift.seen, name); };
+    const { marks } = lift, [foot, top] = building.cam;
+    const at = Object.fromEntries(building.terminals.map((t) => [t.name, t.at[1]])), made = (name, h) => { put(h, building, lift); return building.madeIn(lift.seen, name); };
     for (const [name, end, where] of [
-      ['at3', top, Rise - marks.FloorReach], ['upSlow', top, Rise - marks.UpTerminal], ['upLimit', top, Rise + marks.Limit], ['topFinal', top, Rise + marks.FinalLimit], ['at1', foot, marks.FloorReach], ['downSlow', foot, marks.DownTerminal], ['downLimit', foot, -marks.Limit],
+      ['at3', top, Rise - marks.UpReach], ['upSlow', top, Rise - marks.UpTerminal], ['upLimit', top, Rise + marks.Limit], ['topFinal', top, Rise + marks.FinalLimit], ['at1', foot, marks.DownReach], ['downSlow', foot, marks.DownTerminal], ['downLimit', foot, -marks.Limit],
       // The middle floor's by either end, coming up to it and coming down.
-      ['at2', top, H.Pitch - marks.FloorReach], ['at2', foot, H.Pitch + marks.FloorReach],
+      ['at2', top, H.Pitch - marks.UpReach], ['at2', foot, H.Pitch + marks.DownReach],
     ]) {
       near(at[name], end + where, 1e-9, name);
       check(made(name, where - 0.002) !== made(name, where + 0.002), `${name} does not change there`);
     }
     // A floor's arm is pushed over while the cam is on it, and upright else.
-    for (const [h, on] of [[H.Pitch, true], [1.5 * H.Pitch, false], [Rise, false]]) { put(h); check((building.terminals.find((t) => t.name === 'at2').arm.local[1] !== 0) === on, `the second floor’s arm, with the car at ${h}`); }
+    for (const [h, on] of [[H.Pitch, true], [1.5 * H.Pitch, false], [Rise, false]]) { put(h, building, lift); check((building.terminals.find((t) => t.name === 'at2').arm.local[1] !== 0) === on, `the second floor’s arm, with the car at ${h}`); }
   });
 
   test('The plunger bears on the car, and its stop ring meets the head at the end of its run', () => {
@@ -131,7 +131,7 @@ function DrawingTests({ test, check }) {
   });
 
   test('The leveling vanes reach as far as the switches say', () => {
-    const { unit } = building, marks = Lift.Marks;
+    const { unit } = building, { marks } = lift;
     // The vanes stand at each floor; the switches at the same height on the
     // car, so a vane is in one while the car is that far off level.
     for (const [h, below, above] of [[-0.02, true, false], [0.02, false, true], [0, false, false], [marks.LevelReach - 0.005, false, true], [marks.LevelReach + 0.005, false, false]]) {
@@ -143,13 +143,13 @@ function DrawingTests({ test, check }) {
     void Zinc; void StopRed;
   });
 
-  test('Each slowdown vane stands where its switch on the car says, before every landing the car can come to that way', () => {
+  for (const [building, lift, which] of each) test(`Each slowdown vane stands where its switch on the car says, before every landing the car can come to that way${which}`, () => {
     const { slowVanes, slowing, lamps } = building;
     check(slowVanes.map((v) => v.title).join() === 'up slowdown vane, second floor,up slowdown vane, third floor,down slowdown vane, first floor,down slowdown vane, second floor', slowVanes.map((v) => v.title).join());
     for (const { name, title, from, to } of slowVanes) {
       check(to - from > 0.2, `${title} is ${to - from} long`);
       for (const [y, on] of [[from - 0.004, false], [from + 0.004, true], [to - 0.004, true], [to + 0.004, false]]) {
-        put(y - slowing.y);
+        put(y - slowing.y, building, lift);
         check(lift.seen[name] === on && (lamps[`vane-${name}`].glow > 0) === on, `${title}, ${y - from} from its foot`);
       }
     }

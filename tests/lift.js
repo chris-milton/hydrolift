@@ -7,8 +7,8 @@ const LiftTests = ({ test, check }) => {
   const inches = (v) => `${(v / Inch).toFixed(2)} in.`, fpm = (v) => `${(v / Fpm).toFixed(0)} fpm`, psi = (v) => `${(v / Psi).toFixed(0)} psi`;
   const kinds = ['center', 'single', 'two'];
 
-  const start = ({ load = 0, kind = 'center', ...settings } = {}) => {
-    const lift = new Lift(kind);
+  const start = ({ load = 0, kind = 'center', size = 'standard', ...settings } = {}) => {
+    const lift = new Lift(kind, 3, size);
     lift.hydraulics.configure({ ...settings, load: load * Pound });
     lift.reset();
     lift.advance(0.3);
@@ -61,6 +61,38 @@ const LiftTests = ({ test, check }) => {
       }
       return notes.join('; ');
     });
+
+  for (const load of [0, 2500])
+    test(`The 60 hp motor takes ${load ? 'a full car' : 'an empty car'} up at close to 200 fpm and down no faster than the other, and it stops level`, () => {
+      const lift = start({ load, size: 'large' }), small = start({ load }), y = lift.hydraulics, notes = [];
+      for (const floor of [1, 2, 0]) {
+        const t = go(lift, floor), other = go(small, floor);
+        if (floor) check(t.top > 190 * Fpm && t.top < 203 * Fpm, `up at ${fpm(t.top)}`);
+        else check(Math.abs(t.top - other.top) < 2 * Fpm, `down at ${fpm(t.top)}, not ${fpm(other.top)}`);
+        check(t.levelAt > 2 * Inch && t.levelAt < 20 * Inch && t.levelSpeed > 6 * Fpm && t.levelSpeed < 14 * Fpm, `leveling from ${inches(t.levelAt)} at ${fpm(t.levelSpeed)}`);
+        check(Math.abs(t.stop) < 0.25 * Inch && !lift.relevels, `stopped ${inches(t.stop)} off`);
+        check(t.pressure < y.relief, `${psi(t.pressure)}, and the relief at ${psi(y.relief)}`);
+        notes.push(`to ${floor + 1} ${fpm(t.top)} in ${t.time.toFixed(1)} s, the other ${other.time.toFixed(1)} s`);
+        rest(lift); rest(small);
+      }
+      check(!lift.faults.length && y.heat < 0.8, `the motor is at ${y.heat.toFixed(2)} of its overload`);
+      return notes.join('; ');
+    });
+
+  test('Run by hand, the 60 hp motor takes the car up only at leveling speed, and calls find it in step after', () => {
+    const lift = start({ size: 'large' }), y = lift.hydraulics;
+    lift.set('mode', 'inspection');
+    lift.hold('up', true);
+    let most = 0;
+    until(lift, 'it to be off the floor', () => { most = Math.max(most, y.v); return y.h > 0.6; }, 40);
+    check(most < 20 * Fpm, `up at ${fpm(most)}`);
+    lift.hold('up', false);
+    lift.advance(2);
+    lift.set('mode', 'auto');
+    go(lift, 1);
+    check(at(lift, 1) && !lift.faults.length, 'it did not answer');
+    return fpm(most);
+  });
 
   test('The solenoids go in and out in the order the UC4 calls for', () => {
     const lift = start(), seen = [];
@@ -334,7 +366,7 @@ const LiftTests = ({ test, check }) => {
   });
 
   test('The floor indicator changes at each floor’s switch, not halfway, and shows what the relays have', () => {
-    const shown = (l) => [0, 1, 2].filter((i) => l.indicated(i)).map((i) => i + 1).join(), marks = Lift.Marks, notes = [];
+    const shown = (l) => [0, 1, 2].filter((i) => l.indicated(i)).map((i) => i + 1).join(), notes = [];
     const lift = start();
     go(lift, 0);
     for (const [call, way] of [['car3', 1], ['car1', -1]]) {
@@ -343,7 +375,7 @@ const LiftTests = ({ test, check }) => {
       until(lift, 'the other end', (l) => {
         const now = shown(l);
         if (now.length === 1 && now !== was) {
-          const off = way * (Floors[now - 1] - l.h), from = marks.FloorReach;
+          const off = way * (Floors[now - 1] - l.h), from = way > 0 ? l.marks.UpReach : l.marks.DownReach;
           check(off <= from + 0.01 && off > from - 2 * Inch, `it went to ${now} ${inches(off)} out`);
           notes.push(`${was} to ${now} ${inches(off)} out`);
           was = now;
@@ -373,8 +405,8 @@ const LiftTests = ({ test, check }) => {
     return at;
   };
 
-  test('It slows at the slowdown vane of the floor it stops at, and not at one it goes by', () => {
-    const lift = start(), marks = Lift.Marks, notes = [];
+  for (const size of Object.keys(H.Units)) test(`With the ${H.Units[size].hp} hp motor, it slows at the slowdown vane of the floor it stops at, and not at one it goes by`, () => {
+    const lift = start({ size }), { marks } = lift, notes = [];
     go(lift, 0);
     rest(lift);
     for (const [floor, from] of [[1, marks.UpSlowdown], [2, marks.UpSlowdown], [1, marks.DownSlowdown], [0, marks.DownSlowdown], [2, marks.UpSlowdown], [0, marks.DownSlowdown]]) {
@@ -386,8 +418,8 @@ const LiftTests = ({ test, check }) => {
     return notes.join(', ');
   });
 
-  test('The terminal switches slow it at the top and bottom with the slowdown relay blocked out', () => {
-    const lift = start(), marks = Lift.Marks, notes = [];
+  for (const size of Object.keys(H.Units)) test(`With the ${H.Units[size].hp} hp motor, the terminal switches slow it at the top and bottom with the slowdown relay blocked out`, () => {
+    const lift = start({ size }), { marks } = lift, notes = [];
     go(lift, 0);
     rest(lift);
     lift.controller.force('SL', 'out');
@@ -578,7 +610,7 @@ const LiftTests = ({ test, check }) => {
     lift.advance(3);
     check(y.h === h || Math.abs(y.h - h) < 1e-3, 'it leveled');
     lift.hold('up', true); lift.advance(40); lift.hold('up', false);
-    check(y.h < Rise + Lift.Marks.FinalLimit && !lift.contacts.US, `ran on to ${inches(y.h - Rise)}`);
+    check(y.h < Rise + lift.marks.FinalLimit && !lift.contacts.US, `ran on to ${inches(y.h - Rise)}`);
     lift.advance(1);
     lift.hold('down', true); lift.advance(60); lift.hold('down', false);
     check(y.h > -4 * Inch && y.h < 0, `down to ${inches(y.h)}`);

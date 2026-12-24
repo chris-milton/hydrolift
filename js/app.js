@@ -33,6 +33,9 @@
   // How many floors each has, whichever its controller.
   const Stops = { hydraulic: Hydraulics.Stops, traction: Traction.Stops }, floors = {};
   const mayHave = (name, n) => Number.isInteger(n) && n >= Stops[name].least && n <= Stops[name].most;
+  // What else there is to choose of each: its motor's size, or its selector.
+  const chosen = {};
+  for (const [name, { relay: { Options: { ask, of } } }] of Object.entries(Desks)) chosen[name] = [asked.get(ask), kept.get('options', {})?.[name]].find((v) => of.some(([key]) => key === v)) || of[0][0];
   for (const name of Object.keys(Desks)) floors[name] = [Number(kept.get('floors', {})?.[name]), Stops[name].set].find((n) => mayHave(name, n));
   // The one chosen, its side of the page, and what is drawn of it. The others,
   // once they have been looked at, wait as they were left.
@@ -118,7 +121,7 @@
   };
   const goTo = (name) => {
     if (!camera) return;
-    camera.follow(lift.h);
+    camera.follow(lift);
     if (name === 'whole') camera.whole();
     else camera.go(name, lift);
     refresh();
@@ -201,6 +204,17 @@
       b.setAttribute('aria-pressed', n === stops);
       return b;
     }));
+    const { Options } = desk.constructor;
+    if (Options) {
+      $('options-name').textContent = Options.name;
+      $('options').append(...Options.of.map(([key, textContent, title]) => {
+        const b = make('button', { type: 'button', textContent, title, onclick: () => setOption(key) });
+        b.setAttribute('aria-pressed', key === desk.option);
+        return b;
+      }));
+    } else {
+      $('options').parentElement.remove();
+    }
     // The calls: one button for each floor in the car, and at the landings one
     // for each way there is to go. With many floors they stand in line, each
     // floor's under the other's.
@@ -377,15 +391,25 @@
     choose(desk.key, desk.control, true);
   }
 
+  // The same with another motor, or another selector.
+  function setOption(key) {
+    if (key === desk.option) return;
+    chosen[desk.key] = key;
+    kept.set('options', { ...chosen });
+    choose(desk.key, desk.control, true);
+  }
+
   // One elevator or the other, with relays or a computer. Each is made when
-  // first wanted, or wanted with other floors, and has the doors last chosen.
+  // first wanted, or wanted with other floors or the like, and has the doors last
+  // chosen.
   function choose(name, control = desk?.control || 'relay', looked = false) {
-    const id = `${name} ${control}`, stops = floors[name], was = desks[id];
-    if (was && desk === was && was.stops === stops) return;
+    const id = `${name} ${control}`, stops = floors[name], was = desks[id], Side = Desks[name][control], option = Side.Options ? chosen[name] : undefined;
+    const fits = was?.stops === stops && was.option === option;
+    if (fits && desk === was) return;
     const same = desk?.key === name && desk.stops === stops;
     lift?.release();
-    if (was?.stops !== stops) {
-      const made = (desks[id] = new Desks[name][control](doors, stops));
+    if (!fits) {
+      const made = (desks[id] = new Side(doors, stops, option));
       made.lift.onchange = () => { if (desk === made) refresh(); };
       if (was) {
         made.lift.setLike(was.lift);
@@ -402,7 +426,7 @@
       try {
         setBuilding();
         camera = camera || new Viewer(building);
-        camera.follow(lift.h);
+        camera.follow(lift);
         if (!same) camera.whole(!looked);
       } catch (error) {
         broken(error);
@@ -593,7 +617,7 @@
     const seconds = Math.max(0, (now - last) / 1000);
     last = now;
     lift.frame(seconds);
-    camera?.follow(lift.h);
+    camera?.follow(lift);
     const easing = camera ? camera.ease(Math.min(seconds, 0.05)) : false;
     paint();
     hear();
@@ -626,7 +650,7 @@
   if (mayHave(first, Number(asked.get('floors')))) floors[first] = Number(asked.get('floors'));
   choose(first, wanted('control', ['relay', 'computer'], 'relay'));
 
-  // ?elevator=traction&control=computer&floors=6&load=1500&call=car2&after=12
+  // ?elevator=traction&selector=pie&floors=6&load=1500&call=car2&after=12
   // &look=machine starts there and stops, for a link or a screenshot. ?set=mode:inspection,pitStop:1 has
   // settings of the elevator, and ?with=burst:1 of its machinery.
   const pairs = (name) => (asked.get(name) || '').split(',').filter(Boolean).map((p) => p.split(':')).map(([k, v]) => [k, v === '1' ? true : v === '0' ? false : Number.isNaN(Number(v)) ? v : Number(v)]);
@@ -637,7 +661,7 @@
   if (asked.has('after')) { lift.advance(Math.min(120, Math.max(0, Number(asked.get('after')) || 0))); lift.setPaused(true); }
   if (camera) {
     const settle = () => {
-      camera.follow(lift.h);
+      camera.follow(lift);
       if (places.some(([name]) => name === asked.get('look') && name !== 'whole')) camera.go(asked.get('look'), lift);
       if (asked.has('at')) Object.assign(camera.goal, { target: asked.get('at').split(',').map(Number), distance: Number(asked.get('distance')) || 2 });
       for (const k of ['turn', 'rise']) if (asked.has(k)) camera.goal[k] = Number(asked.get(k)) || 0;
@@ -653,5 +677,5 @@
   setInterval(() => { if (desk.tool && !lift.running && !document.hidden) refresh(); }, 1000);
 
   // For the tests, and for looking into it from the console.
-  window.elevator = { renderer, show, paint, goTo, choose, setFloors, Player, get desk() { return desk; }, get lift() { return lift; }, get camera() { return camera; }, get building() { return building; } };
+  window.elevator = { renderer, show, paint, goTo, choose, setFloors, setOption, Player, get desk() { return desk; }, get lift() { return lift; }, get camera() { return camera; }, get building() { return building; } };
 }

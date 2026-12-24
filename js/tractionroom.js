@@ -2,8 +2,10 @@
 
 // The machine room over the hoistway: the geared machine with its brake and
 // its motor on beams over the ropes, the governor to the right of it, and past
-// the hoistway the motor-generator set and the controller, with the stepper
-// that counts the floors. Like the rest it is cut away toward us, and has no roof.
+// the hoistway the motor-generator set and the controller. In that is the
+// stepper that counts the floors or the screw drive that does; the pie plate
+// selector stands by itself, its tape's wheel over the car's side. Like the rest
+// it is cut away toward us, and has no roof.
 //
 // The machine is laid out as overhead worm-geared ones are, the worm under the
 // gear and the motor on the end of the worm. Its gears turn as they would mesh,
@@ -30,6 +32,8 @@ class TractionRoom {
     // go through it: laid in strips, each broken where a hole is.
     const { deflector: d } = this, holes = [[building.counterX - 0.06, d.x + d.r + 0.05, mz - 0.25, mz + 0.19], [mx - 0.05, mx + 0.05, mz - 0.1, mz + 0.1]];
     for (const s of [-1, 1]) holes.push([g.x + s * g.r - 0.022, g.x + s * g.r + 0.022, g.z - 0.03, g.z + 0.03]);
+    const t = building.selectorTape;
+    if (t) for (const s of [-1, 1]) holes.push([t.x - 0.022, t.x + 0.022, t.z + s * t.r - 0.012, t.z + s * t.r + 0.012]);
     const slab = new Part(root), cuts = [x0, x1, ...holes.flatMap(([a, b]) => [a, b])].sort((a, b) => a - b);
     for (let i = 0; i + 1 < cuts.length; ++i) {
       const [a, b] = [cuts[i], cuts[i + 1]], across = holes.filter(([p, q]) => p < b - 1e-6 && q > a + 1e-6).sort((p, q) => p[2] - q[2]);
@@ -50,7 +54,8 @@ class TractionRoom {
       this.buildComputer(x1 - 0.62, controller);
     } else {
       this.buildSet(right + 0.36);
-      this.buildController(x1 - 0.62, controller);
+      this.buildController(x1 - 0.62, controller, building.floorSelector);
+      if (t) this.buildPie(building.floorSelector, t);
     }
     this.disconnect = Hoistway.disconnect(root, x1 - 1.83, F + 1.52, z1, high);
   }
@@ -243,13 +248,13 @@ class TractionRoom {
 
   // ---- The controller. ----
 
-  buildController(cx, controller) {
+  buildController(cx, controller, selector) {
     const { box, disc, plate, coil } = Shapes, P = Hoistway.Paint, { z1, floor: F, root } = this, still = new Part(root), { PI } = Math;
     const rows = controller.rows.length, half = 0.48, foot = F + 0.12, top = F + 1.084 + 0.137 * rows, face = z1 + 0.16, left = cx - half - 0.46, aside = cx - half - 0.22;
     this.cabinet = { cx, half, foot, top, face, left };
     // A panel standing on a frame of angle, open in front and behind: the
     // relays and contactors at the right of it, and at the left the meters,
-    // the stepper and the fuses.
+    // the stepper or the screw drive, and the fuses.
     for (const x of [left - 0.012, cx + half + 0.012]) {
       still.put(P.BlackSteel, box(x - 0.02, F, face - 0.045, x + 0.02, top + 0.02, face - 0.005, 0.002), box(x - 0.03, F, z1 + 0.01, x + 0.03, F + 0.012, face + 0.06, 0.002));
       for (const y of [F + 0.7, F + 1.7]) still.put(P.BlackSteel, box(x - 0.015, y, z1, x + 0.015, y + 0.03, face - 0.02));
@@ -257,13 +262,17 @@ class TractionRoom {
     still.put(P.PanelWhite, box(left, F + 0.42, face - 0.022, cx + half, top, face, 0.002));
     const first = top - 0.13;
     const small = (i, j) => [cx + (i - 3.5) * 0.107, first - 0.137 * j], big = (i) => [cx - 0.34 + 0.225 * (i % 4), first - 0.137 * (rows - 1) - 0.165 - 0.175 * (i >> 2)];
-    this.rack = new RelayRack(root, controller, face, small, big);
+    // The screw drive, as tall as it has floors, and its contactors under it.
+    const { Inch } = Traction, screw = selector.key === 'screw', under = top - 0.232 - ScrewDrawing.tall(this.stops) * Inch;
+    this.rack = new RelayRack(root, controller, face, small, big, screw ? (i) => [aside - 0.09 + 0.18 * i, under - 0.1] : null);
     for (let j = 0; j < rows; ++j) still.put(P.GrayPaint, box(cx - half + 0.03, first - 0.075 - 0.137 * j, face, cx + half - 0.03, first - 0.062 - 0.137 * j, face + 0.03, 0.001));
 
-    this.buildStepper(aside, top - 0.55);
+    if (screw) this.screwDrive = new ScrewDrawing(root, selector, [aside, under, face]);
+    else if (selector.key === 'stepper') this.buildStepper(aside, top - 0.55);
+    else this.buildTerminals(aside, top - 0.3);
     // Fuses, in their clips.
     for (let k = 0; k < 4; ++k) {
-      const x = aside - 0.135 + 0.09 * k, y = top - 1.12;
+      const x = aside - 0.135 + 0.09 * k, y = screw ? under - 0.36 : top - 1.12;
       still.put(P.Phenolic, box(x - 0.026, y - 0.1, face, x + 0.026, y + 0.1, face + 0.012, 0.002)).put(P.CarrierIvory, disc(0.013, y - 0.05, y + 0.05).alongY().move(x, 0, face + 0.032));
       still.put(P.Copper, ...[-1, 1].flatMap((s) => [disc(0.0135, Math.min(s * 0.05, s * 0.068), Math.max(s * 0.05, s * 0.068)).alongY().move(x, y, face + 0.032), box(x - 0.016, y + s * 0.06 - 0.007, face + 0.012, x + 0.016, y + s * 0.06 + 0.007, face + 0.03, 0.001)]));
     }
@@ -287,6 +296,31 @@ class TractionRoom {
       still.put(P.CarrierIvory, disc(0.017, F + 0.16, F + 0.37).alongY().move(x, 0, face - 0.02)).put(P.ChainSteel, coil(0.0185, 0.0022, 0.18, 14, 12).alongY().move(x, F + 0.175, face - 0.02));
     }
     for (const y of [F + 0.13, F + 0.37]) still.put(P.BlackSteel, box(left, y, face - 0.045, cx + half, y + 0.022, face + 0.004, 0.001));
+  }
+
+  // The pie plate selector on the floor, its tape's wheel over the tape in the
+  // hoistway, and its conduit to the controller.
+  buildPie(selector, { x, z }) {
+    const { Inch } = Traction, { floor: F, z1, cabinet: { left } } = this, { Wheel } = PieDrawing, at = x - Wheel.x * Inch, back = z - 7 * Inch;
+    this.pie = new PieDrawing(this.root, selector, [at, F, z], 0);
+    new Part(this.root).put(Hoistway.Paint.Zinc, Hoistway.pipe([[at + 6.6 * Inch, F + 0.32, back], [at + 0.28, F + 0.32, back], [at + 0.28, F + 0.32, z1 + 0.07], [left + 0.1, F + 0.32, z1 + 0.07], [left + 0.1, F + 0.62, z1 + 0.07]], 0.018, 0.05));
+  }
+  // Where its wires come in, in the stepper's place: two strips of terminals.
+  buildTerminals(x, top) {
+    const { box, disc } = Shapes, P = Hoistway.Paint, { face } = this.cabinet, still = new Part(this.root);
+    for (const s of [-1, 1]) {
+      const cx = x + 0.095 * s;
+      still.put(P.Phenolic, box(cx - 0.03, top - 0.6, face, cx + 0.03, top, face + 0.02, 0.002)).put(P.WhitePlastic, box(cx - 0.007, top - 0.595, face + 0.02, cx + 0.007, top - 0.005, face + 0.021, 0.0003));
+      for (let k = 0; k < 20; ++k) {
+        const y = top - 0.025 - 0.029 * k, wire = [P.StopRed, P.Insulator, P.KeyBlue, P.WhitePlastic][(k * 7 + (s > 0 ? 2 : 0)) % 4];
+        for (const e of [-1, 1]) {
+          still.put(P.Brass, disc(0.0065, face + 0.02, face + 0.026, { segments: 12 }).move(cx + 0.019 * e, y));
+          still.put(wire, box(Math.min(cx + 0.019 * e, cx + 0.052 * e), y - 0.0016, face + 0.021, Math.max(cx + 0.019 * e, cx + 0.052 * e), y + 0.0016, face + 0.0242, 0.0008));
+        }
+      }
+      for (const e of [-1, 1]) still.put(P.Insulator, box(cx + 0.055 * e - 0.005, top - 0.61, face, cx + 0.055 * e + 0.005, top - 0.012, face + 0.012, 0.003));
+    }
+    this.terminalsAt = [x + 0.095, top - 0.1, face + 0.025];
   }
 
   // ---- What the one with a computer has instead. ----
@@ -445,7 +479,9 @@ class TractionRoom {
       this.boards.pose(lift, eye);
       this.drive.pose(lift, eye);
     } else {
-      this.poseStepper(lift);
+      if (this.stepperAt) this.poseStepper(lift);
+      if (this.pie) this.pie.pose(lift.selector, controller.live, eye);
+      if (this.screwDrive) this.screwDrive.pose(lift.selector, controller.live, eye, y.time);
       turnX(this.setShaft, ...this.setFrom, -y.setTurn);
       for (const m of this.meters) m.needle.at(m.at[0], m.at[1], 0, m.angle(y[m.reads]));
     }
@@ -473,7 +509,7 @@ class TractionRoom {
       add('drive’s transformer', this.setMiddle);
       add('encoder', this.encoderAt);
     } else {
-      add('floor stepper', this.stepperAt);
+      add(...this.selectorAt);
       add('motor-generator set', this.setAt);
     }
     add('controller', this.controllerAt);
@@ -517,6 +553,13 @@ class TractionRoom {
       { text: 'down notching magnet', at: [x - 0.135, y - 0.13, z + 0.05], tone: c.SND ? 'made' : undefined },
     ];
   }
+  // How high the ring or the carriage is, for the view to go with.
+  get selectorLevel() { return ((this.pie || this.screwDrive)?.level || 0) * Traction.Inch; }
+  // What the selector is called, and a place on it.
+  get selectorAt() {
+    const { stepperAt, pie, screwDrive: s } = this;
+    return stepperAt ? ['floor stepper', stepperAt] : pie ? ['pie plate selector', pie.beyond(5, pie.top + 1, 5.6)] : ['screw drive selector', s.beyond(1.2, s.tall - 3, 1.4)];
+  }
   setLabels() {
     if (this.boards) return [{ text: 'drive’s transformer', at: this.setMiddle }];
     const [x, y, z] = this.setFrom;
@@ -529,14 +572,16 @@ class TractionRoom {
       { text: 'fuses', at: this.fusesAt }, { text: 'terminals', at: this.terminalsAt }, { text: 'braking resistors', at: this.resistorsAt },
     ];
     return [{ text: 'loop voltage and current', at: this.metersAt }, { text: 'set’s line contactor', at: at('MG') }, { text: 'up and down contactors', at: at('U') }, { text: 'loop contactor', at: at('P') }, { text: 'brake contactor', at: at('BK') },
-            { text: 'safety string relay', at: at('SAF') }, { text: 'accelerating relays', at: at('2A') }, { text: 'car calls', at: at('2C') }, { text: 'hall calls', at: at('2U') }, { text: 'field resistors', at: this.resistorsAt }, { text: 'floor stepper', at: this.stepperAt }, { text: 'notching relays', at: at('NX') }];
+            { text: 'safety string relay', at: at('SAF') }, { text: 'accelerating relays', at: at('2A') }, { text: 'car calls', at: at('2C') }, { text: 'hall calls', at: at('2U') }, { text: 'field resistors', at: this.resistorsAt },
+            ...(this.pie ? [{ text: 'selector’s terminals', at: this.terminalsAt }, { text: 'ring and slowdown relays', at: at('RM') }] : [{ text: this.selectorAt[0], at: this.selectorAt[1] }, { text: 'notching relays', at: at('NX') }]), ...(this.screwDrive ? [{ text: 'screw’s motor contactors', at: at('SND') }] : [])];
   }
 
   // Whichever of them go with what is looked at, from so near.
-  labelsAt(lift, [x, h], distance) {
+  labelsAt(lift, [x, h, z], distance, eye) {
     if (distance > 6) return this.labels(lift);
-    const { floor: F } = this;
-    const [sx, sy] = this.stepperAt || [0, 0];
+    const { floor: F, pie, screwDrive } = this, [sx, sy] = this.stepperAt || [0, 0], from = pie ? pie.stands : screwDrive ? screwDrive.stands : null;
+    if (pie && distance < 3.2 && Math.hypot(x - from[0], z - from[2]) < 0.45) return pie.labels(lift, [x, h, z], distance, eye);
+    if (screwDrive && distance < 1.9 && Math.abs(x - from[0]) < 0.24 && h > from[1] - 0.06) return screwDrive.labels(lift, distance);
     if (distance < 1.8 && Math.abs(x - sx) < 0.25 && Math.abs(h - sy) < 0.3) return this.stepperLabels(lift);
     if (distance < 4.8 && x > this.cabinet.left - 0.1 && h > F + 0.75) return this.controllerLabels(lift);
     if (distance < 3.6 && x > (this.setFrom || [this.setMiddle[0] - 0.4])[0] - 0.05) return this.setLabels(lift);
@@ -545,7 +590,7 @@ class TractionRoom {
   }
 
   places() {
-    const { floor: F, cabinet: c, setMiddle: m, stepperAt: s, governorAt: g, boards, drive } = this, [x, y, z] = this.wormAt;
+    const { floor: F, cabinet: c, setMiddle: m, stepperAt: s, governorAt: g, boards, drive, pie, screwDrive } = this, [x, y, z] = this.wormAt;
     return {
       room: { at: [(this.x0 + this.x1) / 2, F + 0.95, this.mz], wide: (this.x1 - this.x0) / 2 + 0.1, high: 1.35, turn: 0.32, rise: 0.2 },
       machine: { at: [x + 0.32, y + 0.2, z], wide: 1.05, high: 0.72, turn: 0.4, rise: 0.16 },
@@ -554,7 +599,7 @@ class TractionRoom {
       ...(boards ? {
         boards: { at: [boards.middle[0], boards.middle[1], c.face], wide: 0.52, high: 0.25, turn: 0, rise: 0 },
         drive: { at: [drive.middle[0], drive.middle[1], drive.middle[2]], wide: 0.28, high: 0.44, turn: 0.14, rise: 0.06 },
-      } : { stepper: { at: [s[0], s[1], s[2]], wide: 0.25, high: 0.26, turn: 0.16, rise: 0.06 } }),
+      } : s ? { stepper: { at: [s[0], s[1], s[2]], wide: 0.25, high: 0.26, turn: 0.16, rise: 0.06 } } : (pie || screwDrive).places()),
       controller: { at: [(c.left + c.cx + c.half) / 2, (c.top + F + 0.46) / 2, c.face], wide: 0.78, high: (c.top - F - 0.34) / 2, turn: 0.1, rise: 0.05 },
       ...(boards ? {} : { set: { at: [m[0], m[1], m[2]], wide: 0.95, high: 0.45, turn: 0.35, rise: 0.22 } }),
     };

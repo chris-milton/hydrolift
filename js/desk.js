@@ -35,6 +35,8 @@ class Desk {
   constructor(lift) { this.lift = lift; }
   get id() { return `${this.key} ${this.control}`; }
   get stops() { return this.lift.floors.length; }
+  // What else is chosen of it, if there is anything to choose.
+  get option() { return undefined; }
 
   // How it is run. Hoistway access is from the bottom landing or the top one.
   get modes() {
@@ -80,11 +82,11 @@ class Desk {
   get travel() { return this.lift.h / this.lift.top; }
 
   // The stop, the load and the doors, that any car has.
-  rideReadings(fastest) {
+  rideReadings(fastest, down = fastest) {
     const { lift } = this, { number, feet, off } = Desk, { Inch, Fpm } = Traction, from = () => lift.h - lift.floors[lift.near], at = () => Math.abs(from()) < 9 * Inch;
     return [
       ['Car floor', () => (at() ? off(from()) : `${feet(lift.h)} up`), () => at() && lift.v === 0 && Math.abs(from()) > 0.5 * Inch],
-      ['Speed', () => { const v = lift.v / Fpm; return Math.abs(v) < 0.05 ? '0 fpm' : `${number(Math.abs(v), Math.abs(v) < 20 ? 1 : 0)} fpm ${v > 0 ? 'up' : 'down'}`; }, () => Math.abs(lift.v) > fastest * Fpm],
+      ['Speed', () => { const v = lift.v / Fpm; return Math.abs(v) < 0.05 ? '0 fpm' : `${number(Math.abs(v), Math.abs(v) < 20 ? 1 : 0)} fpm ${v > 0 ? 'up' : 'down'}`; }, () => Math.abs(lift.v) > (lift.v > 0 ? fastest : down) * Fpm],
       ['Acceleration', () => `${number(lift.acceleration / 0.3048, 2)} ft/s²`],
       ['Releveled', () => `${lift.relevels} ${lift.relevels === 1 ? 'time' : 'times'}`],
     ];

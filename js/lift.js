@@ -11,15 +11,18 @@ const Lift = (() => {
   // Where the vanes and cams in the hoistway stand, from each floor.
   const LevelReach = 9 * Inch, DoorZone = 2.75 * Inch;
   const LevelOn = 0.5 * Inch, LevelOff = 0.3 * Inch;  // off level, and near enough again
-  // How far off either way each floor's switch is made: soon enough to choose
-  // to stop there before the slowdown vane.
-  const FloorReach = 36 * Inch;
-  // The slowdown vanes, from where the car starts to slow, coming up to a
-  // landing or down to it, to just inside the leveling vanes.
-  const UpSlowdown = 20 * Inch, DownSlowdown = 24 * Inch, SlowEnd = 8 * Inch;
-  // The terminal slowdown switches, a little nearer than the vanes at the top
-  // and bottom landings, slow it there whatever the relays have.
-  const UpTerminal = 18 * Inch, DownTerminal = 22 * Inch;
+  // How far off each floor's switch is made, coming up to it or down: soon enough
+  // to choose to stop there before the slowdown vane. The slowdown vanes, from
+  // where the car starts to slow, coming up to a landing or down to it, to just
+  // inside the leveling vanes. And the terminal slowdown switches, a little nearer
+  // than the vanes at the top and bottom landings, that slow it there whatever the
+  // relays have. The larger motor brings the car up faster, and it needs longer to
+  // slow; down, it goes no faster than the valve lets it.
+  const SlowEnd = 8 * Inch, Down = { DownReach: 36 * Inch, DownSlowdown: 24 * Inch, DownTerminal: 22 * Inch };
+  const Slowing = {
+    standard: { UpReach: 36 * Inch, UpSlowdown: 20 * Inch, UpTerminal: 18 * Inch, ...Down },
+    large: { UpReach: 58 * Inch, UpSlowdown: 44 * Inch, UpTerminal: 41 * Inch, ...Down },
+  };
   const Limit = 2 * Inch, FinalLimit = 5 * Inch;
   // Hoistway access: down from the top landing until the car's top is at its
   // floor, and up from the bottom one until the car's apron clears the door.
@@ -33,12 +36,14 @@ const Lift = (() => {
   };
 
   class Lift extends Elevator {
-    static Marks = { FloorReach, UpSlowdown, DownSlowdown, SlowEnd, UpTerminal, DownTerminal, Limit, FinalLimit, LevelReach, LevelOff, LevelOn, DoorZone };
+    // Where they all are with either power unit.
+    static marks(size) { return { ...Slowing[size], SlowEnd, Limit, FinalLimit, LevelReach, LevelOff, LevelOn, DoorZone }; }
     static settings() { return { ...Settings }; }
 
-    // With doors of this kind, and so many floors.
-    constructor(kind = 'center', stops = H.Stops.set, controller = new Controller(stops)) {
-      super(new Hydraulics(stops), controller);
+    // With doors of this kind, so many floors, and a power unit of this size.
+    constructor(kind = 'center', stops = H.Stops.set, size = 'standard', controller = new Controller(stops)) {
+      super(new Hydraulics(stops, size), controller);
+      this.marks = Lift.marks(size);
       this.settings = this.constructor.settings();
       this.fit(kind);
     }
@@ -114,7 +119,7 @@ const Lift = (() => {
 
     // The switches the relays see, with the car where it is.
     switches(dt) {
-      const { settings: s, hydraulics: y, floors, top } = this, h = y.h, c = this.contacts, last = floors.length - 1;
+      const { settings: s, hydraulics: y, floors, top } = this, h = y.h, last = floors.length - 1, { marks: m } = this;
       const on = (name) => this.on(name);
       const floor = this.near, from = h - floors[floor];
       // The leveling switches, on their vanes: on when the car is off level,
@@ -122,7 +127,7 @@ const Lift = (() => {
       const beyond = (was, off) => off < LevelReach && off > (was ? LevelOff : LevelOn);
       this.below = beyond(this.below, -from);
       this.above = beyond(this.above, from);
-      const locked = floors.map((_, i) => { const m = this.at(i); return m.doorLock && m.hatchContact; });
+      const locked = floors.map((_, i) => { const door = this.at(i); return door.doorLock && door.hatchContact; });
       const access = this.accessFloor, calls = {};
       for (const name of Object.keys(this.callRelays)) calls[name] = on(name);
       return {
@@ -132,15 +137,16 @@ const Lift = (() => {
         interlocks: locked.every(Boolean), gate: this.car.gateSwitch,
         advance: s.advance, doorZone: abs(from) < DoorZone, zone: abs(from) < LevelReach,
         below: this.below, above: this.above,
-        at: floors.map((f) => abs(h - f) < FloorReach),  // the floors' switches, on the car's cam
+        at: floors.map((f) => f - h < m.UpReach && h - f < m.DownReach),  // the floors' switches, on the car's cam
         // Each landing the car can come up to, or down to, has a slowdown vane
         // that way.
-        slowUp: floors.some((f, k) => k > 0 && f - h < UpSlowdown && f - h > SlowEnd), slowDown: floors.some((f, k) => k < last && h - f < DownSlowdown && h - f > SlowEnd),
-        upSlow: h < top - UpTerminal, downSlow: h > DownTerminal,
+        slowUp: floors.some((f, k) => k > 0 && f - h < m.UpSlowdown && f - h > SlowEnd), slowDown: floors.some((f, k) => k < last && h - f < m.DownSlowdown && h - f > SlowEnd),
+        upSlow: h < top - m.UpTerminal, downSlow: h > m.DownTerminal,
         upLimit: h < top + Limit, downLimit: h > -Limit, pressure: y.line > 40 * H.Psi,
         doorOpen: on('doorOpen'), doorClose: on('doorClose'), cancel: on('cancel') || s.fire2 === 'hold', reset: on('reset'),
         openLimit: this.sim.power && this.control.openLimit, closeLimit: this.sim.power && this.control.closeLimit,
         curtain: this.car.obstructionIn && s.lightCurtain,
+        quick: y.unit.fpm > 150,  // faster up than anyone may ride the car's top
         inspection: s.mode === 'inspection', independent: s.mode === 'independent',
         access: access >= 0, accessOk: access >= 0 && locked.every((is, i) => is || i === access),
         handUp: on('up') && (access !== 0 || h < AccessUp), handDown: on('down') && (access !== last || h > top - AccessDown),
@@ -173,7 +179,7 @@ const Lift = (() => {
       }
       if (t.state !== 'running') {
         const level = !this.below && !this.above;
-        if (this.wasLevel && !level && !this.held.manual) ++this.relevels;
+        if (this.wasLevel && !level && !this.held.manual && !c.IN && !c.AC) ++this.relevels;
         this.wasLevel = level;
         return;
       }

@@ -138,7 +138,8 @@ class HydroComputer extends Computer {
     if (this.hand) {
       this.leveling = false;
       if (may) want = (io.IU || io.AU) && io.UN ? 1 : (io.ID || io.AD) && io.DN ? -1 : 0;
-      fast = true;
+      // The larger motor would take it up too fast for that.
+      fast = want < 0 || !i.quick;
     } else {
       if (!this.run) this.begin(dt, io, may);
       if (this.run && !may) this.halt();

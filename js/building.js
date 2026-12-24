@@ -9,18 +9,16 @@ class Building extends Hoistway {
   // From the top landing to the roof.
   static Headroom = 3.69;
 
-  // The cam on the car is as long as a floor's switch is to be made for, coming
-  // up to it, standing there and going on.
-  static Cam = [0.3, 0.3 + 2 * Lift.Marks.FloorReach];
-
-  // For this elevator: its hydraulics, its controller, and a tape if it has one.
-  constructor(kind, { works, controller, tape = null } = new Lift(kind.key)) {
-    super(kind, { works, marks: Lift.Marks, pit: Building.Pit, top: works.rise + Building.Headroom, ground: works.cylinderFoot - 0.35, clear: [0.16, 0.16], cam: Building.Cam, controller, tape });
+  // For this elevator: its hydraulics, its controller, where its vanes and
+  // switches are, and a tape if it has one. The cam on the car is as long as a
+  // floor's switch is to be made for, coming up to it, standing there and going on.
+  constructor(kind, { works, controller, marks, tape = null, ends = null } = new Lift(kind.key)) {
+    super(kind, { works, marks: { ...marks, ends }, pit: Building.Pit, top: works.rise + Building.Headroom, ground: works.cylinderFoot - 0.35, clear: [0.16, 0.16], cam: [0.3, 0.3 + marks.UpReach + marks.DownReach], controller, tape });
   }
 
   terminalSwitches() {
     if (this.tape) {
-      const { rise } = this.works, { Limit, FinalLimit } = this.marks, { up, down, emergency } = HydroComputerLift.Ends;
+      const { rise } = this.works, { Limit, FinalLimit, ends: { up, down, emergency } } = this.marks;
       return [['upTerminal', rise - up, 'up terminal slowdown, UT'], ['upEmergency', rise - emergency, 'up emergency slowdown, UTS'], ['upLimit', rise + Limit, 'up limit, UN', 0.018], ['topFinal', rise + FinalLimit, 'final limit', -0.018],
               ['downTerminal', down, 'down terminal slowdown, DT'], ['downEmergency', emergency, 'down emergency slowdown, DTS', 0.018], ['downLimit', -Limit, 'down limit, DN', -0.018]];
     }
@@ -28,8 +26,8 @@ class Building extends Hoistway {
     // car comes up to it or down, and is made while the cam is on it.
     const { rise } = this.works, { marks, floors } = this, open = true;
     return [['upSlow', rise - marks.UpTerminal, 'up terminal slowdown'], ['upLimit', rise + marks.Limit, 'up limit', 0.018], ['topFinal', rise + marks.FinalLimit, 'final limit', -0.018],
-            ...floors.slice(1).map((floor, k) => [`at${k + 2}`, floor - marks.FloorReach, `${Elevator.Names[k + 1]} floor switch`, 0, { open, down: false }]),
-            ['at1', marks.FloorReach, 'first floor switch', 0, { open }], ['downSlow', marks.DownTerminal, 'down terminal slowdown'], ['downLimit', -marks.Limit, 'down limit']];
+            ...floors.slice(1).map((floor, k) => [`at${k + 2}`, floor - marks.UpReach, `${Elevator.Names[k + 1]} floor switch`, 0, { open, down: false }]),
+            ['at1', marks.DownReach, 'first floor switch', 0, { open }], ['downSlow', marks.DownTerminal, 'down terminal slowdown'], ['downLimit', -marks.Limit, 'down limit']];
   }
   madeIn(i, name) { return /^at\d$/.test(name) ? i.at[name[2] - 1] : i[name]; }
 
@@ -40,7 +38,7 @@ class Building extends Hoistway {
     if (!this.tape) this.buildSlowdowns();
     this.buildBuffers();
     this.buildJack(H);
-    this.room = new MachineRoom(this.root, left - 0.2, back, behind, this.controller, this.ground);
+    this.room = new MachineRoom(this.root, left - 0.2, back, behind, this.controller, this.ground, this.works.unit);
     this.buildPipe();
     // What to see all of it by, and where the view may go.
     const low = this.ground, wide = right + 0.2 - (this.room.x0 - 0.1);
