@@ -41,12 +41,16 @@
 
   const lift = new Lift(wanted('doors', Kinds, 'center'), wanted('equipment', ['gal', 'otis'], 'gal'));
   const y = lift.hydraulics, relays = lift.controller;
-  const show = { labels: kept.get('labels', true), phantom: kept.get('phantom', true), cab: kept.get('cab', true), walls: true };
+  const show = { labels: kept.get('labels', true), phantom: kept.get('phantom', true), cab: kept.get('cab', true), walls: true, shadows: kept.get('shadows', true) };
   const toggleShow = (name) => {
     show[name] = !show[name];
     if (name !== 'walls') kept.set(name, show[name]);
+    if (name === 'shadows') sharpen();
     refresh();
   };
+
+  // Drawn as sharply as the screen shows, until that proves too much.
+  let sharpen = () => {};
 
   const canvas = $('scene'), overlay = $('labels');
   let renderer, building, camera;
@@ -118,7 +122,7 @@
       ['Motor', () => `${number((y.motorSpeed * 60) / (2 * Math.PI))} rpm, ${number(y.current)} A`, () => y.current > 1.3 * Hydraulics.RatedCurrent && relays.motor === 'delta'],
       ['Pump', () => `${number((y.shaft * 60) / (2 * Math.PI))} rpm${y.slipping && y.motor > 5 ? ', belts slipping' : ''}`, () => y.slipping && y.motor > 5],
     ],
-    load: [
+    oil: [
       ['Oil', () => `${warmth(y.temperature)}, ${number(y.viscosity)} cSt`, () => y.temperature > 65.6],
       ['In the tank', () => `${number(y.inTank / Gallon)} gal`, () => y.starved],
       ['In the drip can', () => `${number(y.inCan / Gallon, 2)} gal`],
@@ -137,8 +141,10 @@
   const Sliders = {
     load: [
       ['load', 'In the car', 0, 1.25 * Hydraulics.Capacity, 'H', lb, () => s().load, (v) => lift.configure({ load: v })],
-      ['temperature', 'Oil temperature', 5, 75, 'Q', warmth, () => y.temperature, (v) => lift.setTemperature(v)],
-      ['tank', 'Oil in the system', 0.05, 1.4, '', (v) => `${number((Hydraulics.TankOil * v) / Gallon)} gal`, () => s().tank, (v) => lift.configure({ tank: v })],
+    ],
+    oil: [
+      ['temperature', 'Temperature', 5, 75, 'Q', warmth, () => y.temperature, (v) => lift.setTemperature(v)],
+      ['tank', 'In the system', 0.05, 1.4, '', (v) => `${number((Hydraulics.TankOil * v) / Gallon)} gal`, () => s().tank, (v) => lift.configure({ tank: v })],
     ],
     fault: [
       ['packing', 'Packing leaks', 0, 1, '', amount, () => s().packing, (v) => lift.configure({ packing: v })],
@@ -180,8 +186,8 @@
     ['S', 'Stop switch in the car'], ['P', 'Power on or off'], ['M', 'Hold: lower the car by hand at the valve'], ['↑ ↓', 'Hold: run up or down, on inspection or hoistway access'],
     ['I', 'Next operation: automatic, independent, inspection, access'], ['H', '250 lb more in the car (Shift: less)'], ['Q', 'Warmer oil (Shift: colder)'], ['X', 'Burst the pipe, or mend it'], ['E', 'Light curtain on or off'], ['B', 'Put a hand, a force gauge or nothing in the doorway'],
     ['K, L', 'Hold: the key in the hoistway door where the car is, and pry it'],
-    ['R', 'Reset everything'], ['Space', 'Pause or resume'], ['T', 'Slow motion'], ['F', 'Keep the view with the car, or not'],
-    ['A', 'Part labels on or off'], ['V', 'See through the car door, tank and cylinder, or not'], ['U', 'Cab shown or hidden'], ['Z', 'Walls shown or hidden'],
+    ['Backspace', 'Clear the faults, and leave the rest as it is'], ['R', 'Reset everything'], ['Space', 'Pause or resume'], ['T', 'Slow motion'], ['F', 'Keep the view with the car, or not'],
+    ['A', 'Part labels on or off'], ['V', 'See through the car door, cab, tank and cylinder, or not'], ['U', 'Cab shown or hidden'], ['Z', 'Walls shown or hidden'], ['D', 'Shadows on or off: off is easier on the graphics card'],
     ['0', 'The whole elevator (or double-click)'], ['5 to 9', 'Look at the car, its door operator, its top, the landing, the pit'], ['J, N', 'Look at the jack, the hoistway switches'], ['W, Y', 'Look at the power unit, its valve'], ['G', 'Look at the controller'],
     ['+ −', 'Zoom in, out (or scroll, toward the pointer)'], ['F1, ?', 'Show or hide these keys'],
   ];
@@ -223,8 +229,8 @@
     }
 
   // A slider, which the arrow keys move by its step, or with Shift a finer
-  // one.
-  const slider = (id, label, lo, hi, step, fine, shown, get, set, hint = '') => {
+  // one. What lies either way can stand at its ends.
+  const slider = (id, label, lo, hi, step, fine, shown, get, set, hint = '', ends = null) => {
     const input = make('input', { type: 'range', min: lo, max: hi, step: 'any', id: `set-${id}`, oninput: () => set(Number(input.value)) });
     input.addEventListener('keydown', (e) => {
       const way = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key];
@@ -235,7 +241,8 @@
     bind(() => Math.round((get() - lo) / (hi - lo) * 1000), () => { input.value = get(); });
     const value = text(() => shown(get()), make('output', { htmlFor: input.id }));
     bind(() => value.textContent, (v) => input.setAttribute('aria-valuetext', v));
-    return make('div', { className: 'slider' }, make('label', { htmlFor: input.id }, ...[label].flat()), value, input,
+    return make('div', { className: 'slider' }, make('label', { htmlFor: input.id }, ...[label].flat()), value,
+                ends ? make('div', { className: 'ends' }, make('span', { textContent: ends[0], ariaHidden: 'true' }), input, make('span', { textContent: ends[1], ariaHidden: 'true' })) : input,
                 ...(hint ? [make('span', { className: 'hint' }, key(hint), ' more, ', key(`Shift+${hint}`), ' less')] : []));
   };
   for (const [where, rows] of Object.entries(Sliders))
@@ -250,7 +257,8 @@
     RELIEF: 'in for more pressure before oil goes back over the relief', D: 'out for a faster run down', DL: 'out for faster leveling', DT: 'out to slow down sooner to leveling speed', DA: 'out for a quicker start', DS: 'out for a quicker stop',
   };
   for (const [name, a] of Object.entries(Hydraulics.Adjusters)) {
-    const row = slider(`turn-${name}`, [make('b', { textContent: name }), a.name], 0, a.most, 0.5, 0.125, fraction, () => y.turns[name], (v) => lift.turn(name, Math.round(v * 8) / 8));
+    const row = slider(`turn-${name}`, [make('b', { textContent: name }), a.name], 0, a.most, 0.5, 0.125, (turns) => (turns < 1 / 16 ? 'seated' : `${fraction(turns)} out`),
+                       () => y.turns[name], (v) => lift.turn(name, Math.round(v * 8) / 8), '', ['↻ in', 'out ↺']);
     row.title = `${a.name}: ${What[name]}`;
     $(`${a.side}-adjusters`).append(row);
   }
@@ -361,12 +369,42 @@
   bind(() => lift.status[1], (v) => { $('status').className = v; });
   bind(() => Math.round((1000 * Math.min(1, Math.max(0, y.h / Hydraulics.Rise)))), (v) => { $('travel').style.transform = `scaleX(${v / 1000})`; });
 
-  // Which parts of the panel are open is kept too.
-  for (const d of document.querySelectorAll('details[data-part]')) {
-    const name = `open-${d.dataset.part}`;
-    d.open = kept.get(name, true);
-    d.addEventListener('toggle', () => kept.set(name, d.open));
-  }
+  // What is wrong, and all of it put right.
+  const wrong = () => lift.faults, clear = () => lift.clearFaults();
+  $('clear').onclick = clear;
+  bind(() => wrong().length > 0, (any) => { $('clear').disabled = !any; $('wrong').classList.toggle('any', any); });
+  bind(() => wrong().join(', '), (all) => {
+    const names = wrong(), few = names.length > 3 ? [...names.slice(0, 2), `and ${names.length - 2} more`] : names;
+    $('fault-list').textContent = all ? few.join(', ').replace(', and', ' and').replace(/^./, (a) => a.toUpperCase()) : 'No faults';
+    $('fault-list').title = names.length > 3 ? all : '';
+  });
+
+  // The panel's pages, of which the one last open is kept.
+  const tabs = [...$('tabs').children], pageOf = (tab) => tab.id.slice(4);
+  const turnTo = (page) => {
+    for (const tab of tabs) {
+      const on = pageOf(tab) === page;
+      tab.setAttribute('aria-selected', on);
+      tab.tabIndex = on ? 0 : -1;
+      $(`page-${pageOf(tab)}`).hidden = !on;
+    }
+    kept.set('page', page);
+    // Where the whole panel scrolls, or the window with it, to the page's top.
+    const past = $('tabs').getBoundingClientRect().bottom - $(`page-${page}`).getBoundingClientRect().top;
+    if (past > 1) for (const e of [$('panel'), document.scrollingElement]) e.scrollTop -= past;
+  };
+  tabs.forEach((tab, i) => {
+    tab.onclick = () => turnTo(pageOf(tab));
+    tab.addEventListener('keydown', (e) => {
+      const to = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1 }[e.key];
+      if (to === undefined) return;
+      e.preventDefault();
+      const next = tabs[(to + tabs.length) % tabs.length];
+      turnTo(pageOf(next));
+      next.focus();
+    });
+  });
+  turnTo(wanted('page', tabs.map(pageOf), 'run'));
 
   // A button clicked gives the keyboard back to the elevator.
   document.addEventListener('click', (e) => { if (e.detail > 0) e.target.closest('button, .switch')?.querySelector('input')?.blur(); if (e.detail > 0) e.target.closest('button')?.blur(); });
@@ -388,7 +426,7 @@
     s: flip('carStop'), p: flip('power'), e: flip('lightCurtain'), x: () => lift.configure({ burst: !s().burst }), i: () => lift.set('mode', next(Modes, lift.settings.mode)),
     h: (e) => lift.configure({ load: Math.min(1.25 * Hydraulics.Capacity, Math.max(0, s().load + (e.shiftKey ? -250 : 250) * Pound)) }),
     q: (e) => lift.setTemperature(Math.min(75, Math.max(5, y.temperature + (e.shiftKey ? -5 : 5) / 1.8))), b: () => obstruct(next(Things, m().obstruction)),
-    r: reset, ' ': pause, t: slowly, f: ride, a: () => toggleShow('labels'), v: () => toggleShow('phantom'), u: () => toggleShow('cab'), z: () => toggleShow('walls'),
+    backspace: clear, r: reset, ' ': pause, t: slowly, f: ride, a: () => toggleShow('labels'), v: () => toggleShow('phantom'), u: () => toggleShow('cab'), z: () => toggleShow('walls'), d: () => toggleShow('shadows'),
     '+': () => zoomBy(1 / 1.5), '=': () => zoomBy(1 / 1.5), '-': () => zoomBy(1.5), '?': toggleHelp, f1: toggleHelp,
     ...Object.fromEntries(Places.map(([name, , k]) => [k.toLowerCase(), () => goTo(name)])),
   };
@@ -401,7 +439,7 @@
     const k = e.key.toLowerCase();
     if (help.open && k !== '?' && k !== 'f1') return;
     // A control with the keyboard keeps the keys it works by.
-    if (e.target.matches?.('select') || (e.target.matches?.('button, input, summary') && [' ', 'enter', 'arrowup', 'arrowdown', 'home'].includes(k))) return;
+    if (e.target.matches?.('select') || (e.target.matches?.('button, input') && [' ', 'enter', 'arrowup', 'arrowdown', 'home'].includes(k))) return;
     if (Held[k]) {
       if (k.startsWith('arrow') && !(c().IN || c().AC)) return;
       if (!e.repeat) lift.hold((holding[k] = Held[k]()), true);
@@ -450,6 +488,13 @@
         fitView();
       }
       late = seen = 0;
+    };
+    // With no shadows to draw it may keep up after all.
+    sharpen = () => {
+      late = seen = 0;
+      if (show.shadows || sharpness === 1) return;
+      sharpness = 1;
+      fitView();
     };
 
     const at = (e) => { const r = canvas.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
@@ -582,7 +627,7 @@
     if (!camera || !width) return;
     setBuilding();
     building.pose(lift, { ...show, eye: camera.eye });
-    renderer.draw(building.root, camera, { phantom: show.phantom, ...theme });
+    renderer.draw(building.root, camera, { phantom: show.phantom, shadows: show.shadows, ...theme });
     const view = renderer.view(camera, canvas.width, canvas.height);
     const project = (p) => {
       const q = Matrix.apply(view, p);
@@ -602,7 +647,7 @@
   // for a link or a screenshot. ?set=mode:inspection,pitStop:1 has settings of
   // the elevator, and ?with=burst:1 of its hydraulics.
   const pairs = (name) => (asked.get(name) || '').split(',').filter(Boolean).map((p) => p.split(':')).map(([k, v]) => [k, v === '1' ? true : v === '0' ? false : Number.isNaN(Number(v)) ? v : Number(v)]);
-  for (const name of ['labels', 'phantom', 'walls', 'cab']) if (asked.has(name)) show[name] = asked.get(name) !== '0';
+  for (const name of ['labels', 'phantom', 'walls', 'cab', 'shadows']) if (asked.has(name)) show[name] = asked.get(name) !== '0';
   if (asked.has('load')) { lift.configure({ load: Math.min(1.25 * Hydraulics.Capacity, Math.max(0, Number(asked.get('load')) * Pound || 0)) }); lift.reset(); }
   if (asked.has('temp')) lift.setTemperature((Math.min(170, Math.max(40, Number(asked.get('temp')) || 95)) - 32) / 1.8);
   for (const [k, v] of pairs('set')) if (k in Lift.settings()) lift.set(k, v);

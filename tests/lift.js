@@ -506,4 +506,53 @@ const LiftTests = ({ test, check }) => {
     check(!controller.live && !lift.lit('car1'), 'lit without power');
     return `the car call lit for ${on.toFixed(1)} s`;
   });
+
+  // Everything that can be wrong, each brought to where it does its harm.
+  const Wrongs = {
+    'pipe burst': (l) => { l.press('car2'); l.advance(8); l.configure({ burst: true }); l.advance(6); },
+    'pipe burst, down on the buffers': (l) => { l.configure({ burst: true, rupture: false }); l.advance(20); check(l.hydraulics.buffer > 0, 'it is not on the buffers'); },
+    'belts loose': (l) => { l.configure({ belts: true }); l.press('car2'); l.advance(4); },
+    'check valve held open': (l) => { l.configure({ check: true }); l.advance(5); },
+    'US coil open': (l) => { l.configure({ coils: { ...l.hydraulics.settings.coils, US: true } }); l.press('car2'); l.advance(10); },
+    'locked out on low oil': (l) => { l.configure({ coils: { ...l.hydraulics.settings.coils, U: true, US: true } }); l.press('car2'); until(l, 'the lockout', () => l.contacts.LO, 60); },
+    'packing leaking': (l) => { l.configure({ packing: 1 }); l.advance(20); },
+    'cylinder leaking': (l) => { l.configure({ ground: 1 }); l.advance(20); },
+    'down valve leaking': (l) => { l.configure({ seat: 1 }); l.advance(10); },
+    'motor overload tripped': (l) => { l.press('car2'); l.advance(4); l.hydraulics.heat = 1.7; l.advance(1); },
+    'grit in the sills': (l) => { for (const m of [l.car, l.far]) m.configure({ ...m.settings, debris: true, stickyLock: true }); l.press('hall1'); l.advance(3); },
+    'P relay blocked out': (l) => { l.controller.force('P', 'out'); l.press('car2'); l.advance(4); },
+  };
+  test('Clearing the faults puts right whatever is wrong, with the car where it is', () => {
+    for (const [name, spoil] of Object.entries(Wrongs)) {
+      const lift = start({ load: 800 }), y = lift.hydraulics;
+      lift.turn('UA', 4);
+      lift.setTemperature(41);
+      check(lift.faults.length === 0, `wrong to begin with: ${lift.faults}`);
+      const oil = y.inTank + y.inCan + y.lost;
+      spoil(lift);
+      check(lift.faults.includes(name.split(',')[0]), `${name}: not among ${lift.faults.join(', ') || 'none'}`);
+      const h = y.h, load = y.load, warm = y.temperature, kept = y.inTank + y.inCan + y.lost;
+      lift.clearFaults();
+      check(y.h === h && y.load === load && y.temperature === warm && y.turns.UA === 4 && y.settings.load === 800 * Pound, `${name}: more was changed than the fault`);
+      check(Math.abs(y.inTank - kept) < 1e-9 && y.inTank > 0.5 * oil, `${name}: the oil is not back`);
+      lift.advance(0.6);
+      check(lift.faults.length === 0, `${name}: still ${lift.faults.join(', ')}`);
+      go(lift, 1);
+      check(at(lift, 1), `${name}: it stopped at ${inches(y.h - Rise)}`);
+      rest(lift);
+      go(lift, 0);
+      check(at(lift, 0) && lift.faults.length === 0, `${name}: down again, ${inches(y.h)}, ${lift.faults.join(', ')}`);
+    }
+    return `${Object.keys(Wrongs).length} of them`;
+  });
+
+  test('Clearing the faults leaves the switches and the way it is run as they are', () => {
+    const lift = start();
+    for (const [name, value] of [['mode', 'inspection'], ['topStop', true], ['battery', false], ['fire', 'on']]) lift.set(name, value);
+    lift.configure({ shutoff: false, rupture: false, belts: true });
+    lift.clearFaults();
+    const { settings: s, hydraulics: y } = lift;
+    check(s.mode === 'inspection' && s.topStop && !s.battery && s.fire === 'on' && !y.settings.shutoff && !y.settings.rupture, 'one was put back');
+    check(!y.settings.belts && lift.faults.length === 0, 'the belts are still loose');
+  });
 };

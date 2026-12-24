@@ -101,6 +101,32 @@ const Lift = (() => {
       this.reset();
     }
 
+    // What is wrong with it: what has been made to fail, and what that has
+    // brought on. A switch or a key someone has turned is not a fault.
+    get faults() {
+      const { hydraulics: y, contacts: c } = this, s = y.settings, doors = this.car.settings;
+      return [
+        [s.burst, 'pipe burst'], [y.tripped, 'rupture valve shut'], [s.belts, 'belts loose'], [s.check, 'check valve held open'],
+        ...Object.entries(s.coils).map(([name, open]) => [open, `${name} coil open`]),
+        [s.packing > 0, 'packing leaking'], [s.seat > 0, 'down valve leaking'], [s.ground > 0, 'cylinder leaking'],
+        [y.lost + y.inCan > 0.05 * H.Gallon, 'oil lost'], [c.LO, 'locked out on low oil'], [this.overload, 'motor overload tripped'],
+        [doors.debris, 'grit in the sills'], [doors.stickyLock, 'lock pivots gummed up'],
+        ...this.controller.forced.map((r) => [true, `${r.name} relay ${r.forced === 'in' ? 'held in' : 'blocked out'}`]),
+      ].filter(([wrong]) => wrong).map(([, name]) => name);
+    }
+    // All of it put right with the car where it is, and its load, its oil's
+    // warmth, the valve's adjusters and the way it is run left alone.
+    clearFaults() {
+      const { debris, stickyLock } = Mechanism.defaults();
+      this.hydraulics.mend();
+      this.overload = false;
+      for (const r of this.controller.relays) r.forced = '';
+      for (const m of [this.car, this.far]) m.configure({ ...m.settings, debris, stickyLock });
+      if (this.contacts.LO) this.press('reset');
+      this.controller.by.LT.wait = 0;  // the low oil timer, which a run going nowhere had started
+      this.wake();
+    }
+
     set(name, value) {
       this.settings[name] = value;
       this.apply();

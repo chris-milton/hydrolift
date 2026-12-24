@@ -153,4 +153,17 @@ function DrawingTests({ test, check }) {
     const bright = (c) => 0.21 * c[0] + 0.72 * c[1] + 0.07 * c[2];
     check(bright(ButtonLit) > 4 * bright(Building.ButtonOff), 'hardly brighter lit than not');
   });
+
+  test('An adjuster backed out turns counterclockwise and comes toward whoever turns it', () => {
+    const { room } = building;
+    for (const [name, { screw }] of Object.entries(room.adjusters)) {
+      const slot = (turns) => { lift.turn(name, turns); put(0); const { local } = screw; return [Math.atan2(local[1], local[0]), local[14]]; };
+      const [a, z] = slot(2), [b, out] = slot(2.125);
+      const by = Math.atan2(Math.sin(b - a), Math.cos(b - a));
+      near(by, Math.PI / 4, 1e-6, `${name}, an eighth of a turn`);
+      check(out > z, `${name} goes in`);
+      lift.turn(name, Hydraulics.Adjusters[name].turns);
+    }
+    put(0);
+  });
 }

@@ -153,20 +153,35 @@ dialog h2 { margin: 0; font-size: 20px; color: inherit; }
 <style>
 /* What this page has beyond the door simulator's, whose style sheet it uses. */
 h3 { margin: 12px 0 4px; font-size: 14px; font-weight: 650; }
-details { margin-top: 16px; }
-details > :last-child { margin-bottom: 4px; }
-summary { display: flex; align-items: center; gap: 8px; cursor: pointer; list-style: none; border-radius: 4px; }
-summary::-webkit-details-marker { display: none; }
-summary h2 { margin: 4px 0; flex: 1; }
-summary::after { content: ''; width: 8px; height: 8px; margin: 0 5px 3px; border: solid var(--muted); border-width: 0 2px 2px 0; transform: rotate(45deg); }
-details:not([open]) > summary::after { transform: rotate(-45deg); }
+
+/* The panel: what is always wanted on top, and the rest under tabs. What it is
+   doing keeps to one line, so that nothing below it moves. */
+#status { font-size: 21px; line-height: 30px; white-space: nowrap; }
+#wrong { display: flex; align-items: center; gap: 10px; margin: 10px 0; min-height: 38px; }
+#wrong p { flex: 1; margin: 0; font-size: 13px; line-height: 1.35; color: var(--muted); }
+#wrong.any p { color: var(--red); font-weight: 600; }
+#wrong button { flex: none; }
+#wrong.any button { border-color: var(--red); }
+#tabs { display: flex; position: sticky; top: -16px; z-index: 1; margin: 0 -20px; padding: 0 14px; background: var(--panel); border-bottom: 1px solid var(--stroke); }
+#tabs button { flex: 1 1 auto; min-height: 38px; padding: 5px 6px; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; color: var(--muted); font-size: 14px; font-weight: 600; }
+#tabs button:hover { color: var(--ink); }
+#tabs button[aria-selected='true'] { color: var(--accent); border-bottom-color: var(--accent); }
+#tabs button:focus-visible { outline-offset: -3px; }
+.page > section:first-child > h2 { margin-top: 14px; }
+/* Where there is room, only the page under the tabs scrolls. */
+@media (min-width: 821px) and (min-height: 641px) {
+  #panel { display: flex; flex-direction: column; overflow: hidden; padding: 16px 0 0; }
+  #desk { flex: none; padding: 0 20px; }
+  #tabs { flex: none; position: static; margin: 0; }
+  .page { flex: 1; min-height: 0; overflow-y: auto; padding: 0 20px 24px; }
+}
 
 #stations { display: grid; grid-template-columns: 1.35fr 1fr; gap: 14px; }
 #stations h2 { margin: 0 0 6px; }
 .call { font-size: 17px; font-weight: 650; }
 .call[aria-pressed='true'], .lights[aria-pressed='true'] { background: #f5b942; border-color: #d99a1c; color: #101214; box-shadow: 0 0 10px rgb(245 185 66 / 0.55); }
-#lamps { flex-wrap: wrap; }
-.lamp { flex: 1 0 auto; padding: 3px 8px; }
+#lamps { flex-wrap: wrap; gap: 4px; }
+.lamp { flex: 1 0 auto; padding: 3px 4px; }
 .lamp.red.on { background: #f0877e; }
 
 #panel select { margin-top: 6px; }
@@ -174,6 +189,9 @@ details:not([open]) > summary::after { transform: rotate(-45deg); }
 .field span { color: var(--muted); }
 
 .slider { margin: 4px 0 6px; }
+.ends { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
+.ends span { flex: none; }
+.ends input { flex: 1; min-width: 0; }
 .slider label b { display: inline-block; min-width: 4.6em; font-weight: 650; }
 
 #relays { display: grid; gap: 4px; }
@@ -184,7 +202,8 @@ details:not([open]) > summary::after { transform: rotate(-45deg); }
 #relay-note { min-height: 5.6em; }
 
 @media (max-width: 820px) {
-  summary { min-height: 44px; }
+  #tabs { top: 56dvh; }
+  #tabs button { min-height: 44px; }
   #relays button { min-height: 44px; }
 }
 </style>
@@ -198,9 +217,10 @@ details:not([open]) > summary::after { transform: rotate(-45deg); }
     <div class="group" role="group" aria-label="Look at" id="places"></div>
     <div class="group" role="group" aria-label="Show">
       <button type="button" data-show="labels" title="Part labels (A)">Labels</button>
-      <button type="button" data-show="phantom" title="See through the car door, the cab’s front, the tank and the cylinder (V)">See-through</button>
+      <button type="button" data-show="phantom" title="See through the car door, the cab, the tank and the cylinder (V)">See-through</button>
       <button type="button" data-show="cab" title="The car’s cab (U)">Cab</button>
       <button type="button" data-show="walls" title="Walls (Z)">Walls</button>
+      <button type="button" data-show="shadows" title="Shadows: turn them off if the picture is slow (D)">Shadows</button>
     </div>
     <button type="button" id="ride" title="Keep the view with the car (F)">Ride along</button>
   </div>
@@ -209,96 +229,113 @@ details:not([open]) > summary::after { transform: rotate(-45deg); }
 </main>
 
 <aside id="panel" aria-label="Controls and readings">
-  <h1 id="status" aria-live="polite">Standing at the first floor</h1>
-  <div id="track" aria-hidden="true"><div id="travel"></div></div>
+  <div id="desk">
+    <h1 id="status" aria-live="polite">Standing at the first floor</h1>
+    <div id="track" aria-hidden="true"><div id="travel"></div></div>
 
-  <div id="stations">
-    <div role="group" aria-label="In the car"><h2>In the car</h2>
-      <div class="row"><button type="button" class="call" data-press="car1" title="Car call to the first floor (1)">1</button><button type="button" class="call" data-press="car2" title="Car call to the second floor (2)">2</button></div>
-      <div class="row"><button type="button" class="lights" data-hold="doorOpen" title="Hold to open the doors, or keep them open (O)">Open</button><button type="button" class="lights" data-hold="doorClose" title="Hold to close the doors (C)">Close</button></div>
+    <div id="stations">
+      <div role="group" aria-label="In the car"><h2>In the car</h2>
+        <div class="row"><button type="button" class="call" data-press="car1" title="Car call to the first floor (1)">1</button><button type="button" class="call" data-press="car2" title="Car call to the second floor (2)">2</button></div>
+        <div class="row"><button type="button" class="lights" data-hold="doorOpen" title="Hold to open the doors, or keep them open (O)">Open</button><button type="button" class="lights" data-hold="doorClose" title="Hold to close the doors (C)">Close</button></div>
+      </div>
+      <div role="group" aria-label="At the landings"><h2>At the landings</h2>
+        <div class="row"><button type="button" class="call" data-press="hall2" title="Hall call at the second floor, down (4)">2 <span aria-label="down">▼</span></button></div>
+        <div class="row"><button type="button" class="call" data-press="hall1" title="Hall call at the first floor, up (3)">1 <span aria-label="up">▲</span></button></div>
+      </div>
     </div>
-    <div role="group" aria-label="At the landings"><h2>At the landings</h2>
-      <div class="row"><button type="button" class="call" data-press="hall2" title="Hall call at the second floor, down (4)">2 <span aria-label="down">▼</span></button></div>
-      <div class="row"><button type="button" class="call" data-press="hall1" title="Hall call at the first floor, up (3)">1 <span aria-label="up">▲</span></button></div>
+    <div class="row">
+      <button type="button" id="pause" title="Space">Pause</button>
+      <button type="button" id="slow" title="Slow motion (T)">Slow</button>
+      <button type="button" id="reset" title="Back to the first floor, all as installed (R)">Reset</button>
+      <button type="button" id="help-open" title="F1">Keys</button>
     </div>
+    <div id="lamps"></div>
+    <div id="wrong"><p id="fault-list">No faults</p><button type="button" id="clear" title="Puts right whatever is wrong, with the car where it is and everything else as you have it (Backspace)">Clear faults</button></div>
   </div>
-  <div class="row">
-    <button type="button" id="pause" title="Space">Pause</button>
-    <button type="button" id="slow" title="Slow motion (T)">Slow</button>
-    <button type="button" id="reset" title="Back to the first floor, all as installed (R)">Reset</button>
-    <button type="button" id="help-open" title="F1">Keys</button>
+
+  <div id="tabs" role="tablist" aria-label="More controls and readings">
+    <button type="button" role="tab" id="tab-run" aria-controls="page-run">Run</button>
+    <button type="button" role="tab" id="tab-valve" aria-controls="page-valve">Valve</button>
+    <button type="button" role="tab" id="tab-oil" aria-controls="page-oil">Oil</button>
+    <button type="button" role="tab" id="tab-faults" aria-controls="page-faults">Faults</button>
+    <button type="button" role="tab" id="tab-relays" aria-controls="page-relays">Relays</button>
+    <button type="button" role="tab" id="tab-doors" aria-controls="page-doors">Doors</button>
   </div>
-  <div id="lamps"></div>
 
-  <details open data-part="ride"><summary><h2>The ride</h2></summary><dl id="ride-readings"></dl></details>
-  <details open data-part="trip"><summary><h2>The last run</h2></summary><dl id="trip-readings"></dl>
-    <p class="note" id="trip-note"></p></details>
-  <details open data-part="hydraulics"><summary><h2>The hydraulics</h2></summary><dl id="hydraulics-readings"></dl></details>
+  <div class="page" role="tabpanel" id="page-run" aria-labelledby="tab-run">
+    <section><h2>The ride</h2><dl id="ride-readings"></dl></section>
+    <section><h2>Load</h2><div id="load-sliders"></div><p class="note" id="boarding" aria-live="polite"></p></section>
+    <section><h2>Operation</h2>
+      <select id="mode" aria-label="Operation">
+        <option value="auto">Automatic</option>
+        <option value="independent">Independent service</option>
+        <option value="inspection">Inspection, from the car’s top</option>
+        <option value="access1">Hoistway access, first floor</option>
+        <option value="access2">Hoistway access, second floor</option>
+      </select>
+      <div class="row" id="by-hand"><button type="button" class="lights" data-hold="up" title="Hold to run up (↑)">Up <kbd>↑</kbd></button><button type="button" class="lights" data-hold="down" title="Hold to run down (↓)">Down <kbd>↓</kbd></button></div>
+      <p class="note" id="mode-note"></p></section>
+    <section><h2>Fire service</h2>
+      <label class="field"><span>Phase I key, first floor</span><select id="fire"><option value="off">Off</option><option value="on">On</option><option value="reset">Reset</option></select></label>
+      <label class="field"><span>Phase II key, in the car</span><select id="fire2"><option value="off">Off</option><option value="on">On</option><option value="hold">Hold</option></select></label>
+      <div id="fire-switches"></div>
+      <div class="row"><button type="button" data-press="cancel" title="Clears the car calls on phase II">Call cancel</button></div>
+      <p class="note" id="fire-note"></p></section>
+    <p class="note">A 2,500 lb elevator of two stops 12 ft apart. The pump’s delivery, the plunger’s and oil’s figures and the valve’s sequence and adjusters follow their makers’ data; the relay circuit, the car and everything else are this simulation’s own, chosen to behave like the real thing. It is no guide to adjusting a real elevator.</p>
+  </div>
 
-  <details open data-part="valve"><summary><h2>The valve’s adjusters</h2></summary>
-    <p class="note">In turns out from the seat. Hold Shift with an arrow key for an eighth of a turn.</p>
-    <h3>Up</h3><div id="up-adjusters"></div>
-    <h3>Down</h3><div id="down-adjusters"></div>
-    <div class="row"><button type="button" id="factory">Put them back as they were set</button></div>
-  </details>
+  <div class="page" role="tabpanel" id="page-valve" aria-labelledby="tab-valve">
+    <section><h2>The last run</h2><dl id="trip-readings"></dl>
+      <p class="note" id="trip-note"></p></section>
+    <section><h2>The valve’s adjusters</h2>
+      <p class="note">Left screws an adjuster in, clockwise; right backs it out. The number is how many turns it is out from its seat. With Shift, an arrow key moves it an eighth of a turn.</p>
+      <h3>Up</h3><div id="up-adjusters"></div>
+      <h3>Down</h3><div id="down-adjusters"></div>
+      <div class="row"><button type="button" id="factory">Put them back as they were set</button></div></section>
+  </div>
 
-  <details open data-part="load"><summary><h2>Load and oil</h2></summary>
-    <div id="load-sliders"></div><p class="note" id="boarding" aria-live="polite"></p><dl id="load-readings"></dl></details>
+  <div class="page" role="tabpanel" id="page-oil" aria-labelledby="tab-oil">
+    <section><h2>The oil</h2><div id="oil-sliders"></div><dl id="oil-readings"></dl></section>
+    <section><h2>The hydraulics</h2><dl id="hydraulics-readings"></dl></section>
+  </div>
 
-  <details open data-part="service"><summary><h2>Operation</h2></summary>
-    <select id="mode" aria-label="Operation">
-      <option value="auto">Automatic</option>
-      <option value="independent">Independent service</option>
-      <option value="inspection">Inspection, from the car’s top</option>
-      <option value="access1">Hoistway access, first floor</option>
-      <option value="access2">Hoistway access, second floor</option>
-    </select>
-    <div class="row" id="by-hand"><button type="button" class="lights" data-hold="up" title="Hold to run up (↑)">Up <kbd>↑</kbd></button><button type="button" class="lights" data-hold="down" title="Hold to run down (↓)">Down <kbd>↓</kbd></button></div>
-    <p class="note" id="mode-note"></p>
-    <h3>Fire service</h3>
-    <label class="field"><span>Phase I key, first floor</span><select id="fire"><option value="off">Off</option><option value="on">On</option><option value="reset">Reset</option></select></label>
-    <label class="field"><span>Phase II key, in the car</span><select id="fire2"><option value="off">Off</option><option value="on">On</option><option value="hold">Hold</option></select></label>
-    <div id="fire-switches"></div>
-    <div class="row"><button type="button" data-press="cancel" title="Clears the car calls on phase II">Call cancel</button></div>
-    <p class="note" id="fire-note"></p>
-  </details>
+  <div class="page" role="tabpanel" id="page-faults" aria-labelledby="tab-faults">
+    <section><h2>Faults</h2>
+      <div id="fault-switches"></div>
+      <div id="fault-sliders"></div></section>
+    <section><h2>Power, stops and safety</h2>
+      <div id="safety-switches"></div>
+      <div class="row"><button type="button" data-hold="manual" title="Hold to open the valve’s manual lowering valve (M)">Lower by hand <kbd>M</kbd></button><button type="button" data-press="reset" title="Clears the low oil timer’s lockout">Low oil reset</button></div></section>
+  </div>
 
-  <details open data-part="safety"><summary><h2>Safety and faults</h2></summary>
-    <div id="safety-switches"></div>
-    <div class="row"><button type="button" data-hold="manual" title="Hold to open the valve’s manual lowering valve (M)">Lower by hand <kbd>M</kbd></button><button type="button" data-press="reset" title="Clears the low oil timer’s lockout">Low oil reset</button></div>
-    <h3>Faults</h3>
-    <div id="fault-switches"></div>
-    <div id="fault-sliders"></div>
-  </details>
+  <div class="page" role="tabpanel" id="page-relays" aria-labelledby="tab-relays">
+    <section><h2>The relays</h2>
+      <p class="note" id="relay-note">Click a relay to block it out, again to hold it in, and again to free it.</p>
+      <div id="relays"></div>
+      <div class="row"><button type="button" id="free">Free them all</button></div></section>
+  </div>
 
-  <details open data-part="relays"><summary><h2>The relays</h2></summary>
-    <p class="note" id="relay-note">Click a relay to block it out, again to hold it in, and again to free it.</p>
-    <div id="relays"></div>
-    <div class="row"><button type="button" id="free">Free them all</button></div>
-  </details>
-
-  <details open data-part="doors"><summary><h2>The doors</h2></summary>
-    <select id="entrance" aria-label="Kind of doors">
-      <option value="center">Center opening</option>
-      <option value="single">Single slide</option>
-      <option value="two">Two-speed</option>
-    </select>
-    <select id="equipment" aria-label="Clutch and interlock">
-      <option value="gal">GAL LWZ-2 clutch and interlock</option>
-      <option value="otis">Otis 6940A interlock</option>
-    </select>
-    <select id="obstruction" aria-label="In the doorway">
-      <option value="none">Nothing in the doorway</option>
-      <option value="hand">A passenger’s hand</option>
-      <option value="gauge">A door force gauge, at half travel</option>
-    </select>
-    <dl id="doors-readings"></dl>
-    <div id="doors-switches"></div>
-    <div class="row" role="group" aria-label="Hands on the hoistway door, first floor"><button type="button" data-hold="key1">Key, 1st</button><button type="button" data-hold="pry1">Pry, 1st</button><button type="button" data-hold="key2">Key, 2nd</button><button type="button" data-hold="pry2">Pry, 2nd</button></div>
-    <p class="note">Hold the key to unlock a hoistway door, then pry it open. Changing the doors or the interlock starts over at the first floor.</p>
-  </details>
-
-  <p class="note">A 2,500 lb elevator of two stops 12 ft apart. The pump’s delivery, the plunger’s and oil’s figures and the valve’s sequence and adjusters follow their makers’ data; the relay circuit, the car and everything else are this simulation’s own, chosen to behave like the real thing. It is no guide to adjusting a real elevator.</p>
+  <div class="page" role="tabpanel" id="page-doors" aria-labelledby="tab-doors">
+    <section><h2>The doors</h2>
+      <select id="entrance" aria-label="Kind of doors">
+        <option value="center">Center opening</option>
+        <option value="single">Single slide</option>
+        <option value="two">Two-speed</option>
+      </select>
+      <select id="equipment" aria-label="Clutch and interlock">
+        <option value="gal">GAL LWZ-2 clutch and interlock</option>
+        <option value="otis">Otis 6940A interlock</option>
+      </select>
+      <select id="obstruction" aria-label="In the doorway">
+        <option value="none">Nothing in the doorway</option>
+        <option value="hand">A passenger’s hand</option>
+        <option value="gauge">A door force gauge, at half travel</option>
+      </select>
+      <dl id="doors-readings"></dl>
+      <div id="doors-switches"></div>
+      <div class="row" role="group" aria-label="Hands on the hoistway door, first floor"><button type="button" data-hold="key1">Key, 1st</button><button type="button" data-hold="pry1">Pry, 1st</button><button type="button" data-hold="key2">Key, 2nd</button><button type="button" data-hold="pry2">Pry, 2nd</button></div>
+      <p class="note">Hold the key to unlock a hoistway door, then pry it open. Changing the doors or the interlock starts over at the first floor.</p></section>
+  </div>
 </aside>
 
 <dialog id="help" aria-labelledby="help-title">
@@ -2173,7 +2210,9 @@ const Renderer = (() => {
       gl_Position = uView * p;
     }`;
 
-  const Fragment = `#version 300 es
+  // With shadows or without, where a lesser graphics card is to be spared them.
+  const Fragment = (shadows) => `#version 300 es
+    ${shadows ? '#define SHADOWS' : ''}
     precision highp float;
     precision highp sampler2DShadow;
     in vec3 vPoint, vLocal;
@@ -2181,8 +2220,10 @@ const Renderer = (() => {
     uniform vec3 uEye, uColor, uSun;
     uniform float uMetal, uRough, uGlow, uTexel, uExposure;
     uniform int uPattern;
+    #ifdef SHADOWS
     uniform mat4 uLight;
     uniform sampler2DShadow uShadow;
+    #endif
     out vec4 color;
 
     float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -2205,6 +2246,7 @@ const Renderer = (() => {
       return c;
     }
 
+    #ifdef SHADOWS
     float lit(vec3 n) {
       vec4 q = uLight * vec4(vPoint + n * uTexel * 1.6, 1.0);
       vec3 s = q.xyz * 0.5 + 0.5;
@@ -2214,6 +2256,9 @@ const Renderer = (() => {
         for (int x = -1; x <= 1; ++x) sum += texture(uShadow, vec3(s.xy + vec2(x, y) * e * 1.7, s.z - 0.0004));
       return sum / 9.0;
     }
+    #else
+    float lit(vec3 n) { return 1.0; }
+    #endif
 
     void main() {
       vec3 n = normalize(vNormal), v = normalize(uEye - vPoint);
@@ -2391,7 +2436,13 @@ const Renderer = (() => {
         }
         return { p, u: uniforms };
       };
-      this.main = program(Vertex, Fragment);
+      // Made when first drawn with, since most only ever need the one.
+      const mains = new Map();
+      this.main = (shadows) => {
+        if (!mains.has(shadows)) mains.set(shadows, program(Vertex, Fragment(shadows)));
+        return mains.get(shadows);
+      };
+      this.shadowMap = null;
       this.phantom = program(Vertex, Phantom);
       this.shade = program(Vertex, Shade);
       this.range = program(Vertex, Range);
@@ -2399,18 +2450,6 @@ const Renderer = (() => {
       this.backdrop = program(...Backdrop);
       this.meshes = new WeakMap();
       this.empty = gl.createVertexArray();
-
-      this.shadowMap = gl.createTexture();
-      gl.bindTexture(gl.TEXTURE_2D, this.shadowMap);
-      gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, ShadowSize, ShadowSize);
-      for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE],
-                            [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE],
-                            [gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL]])
-        gl.texParameteri(gl.TEXTURE_2D, k, v);
-      this.shadowBuffer = gl.createFramebuffer();
-      gl.bindFramebuffer(gl.FRAMEBUFFER, this.shadowBuffer);
-      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, this.shadowMap, 0);
-      gl.drawBuffers([gl.NONE]);
 
       this.pickBuffer = gl.createFramebuffer();
       gl.bindFramebuffer(gl.FRAMEBUFFER, this.pickBuffer);
@@ -2423,6 +2462,22 @@ const Renderer = (() => {
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       gl.enable(gl.DEPTH_TEST);
       gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    }
+
+    // The map the shadows are drawn from, how far from the lamp each thing is.
+    mapShadows() {
+      const gl = this.gl;
+      this.shadowMap = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, this.shadowMap);
+      gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, ShadowSize, ShadowSize);
+      for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE],
+                            [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE],
+                            [gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL]])
+        gl.texParameteri(gl.TEXTURE_2D, k, v);
+      this.shadowBuffer = gl.createFramebuffer();
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.shadowBuffer);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, this.shadowMap, 0);
+      gl.drawBuffers([gl.NONE]);
     }
 
     mesh(shape) {
@@ -2494,15 +2549,11 @@ const Renderer = (() => {
       }
     }
 
-    draw(root, camera, { phantom, top, bottom, edge }) {
-      const gl = this.gl;
-      if (gl.isContextLost()) return;
-      const { width, height } = this.canvas;
-      const { solid, ghost, ink } = this.gather(root, phantom);
-
-      // The shadows, over as much of the entrance as is in view, the map
-      // kept to whole texels so they don't crawl as the view turns.
-      const { room } = this;
+    // The shadows, over as much of the room as is in view, the map kept to
+    // whole texels so they don't crawl as the view turns.
+    cast(solid, camera) {
+      const { gl, room } = this;
+      if (!this.shadowMap) this.mapShadows();
       const radius = Math.min(room.radius, 0.05 * 1.3 ** Math.ceil(Math.log((camera.distance * 0.42) / 0.05) / Math.log(1.3)));
       const whole = Math.min(1, Math.max(0, (camera.distance - room.whole) / 2));
       const middle = camera.target.map((v, i) => v + (room.middle[i] - v) * whole);
@@ -2523,9 +2574,20 @@ const Renderer = (() => {
       gl.uniformMatrix4fv(this.shade.u.uView, false, light);
       this.drawAll(this.shade, solid.filter((item) => !item.airy));
       gl.disable(gl.POLYGON_OFFSET_FILL);
+      return { light, texel };
+    }
+
+    draw(root, camera, { phantom, shadows = true, top, bottom, edge }) {
+      const gl = this.gl;
+      if (gl.isContextLost()) return;
+      const { width, height } = this.canvas;
+      const { solid, ghost, ink } = this.gather(root, phantom);
+      const main = this.main(shadows), sun = shadows && this.cast(solid, camera);
 
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       gl.viewport(0, 0, width, height);
+      gl.disable(gl.BLEND);
+      gl.depthMask(true);
       gl.clear(gl.DEPTH_BUFFER_BIT);
       gl.depthMask(false);
       gl.useProgram(this.backdrop.p);
@@ -2536,17 +2598,19 @@ const Renderer = (() => {
       gl.depthMask(true);
 
       const view = this.view(camera, width, height);
-      const { u } = this.main;
-      gl.useProgram(this.main.p);
+      const { u } = main;
+      gl.useProgram(main.p);
       gl.uniformMatrix4fv(u.uView, false, view);
-      gl.uniformMatrix4fv(u.uLight, false, light);
       gl.uniform3fv(u.uEye, camera.eye);
       gl.uniform3fv(u.uSun, Sun);
-      gl.uniform1f(u.uTexel, texel);
       gl.uniform1f(u.uExposure, 0.72);
-      gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, this.shadowMap);
-      gl.uniform1i(u.uShadow, 0);
+      if (shadows) {
+        gl.uniformMatrix4fv(u.uLight, false, sun.light);
+        gl.uniform1f(u.uTexel, sun.texel);
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, this.shadowMap);
+        gl.uniform1i(u.uShadow, 0);
+      }
       const wear = (m) => {
         gl.uniform3fv(u.uColor, m.color);
         gl.uniform1f(u.uMetal, m.metal || 0);
@@ -2560,7 +2624,7 @@ const Renderer = (() => {
         return Math.hypot(q[0] - camera.eye[0], q[1] - camera.eye[1], q[2] - camera.eye[2]) - this.mesh(shape).reach;
       };
       const near = (items) => items.map((item) => [away(item), item]).sort((a, b) => a[0] - b[0]).map(([, item]) => item);
-      this.drawAll(this.main, near(solid), wear);
+      this.drawAll(main, near(solid), wear);
 
       // In phantom, farthest first, then their edges and the lines.
       gl.enable(gl.BLEND);
@@ -3352,8 +3416,8 @@ const LinkOperator = (() => {
 // and the car operating panel. Its size and finish are this simulation's own.
 //
 // It is drawn like a doll's house, open on whatever side it is looked at from,
-// so the doors can still be seen from inside the car. Its front and its top
-// can be shown see-through with the car door.
+// so the doors can still be seen from inside the car. Or it can be shown
+// see-through with the car door: its front, its top and all of its walls.
 class Cab {
   // Inside height, to the ceiling.
   static Height = Entrance.Height + 0.19;
@@ -3365,7 +3429,7 @@ class Cab {
 
   constructor(car, kind, front) {
     const { box, disc, discAt, tube, plate, roundRect, Shape } = Shapes;
-    const { Stainless, CarStainless, CarBracket, CarZinc, GrayPaint, Laminate, Carpet, Zinc, Insulator, WhitePlastic, DialInk, Bright } = Look.Paint;
+    const { Stainless, CarStainless, CarBracket, CarZinc, GrayPaint, Laminate, Carpet, Insulator, WhitePlastic, DialInk, Bright } = Look.Paint;
     const H = Entrance.Half, Hd = Entrance.Height, Hi = Cab.Height, depth = 1.36;
     const [x0, x1] = Cab.span(kind), z0 = front, z1 = front + 0.035, z2 = z1 + depth;
     this.box = { x0, x1, z2, top: Hi };
@@ -3404,15 +3468,22 @@ class Cab {
     for (let k = 0; k < 6; ++k) this.front.put(DialInk, box(cx - 0.04, 0.73 + 0.012 * k, face - 0.0005, cx + 0.04, 0.735 + 0.012 * k, face + 0.0003, 0.0001));
 
     // The walls: a steel shell, raised panels with dark reveals between them,
-    // a base, and a handrail.
+    // a base, and a handrail. See-through, all but the handrail is one clear
+    // sheet instead: that much, drawn in outline, would hide the doors again.
+    this.solids = [];
+    this.sheets = [];
     const wall = (p, from, to, place, count) => {
-      const s = (m, ...shapes) => p.put(m, ...shapes.map(place)), long = to - from, each = long / count;
+      const solid = new Part(p), sheet = new Part(p), long = to - from, each = long / count;
+      this.solids.push(solid);
+      this.sheets.push(sheet);
+      sheet.put(CarStainless, place(box(from, 0, -0.03, to, Hi, 0.02, 0.001)));
+      const s = (m, ...shapes) => solid.put(m, ...shapes.map(place));
       s(GrayPaint, box(from, 0, -0.03, to, Hi, 0, 0.001));
       s(Insulator, box(from, 0.1, 0, to, Hi - 0.02, 0.002, 0.0003));
       s(Stainless, box(from, 0, 0, to, 0.1, 0.006, 0.0012), box(from, Hi - 0.02, 0, to, Hi, 0.006, 0.0012));
       for (let k = 0; k < count; ++k) s(Laminate, box(from + k * each + 0.009, 0.115, 0.002, from + (k + 1) * each - 0.009, 0.8, 0.02, 0.002), box(from + k * each + 0.009, 0.93, 0.002, from + (k + 1) * each - 0.009, Hi - 0.035, 0.02, 0.002));
-      s(Stainless, tube([[from + 0.09, 0.865, 0.068], [to - 0.09, 0.865, 0.068]], 0.019, 20));
-      for (let k = 0; k < 3; ++k) s(Zinc, disc(0.008, 0.002, 0.062, { segments: 16 }).move(from + 0.16 + ((long - 0.32) * k) / 2, 0.865));
+      p.put(CarStainless, place(tube([[from + 0.09, 0.865, 0.068], [to - 0.09, 0.865, 0.068]], 0.019, 20)));
+      for (let k = 0; k < 3; ++k) p.put(CarZinc, place(disc(0.008, 0.002, 0.062, { segments: 16 }).move(from + 0.16 + ((long - 0.32) * k) / 2, 0.865)));
     };
     // Each wall is built facing the car's inside along z, and turned to stand.
     const turned = (way, x) => (shape) => { const f = ([a, b, c]) => [way * c, b, -way * a]; return shape.map(f, f).move(x, 0, 0); };
@@ -3439,13 +3510,16 @@ class Cab {
     this.roof.put(CarZinc, new Shape().add(box(mx + 0.2, Hi + 0.034, mz + 0.2, mx + 0.5, Hi + 0.05, mz + 0.5, 0.002), plate(roundRect(-0.09, -0.06, 0.09, 0.06, 0.01), 0.05, 0.09).alongY().move(mx - 0.35, Hi - 0.01, mz + 0.35)));
   }
 
-  // Open toward the eye, and with its lights as the doors have them.
-  pose(eye, { cab = true }, control) {
+  // Open toward the eye, or see-through all round, and with its lights as the
+  // doors have them.
+  pose(eye, { cab = true, phantom = false }, control) {
     const { x0, x1, z2 } = this.box;
     this.floor.visible = this.front.visible = this.roof.visible = cab;
-    this.left.visible = cab && eye[0] > x0;
-    this.right.visible = cab && eye[0] < x1;
-    this.back.visible = cab && eye[2] < z2;
+    this.left.visible = cab && (phantom || eye[0] > x0);
+    this.right.visible = cab && (phantom || eye[0] < x1);
+    this.back.visible = cab && (phantom || eye[2] < z2);
+    for (const solid of this.solids) solid.visible = !phantom;
+    for (const sheet of this.sheets) sheet.visible = phantom;
     const show = (name, on, glow = 0.9) => { this.lamps[name].glow = on ? glow : 0; };
     show('ceiling', true, 1);
     show('floor', true, 1);
@@ -4773,6 +4847,20 @@ const Hydraulics = (() => {
       this.pulled = { U: 0, US: 0, D: 0, DL: 0 };
     }
 
+    // Whatever leaks, slips or sticks mended, where the car stands: the oil
+    // that was lost put back, and the rupture valve pumped open again.
+    mend() {
+      const { packing, ground, seat, check, belts, burst, coils } = Hydraulics.defaults();
+      this.configure({ packing, ground, seat, check, belts, burst, coils });
+      this.inTank += this.inCan + this.lost;
+      this.inCan = this.lost = this.heat = 0;
+      if (this.tripped || this.ruptured) {
+        this.tripped = false;
+        this.ruptured = 0;
+        this.line = this.jack;
+      }
+    }
+
     configure(settings) {
       const tank = this.settings.tank;
       this.settings = { ...this.settings, ...settings };
@@ -5245,6 +5333,32 @@ const Lift = (() => {
       this.sim.mechanism.configure(Mechanism.defaults());
       this.far.configure(Mechanism.defaults());
       this.reset();
+    }
+
+    // What is wrong with it: what has been made to fail, and what that has
+    // brought on. A switch or a key someone has turned is not a fault.
+    get faults() {
+      const { hydraulics: y, contacts: c } = this, s = y.settings, doors = this.car.settings;
+      return [
+        [s.burst, 'pipe burst'], [y.tripped, 'rupture valve shut'], [s.belts, 'belts loose'], [s.check, 'check valve held open'],
+        ...Object.entries(s.coils).map(([name, open]) => [open, `${name} coil open`]),
+        [s.packing > 0, 'packing leaking'], [s.seat > 0, 'down valve leaking'], [s.ground > 0, 'cylinder leaking'],
+        [y.lost + y.inCan > 0.05 * H.Gallon, 'oil lost'], [c.LO, 'locked out on low oil'], [this.overload, 'motor overload tripped'],
+        [doors.debris, 'grit in the sills'], [doors.stickyLock, 'lock pivots gummed up'],
+        ...this.controller.forced.map((r) => [true, `${r.name} relay ${r.forced === 'in' ? 'held in' : 'blocked out'}`]),
+      ].filter(([wrong]) => wrong).map(([, name]) => name);
+    }
+    // All of it put right with the car where it is, and its load, its oil's
+    // warmth, the valve's adjusters and the way it is run left alone.
+    clearFaults() {
+      const { debris, stickyLock } = Mechanism.defaults();
+      this.hydraulics.mend();
+      this.overload = false;
+      for (const r of this.controller.relays) r.forced = '';
+      for (const m of [this.car, this.far]) m.configure({ ...m.settings, debris, stickyLock });
+      if (this.contacts.LO) this.press('reset');
+      this.controller.by.LT.wait = 0;  // the low oil timer, which a run going nowhere had started
+      this.wake();
     }
 
     set(name, value) {
@@ -6488,12 +6602,16 @@ class Viewer extends Camera {
 
   const lift = new Lift(wanted('doors', Kinds, 'center'), wanted('equipment', ['gal', 'otis'], 'gal'));
   const y = lift.hydraulics, relays = lift.controller;
-  const show = { labels: kept.get('labels', true), phantom: kept.get('phantom', true), cab: kept.get('cab', true), walls: true };
+  const show = { labels: kept.get('labels', true), phantom: kept.get('phantom', true), cab: kept.get('cab', true), walls: true, shadows: kept.get('shadows', true) };
   const toggleShow = (name) => {
     show[name] = !show[name];
     if (name !== 'walls') kept.set(name, show[name]);
+    if (name === 'shadows') sharpen();
     refresh();
   };
+
+  // Drawn as sharply as the screen shows, until that proves too much.
+  let sharpen = () => {};
 
   const canvas = $('scene'), overlay = $('labels');
   let renderer, building, camera;
@@ -6565,7 +6683,7 @@ class Viewer extends Camera {
       ['Motor', () => `${number((y.motorSpeed * 60) / (2 * Math.PI))} rpm, ${number(y.current)} A`, () => y.current > 1.3 * Hydraulics.RatedCurrent && relays.motor === 'delta'],
       ['Pump', () => `${number((y.shaft * 60) / (2 * Math.PI))} rpm${y.slipping && y.motor > 5 ? ', belts slipping' : ''}`, () => y.slipping && y.motor > 5],
     ],
-    load: [
+    oil: [
       ['Oil', () => `${warmth(y.temperature)}, ${number(y.viscosity)} cSt`, () => y.temperature > 65.6],
       ['In the tank', () => `${number(y.inTank / Gallon)} gal`, () => y.starved],
       ['In the drip can', () => `${number(y.inCan / Gallon, 2)} gal`],
@@ -6584,8 +6702,10 @@ class Viewer extends Camera {
   const Sliders = {
     load: [
       ['load', 'In the car', 0, 1.25 * Hydraulics.Capacity, 'H', lb, () => s().load, (v) => lift.configure({ load: v })],
-      ['temperature', 'Oil temperature', 5, 75, 'Q', warmth, () => y.temperature, (v) => lift.setTemperature(v)],
-      ['tank', 'Oil in the system', 0.05, 1.4, '', (v) => `${number((Hydraulics.TankOil * v) / Gallon)} gal`, () => s().tank, (v) => lift.configure({ tank: v })],
+    ],
+    oil: [
+      ['temperature', 'Temperature', 5, 75, 'Q', warmth, () => y.temperature, (v) => lift.setTemperature(v)],
+      ['tank', 'In the system', 0.05, 1.4, '', (v) => `${number((Hydraulics.TankOil * v) / Gallon)} gal`, () => s().tank, (v) => lift.configure({ tank: v })],
     ],
     fault: [
       ['packing', 'Packing leaks', 0, 1, '', amount, () => s().packing, (v) => lift.configure({ packing: v })],
@@ -6627,8 +6747,8 @@ class Viewer extends Camera {
     ['S', 'Stop switch in the car'], ['P', 'Power on or off'], ['M', 'Hold: lower the car by hand at the valve'], ['↑ ↓', 'Hold: run up or down, on inspection or hoistway access'],
     ['I', 'Next operation: automatic, independent, inspection, access'], ['H', '250 lb more in the car (Shift: less)'], ['Q', 'Warmer oil (Shift: colder)'], ['X', 'Burst the pipe, or mend it'], ['E', 'Light curtain on or off'], ['B', 'Put a hand, a force gauge or nothing in the doorway'],
     ['K, L', 'Hold: the key in the hoistway door where the car is, and pry it'],
-    ['R', 'Reset everything'], ['Space', 'Pause or resume'], ['T', 'Slow motion'], ['F', 'Keep the view with the car, or not'],
-    ['A', 'Part labels on or off'], ['V', 'See through the car door, tank and cylinder, or not'], ['U', 'Cab shown or hidden'], ['Z', 'Walls shown or hidden'],
+    ['Backspace', 'Clear the faults, and leave the rest as it is'], ['R', 'Reset everything'], ['Space', 'Pause or resume'], ['T', 'Slow motion'], ['F', 'Keep the view with the car, or not'],
+    ['A', 'Part labels on or off'], ['V', 'See through the car door, cab, tank and cylinder, or not'], ['U', 'Cab shown or hidden'], ['Z', 'Walls shown or hidden'], ['D', 'Shadows on or off: off is easier on the graphics card'],
     ['0', 'The whole elevator (or double-click)'], ['5 to 9', 'Look at the car, its door operator, its top, the landing, the pit'], ['J, N', 'Look at the jack, the hoistway switches'], ['W, Y', 'Look at the power unit, its valve'], ['G', 'Look at the controller'],
     ['+ −', 'Zoom in, out (or scroll, toward the pointer)'], ['F1, ?', 'Show or hide these keys'],
   ];
@@ -6670,8 +6790,8 @@ class Viewer extends Camera {
     }
 
   // A slider, which the arrow keys move by its step, or with Shift a finer
-  // one.
-  const slider = (id, label, lo, hi, step, fine, shown, get, set, hint = '') => {
+  // one. What lies either way can stand at its ends.
+  const slider = (id, label, lo, hi, step, fine, shown, get, set, hint = '', ends = null) => {
     const input = make('input', { type: 'range', min: lo, max: hi, step: 'any', id: `set-${id}`, oninput: () => set(Number(input.value)) });
     input.addEventListener('keydown', (e) => {
       const way = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key];
@@ -6682,7 +6802,8 @@ class Viewer extends Camera {
     bind(() => Math.round((get() - lo) / (hi - lo) * 1000), () => { input.value = get(); });
     const value = text(() => shown(get()), make('output', { htmlFor: input.id }));
     bind(() => value.textContent, (v) => input.setAttribute('aria-valuetext', v));
-    return make('div', { className: 'slider' }, make('label', { htmlFor: input.id }, ...[label].flat()), value, input,
+    return make('div', { className: 'slider' }, make('label', { htmlFor: input.id }, ...[label].flat()), value,
+                ends ? make('div', { className: 'ends' }, make('span', { textContent: ends[0], ariaHidden: 'true' }), input, make('span', { textContent: ends[1], ariaHidden: 'true' })) : input,
                 ...(hint ? [make('span', { className: 'hint' }, key(hint), ' more, ', key(`Shift+${hint}`), ' less')] : []));
   };
   for (const [where, rows] of Object.entries(Sliders))
@@ -6697,7 +6818,8 @@ class Viewer extends Camera {
     RELIEF: 'in for more pressure before oil goes back over the relief', D: 'out for a faster run down', DL: 'out for faster leveling', DT: 'out to slow down sooner to leveling speed', DA: 'out for a quicker start', DS: 'out for a quicker stop',
   };
   for (const [name, a] of Object.entries(Hydraulics.Adjusters)) {
-    const row = slider(`turn-${name}`, [make('b', { textContent: name }), a.name], 0, a.most, 0.5, 0.125, fraction, () => y.turns[name], (v) => lift.turn(name, Math.round(v * 8) / 8));
+    const row = slider(`turn-${name}`, [make('b', { textContent: name }), a.name], 0, a.most, 0.5, 0.125, (turns) => (turns < 1 / 16 ? 'seated' : `${fraction(turns)} out`),
+                       () => y.turns[name], (v) => lift.turn(name, Math.round(v * 8) / 8), '', ['↻ in', 'out ↺']);
     row.title = `${a.name}: ${What[name]}`;
     $(`${a.side}-adjusters`).append(row);
   }
@@ -6808,12 +6930,42 @@ class Viewer extends Camera {
   bind(() => lift.status[1], (v) => { $('status').className = v; });
   bind(() => Math.round((1000 * Math.min(1, Math.max(0, y.h / Hydraulics.Rise)))), (v) => { $('travel').style.transform = `scaleX(${v / 1000})`; });
 
-  // Which parts of the panel are open is kept too.
-  for (const d of document.querySelectorAll('details[data-part]')) {
-    const name = `open-${d.dataset.part}`;
-    d.open = kept.get(name, true);
-    d.addEventListener('toggle', () => kept.set(name, d.open));
-  }
+  // What is wrong, and all of it put right.
+  const wrong = () => lift.faults, clear = () => lift.clearFaults();
+  $('clear').onclick = clear;
+  bind(() => wrong().length > 0, (any) => { $('clear').disabled = !any; $('wrong').classList.toggle('any', any); });
+  bind(() => wrong().join(', '), (all) => {
+    const names = wrong(), few = names.length > 3 ? [...names.slice(0, 2), `and ${names.length - 2} more`] : names;
+    $('fault-list').textContent = all ? few.join(', ').replace(', and', ' and').replace(/^./, (a) => a.toUpperCase()) : 'No faults';
+    $('fault-list').title = names.length > 3 ? all : '';
+  });
+
+  // The panel's pages, of which the one last open is kept.
+  const tabs = [...$('tabs').children], pageOf = (tab) => tab.id.slice(4);
+  const turnTo = (page) => {
+    for (const tab of tabs) {
+      const on = pageOf(tab) === page;
+      tab.setAttribute('aria-selected', on);
+      tab.tabIndex = on ? 0 : -1;
+      $(`page-${pageOf(tab)}`).hidden = !on;
+    }
+    kept.set('page', page);
+    // Where the whole panel scrolls, or the window with it, to the page's top.
+    const past = $('tabs').getBoundingClientRect().bottom - $(`page-${page}`).getBoundingClientRect().top;
+    if (past > 1) for (const e of [$('panel'), document.scrollingElement]) e.scrollTop -= past;
+  };
+  tabs.forEach((tab, i) => {
+    tab.onclick = () => turnTo(pageOf(tab));
+    tab.addEventListener('keydown', (e) => {
+      const to = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1 }[e.key];
+      if (to === undefined) return;
+      e.preventDefault();
+      const next = tabs[(to + tabs.length) % tabs.length];
+      turnTo(pageOf(next));
+      next.focus();
+    });
+  });
+  turnTo(wanted('page', tabs.map(pageOf), 'run'));
 
   // A button clicked gives the keyboard back to the elevator.
   document.addEventListener('click', (e) => { if (e.detail > 0) e.target.closest('button, .switch')?.querySelector('input')?.blur(); if (e.detail > 0) e.target.closest('button')?.blur(); });
@@ -6835,7 +6987,7 @@ class Viewer extends Camera {
     s: flip('carStop'), p: flip('power'), e: flip('lightCurtain'), x: () => lift.configure({ burst: !s().burst }), i: () => lift.set('mode', next(Modes, lift.settings.mode)),
     h: (e) => lift.configure({ load: Math.min(1.25 * Hydraulics.Capacity, Math.max(0, s().load + (e.shiftKey ? -250 : 250) * Pound)) }),
     q: (e) => lift.setTemperature(Math.min(75, Math.max(5, y.temperature + (e.shiftKey ? -5 : 5) / 1.8))), b: () => obstruct(next(Things, m().obstruction)),
-    r: reset, ' ': pause, t: slowly, f: ride, a: () => toggleShow('labels'), v: () => toggleShow('phantom'), u: () => toggleShow('cab'), z: () => toggleShow('walls'),
+    backspace: clear, r: reset, ' ': pause, t: slowly, f: ride, a: () => toggleShow('labels'), v: () => toggleShow('phantom'), u: () => toggleShow('cab'), z: () => toggleShow('walls'), d: () => toggleShow('shadows'),
     '+': () => zoomBy(1 / 1.5), '=': () => zoomBy(1 / 1.5), '-': () => zoomBy(1.5), '?': toggleHelp, f1: toggleHelp,
     ...Object.fromEntries(Places.map(([name, , k]) => [k.toLowerCase(), () => goTo(name)])),
   };
@@ -6848,7 +7000,7 @@ class Viewer extends Camera {
     const k = e.key.toLowerCase();
     if (help.open && k !== '?' && k !== 'f1') return;
     // A control with the keyboard keeps the keys it works by.
-    if (e.target.matches?.('select') || (e.target.matches?.('button, input, summary') && [' ', 'enter', 'arrowup', 'arrowdown', 'home'].includes(k))) return;
+    if (e.target.matches?.('select') || (e.target.matches?.('button, input') && [' ', 'enter', 'arrowup', 'arrowdown', 'home'].includes(k))) return;
     if (Held[k]) {
       if (k.startsWith('arrow') && !(c().IN || c().AC)) return;
       if (!e.repeat) lift.hold((holding[k] = Held[k]()), true);
@@ -6897,6 +7049,13 @@ class Viewer extends Camera {
         fitView();
       }
       late = seen = 0;
+    };
+    // With no shadows to draw it may keep up after all.
+    sharpen = () => {
+      late = seen = 0;
+      if (show.shadows || sharpness === 1) return;
+      sharpness = 1;
+      fitView();
     };
 
     const at = (e) => { const r = canvas.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
@@ -7029,7 +7188,7 @@ class Viewer extends Camera {
     if (!camera || !width) return;
     setBuilding();
     building.pose(lift, { ...show, eye: camera.eye });
-    renderer.draw(building.root, camera, { phantom: show.phantom, ...theme });
+    renderer.draw(building.root, camera, { phantom: show.phantom, shadows: show.shadows, ...theme });
     const view = renderer.view(camera, canvas.width, canvas.height);
     const project = (p) => {
       const q = Matrix.apply(view, p);
@@ -7049,7 +7208,7 @@ class Viewer extends Camera {
   // for a link or a screenshot. ?set=mode:inspection,pitStop:1 has settings of
   // the elevator, and ?with=burst:1 of its hydraulics.
   const pairs = (name) => (asked.get(name) || '').split(',').filter(Boolean).map((p) => p.split(':')).map(([k, v]) => [k, v === '1' ? true : v === '0' ? false : Number.isNaN(Number(v)) ? v : Number(v)]);
-  for (const name of ['labels', 'phantom', 'walls', 'cab']) if (asked.has(name)) show[name] = asked.get(name) !== '0';
+  for (const name of ['labels', 'phantom', 'walls', 'cab', 'shadows']) if (asked.has(name)) show[name] = asked.get(name) !== '0';
   if (asked.has('load')) { lift.configure({ load: Math.min(1.25 * Hydraulics.Capacity, Math.max(0, Number(asked.get('load')) * Pound || 0)) }); lift.reset(); }
   if (asked.has('temp')) lift.setTemperature((Math.min(170, Math.max(40, Number(asked.get('temp')) || 95)) - 32) / 1.8);
   for (const [k, v] of pairs('set')) if (k in Lift.settings()) lift.set(k, v);

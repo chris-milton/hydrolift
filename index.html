@@ -19,9 +19,10 @@
     <div class="group" role="group" aria-label="Look at" id="places"></div>
     <div class="group" role="group" aria-label="Show">
       <button type="button" data-show="labels" title="Part labels (A)">Labels</button>
-      <button type="button" data-show="phantom" title="See through the car door, the cab’s front, the tank and the cylinder (V)">See-through</button>
+      <button type="button" data-show="phantom" title="See through the car door, the cab, the tank and the cylinder (V)">See-through</button>
       <button type="button" data-show="cab" title="The car’s cab (U)">Cab</button>
       <button type="button" data-show="walls" title="Walls (Z)">Walls</button>
+      <button type="button" data-show="shadows" title="Shadows: turn them off if the picture is slow (D)">Shadows</button>
     </div>
     <button type="button" id="ride" title="Keep the view with the car (F)">Ride along</button>
   </div>
@@ -30,96 +31,113 @@
 </main>
 
 <aside id="panel" aria-label="Controls and readings">
-  <h1 id="status" aria-live="polite">Standing at the first floor</h1>
-  <div id="track" aria-hidden="true"><div id="travel"></div></div>
+  <div id="desk">
+    <h1 id="status" aria-live="polite">Standing at the first floor</h1>
+    <div id="track" aria-hidden="true"><div id="travel"></div></div>
 
-  <div id="stations">
-    <div role="group" aria-label="In the car"><h2>In the car</h2>
-      <div class="row"><button type="button" class="call" data-press="car1" title="Car call to the first floor (1)">1</button><button type="button" class="call" data-press="car2" title="Car call to the second floor (2)">2</button></div>
-      <div class="row"><button type="button" class="lights" data-hold="doorOpen" title="Hold to open the doors, or keep them open (O)">Open</button><button type="button" class="lights" data-hold="doorClose" title="Hold to close the doors (C)">Close</button></div>
+    <div id="stations">
+      <div role="group" aria-label="In the car"><h2>In the car</h2>
+        <div class="row"><button type="button" class="call" data-press="car1" title="Car call to the first floor (1)">1</button><button type="button" class="call" data-press="car2" title="Car call to the second floor (2)">2</button></div>
+        <div class="row"><button type="button" class="lights" data-hold="doorOpen" title="Hold to open the doors, or keep them open (O)">Open</button><button type="button" class="lights" data-hold="doorClose" title="Hold to close the doors (C)">Close</button></div>
+      </div>
+      <div role="group" aria-label="At the landings"><h2>At the landings</h2>
+        <div class="row"><button type="button" class="call" data-press="hall2" title="Hall call at the second floor, down (4)">2 <span aria-label="down">▼</span></button></div>
+        <div class="row"><button type="button" class="call" data-press="hall1" title="Hall call at the first floor, up (3)">1 <span aria-label="up">▲</span></button></div>
+      </div>
     </div>
-    <div role="group" aria-label="At the landings"><h2>At the landings</h2>
-      <div class="row"><button type="button" class="call" data-press="hall2" title="Hall call at the second floor, down (4)">2 <span aria-label="down">▼</span></button></div>
-      <div class="row"><button type="button" class="call" data-press="hall1" title="Hall call at the first floor, up (3)">1 <span aria-label="up">▲</span></button></div>
+    <div class="row">
+      <button type="button" id="pause" title="Space">Pause</button>
+      <button type="button" id="slow" title="Slow motion (T)">Slow</button>
+      <button type="button" id="reset" title="Back to the first floor, all as installed (R)">Reset</button>
+      <button type="button" id="help-open" title="F1">Keys</button>
     </div>
+    <div id="lamps"></div>
+    <div id="wrong"><p id="fault-list">No faults</p><button type="button" id="clear" title="Puts right whatever is wrong, with the car where it is and everything else as you have it (Backspace)">Clear faults</button></div>
   </div>
-  <div class="row">
-    <button type="button" id="pause" title="Space">Pause</button>
-    <button type="button" id="slow" title="Slow motion (T)">Slow</button>
-    <button type="button" id="reset" title="Back to the first floor, all as installed (R)">Reset</button>
-    <button type="button" id="help-open" title="F1">Keys</button>
+
+  <div id="tabs" role="tablist" aria-label="More controls and readings">
+    <button type="button" role="tab" id="tab-run" aria-controls="page-run">Run</button>
+    <button type="button" role="tab" id="tab-valve" aria-controls="page-valve">Valve</button>
+    <button type="button" role="tab" id="tab-oil" aria-controls="page-oil">Oil</button>
+    <button type="button" role="tab" id="tab-faults" aria-controls="page-faults">Faults</button>
+    <button type="button" role="tab" id="tab-relays" aria-controls="page-relays">Relays</button>
+    <button type="button" role="tab" id="tab-doors" aria-controls="page-doors">Doors</button>
   </div>
-  <div id="lamps"></div>
 
-  <details open data-part="ride"><summary><h2>The ride</h2></summary><dl id="ride-readings"></dl></details>
-  <details open data-part="trip"><summary><h2>The last run</h2></summary><dl id="trip-readings"></dl>
-    <p class="note" id="trip-note"></p></details>
-  <details open data-part="hydraulics"><summary><h2>The hydraulics</h2></summary><dl id="hydraulics-readings"></dl></details>
+  <div class="page" role="tabpanel" id="page-run" aria-labelledby="tab-run">
+    <section><h2>The ride</h2><dl id="ride-readings"></dl></section>
+    <section><h2>Load</h2><div id="load-sliders"></div><p class="note" id="boarding" aria-live="polite"></p></section>
+    <section><h2>Operation</h2>
+      <select id="mode" aria-label="Operation">
+        <option value="auto">Automatic</option>
+        <option value="independent">Independent service</option>
+        <option value="inspection">Inspection, from the car’s top</option>
+        <option value="access1">Hoistway access, first floor</option>
+        <option value="access2">Hoistway access, second floor</option>
+      </select>
+      <div class="row" id="by-hand"><button type="button" class="lights" data-hold="up" title="Hold to run up (↑)">Up <kbd>↑</kbd></button><button type="button" class="lights" data-hold="down" title="Hold to run down (↓)">Down <kbd>↓</kbd></button></div>
+      <p class="note" id="mode-note"></p></section>
+    <section><h2>Fire service</h2>
+      <label class="field"><span>Phase I key, first floor</span><select id="fire"><option value="off">Off</option><option value="on">On</option><option value="reset">Reset</option></select></label>
+      <label class="field"><span>Phase II key, in the car</span><select id="fire2"><option value="off">Off</option><option value="on">On</option><option value="hold">Hold</option></select></label>
+      <div id="fire-switches"></div>
+      <div class="row"><button type="button" data-press="cancel" title="Clears the car calls on phase II">Call cancel</button></div>
+      <p class="note" id="fire-note"></p></section>
+    <p class="note">A 2,500 lb elevator of two stops 12 ft apart. The pump’s delivery, the plunger’s and oil’s figures and the valve’s sequence and adjusters follow their makers’ data; the relay circuit, the car and everything else are this simulation’s own, chosen to behave like the real thing. It is no guide to adjusting a real elevator.</p>
+  </div>
 
-  <details open data-part="valve"><summary><h2>The valve’s adjusters</h2></summary>
-    <p class="note">In turns out from the seat. Hold Shift with an arrow key for an eighth of a turn.</p>
-    <h3>Up</h3><div id="up-adjusters"></div>
-    <h3>Down</h3><div id="down-adjusters"></div>
-    <div class="row"><button type="button" id="factory">Put them back as they were set</button></div>
-  </details>
+  <div class="page" role="tabpanel" id="page-valve" aria-labelledby="tab-valve">
+    <section><h2>The last run</h2><dl id="trip-readings"></dl>
+      <p class="note" id="trip-note"></p></section>
+    <section><h2>The valve’s adjusters</h2>
+      <p class="note">Left screws an adjuster in, clockwise; right backs it out. The number is how many turns it is out from its seat. With Shift, an arrow key moves it an eighth of a turn.</p>
+      <h3>Up</h3><div id="up-adjusters"></div>
+      <h3>Down</h3><div id="down-adjusters"></div>
+      <div class="row"><button type="button" id="factory">Put them back as they were set</button></div></section>
+  </div>
 
-  <details open data-part="load"><summary><h2>Load and oil</h2></summary>
-    <div id="load-sliders"></div><p class="note" id="boarding" aria-live="polite"></p><dl id="load-readings"></dl></details>
+  <div class="page" role="tabpanel" id="page-oil" aria-labelledby="tab-oil">
+    <section><h2>The oil</h2><div id="oil-sliders"></div><dl id="oil-readings"></dl></section>
+    <section><h2>The hydraulics</h2><dl id="hydraulics-readings"></dl></section>
+  </div>
 
-  <details open data-part="service"><summary><h2>Operation</h2></summary>
-    <select id="mode" aria-label="Operation">
-      <option value="auto">Automatic</option>
-      <option value="independent">Independent service</option>
-      <option value="inspection">Inspection, from the car’s top</option>
-      <option value="access1">Hoistway access, first floor</option>
-      <option value="access2">Hoistway access, second floor</option>
-    </select>
-    <div class="row" id="by-hand"><button type="button" class="lights" data-hold="up" title="Hold to run up (↑)">Up <kbd>↑</kbd></button><button type="button" class="lights" data-hold="down" title="Hold to run down (↓)">Down <kbd>↓</kbd></button></div>
-    <p class="note" id="mode-note"></p>
-    <h3>Fire service</h3>
-    <label class="field"><span>Phase I key, first floor</span><select id="fire"><option value="off">Off</option><option value="on">On</option><option value="reset">Reset</option></select></label>
-    <label class="field"><span>Phase II key, in the car</span><select id="fire2"><option value="off">Off</option><option value="on">On</option><option value="hold">Hold</option></select></label>
-    <div id="fire-switches"></div>
-    <div class="row"><button type="button" data-press="cancel" title="Clears the car calls on phase II">Call cancel</button></div>
-    <p class="note" id="fire-note"></p>
-  </details>
+  <div class="page" role="tabpanel" id="page-faults" aria-labelledby="tab-faults">
+    <section><h2>Faults</h2>
+      <div id="fault-switches"></div>
+      <div id="fault-sliders"></div></section>
+    <section><h2>Power, stops and safety</h2>
+      <div id="safety-switches"></div>
+      <div class="row"><button type="button" data-hold="manual" title="Hold to open the valve’s manual lowering valve (M)">Lower by hand <kbd>M</kbd></button><button type="button" data-press="reset" title="Clears the low oil timer’s lockout">Low oil reset</button></div></section>
+  </div>
 
-  <details open data-part="safety"><summary><h2>Safety and faults</h2></summary>
-    <div id="safety-switches"></div>
-    <div class="row"><button type="button" data-hold="manual" title="Hold to open the valve’s manual lowering valve (M)">Lower by hand <kbd>M</kbd></button><button type="button" data-press="reset" title="Clears the low oil timer’s lockout">Low oil reset</button></div>
-    <h3>Faults</h3>
-    <div id="fault-switches"></div>
-    <div id="fault-sliders"></div>
-  </details>
+  <div class="page" role="tabpanel" id="page-relays" aria-labelledby="tab-relays">
+    <section><h2>The relays</h2>
+      <p class="note" id="relay-note">Click a relay to block it out, again to hold it in, and again to free it.</p>
+      <div id="relays"></div>
+      <div class="row"><button type="button" id="free">Free them all</button></div></section>
+  </div>
 
-  <details open data-part="relays"><summary><h2>The relays</h2></summary>
-    <p class="note" id="relay-note">Click a relay to block it out, again to hold it in, and again to free it.</p>
-    <div id="relays"></div>
-    <div class="row"><button type="button" id="free">Free them all</button></div>
-  </details>
-
-  <details open data-part="doors"><summary><h2>The doors</h2></summary>
-    <select id="entrance" aria-label="Kind of doors">
-      <option value="center">Center opening</option>
-      <option value="single">Single slide</option>
-      <option value="two">Two-speed</option>
-    </select>
-    <select id="equipment" aria-label="Clutch and interlock">
-      <option value="gal">GAL LWZ-2 clutch and interlock</option>
-      <option value="otis">Otis 6940A interlock</option>
-    </select>
-    <select id="obstruction" aria-label="In the doorway">
-      <option value="none">Nothing in the doorway</option>
-      <option value="hand">A passenger’s hand</option>
-      <option value="gauge">A door force gauge, at half travel</option>
-    </select>
-    <dl id="doors-readings"></dl>
-    <div id="doors-switches"></div>
-    <div class="row" role="group" aria-label="Hands on the hoistway door, first floor"><button type="button" data-hold="key1">Key, 1st</button><button type="button" data-hold="pry1">Pry, 1st</button><button type="button" data-hold="key2">Key, 2nd</button><button type="button" data-hold="pry2">Pry, 2nd</button></div>
-    <p class="note">Hold the key to unlock a hoistway door, then pry it open. Changing the doors or the interlock starts over at the first floor.</p>
-  </details>
-
-  <p class="note">A 2,500 lb elevator of two stops 12 ft apart. The pump’s delivery, the plunger’s and oil’s figures and the valve’s sequence and adjusters follow their makers’ data; the relay circuit, the car and everything else are this simulation’s own, chosen to behave like the real thing. It is no guide to adjusting a real elevator.</p>
+  <div class="page" role="tabpanel" id="page-doors" aria-labelledby="tab-doors">
+    <section><h2>The doors</h2>
+      <select id="entrance" aria-label="Kind of doors">
+        <option value="center">Center opening</option>
+        <option value="single">Single slide</option>
+        <option value="two">Two-speed</option>
+      </select>
+      <select id="equipment" aria-label="Clutch and interlock">
+        <option value="gal">GAL LWZ-2 clutch and interlock</option>
+        <option value="otis">Otis 6940A interlock</option>
+      </select>
+      <select id="obstruction" aria-label="In the doorway">
+        <option value="none">Nothing in the doorway</option>
+        <option value="hand">A passenger’s hand</option>
+        <option value="gauge">A door force gauge, at half travel</option>
+      </select>
+      <dl id="doors-readings"></dl>
+      <div id="doors-switches"></div>
+      <div class="row" role="group" aria-label="Hands on the hoistway door, first floor"><button type="button" data-hold="key1">Key, 1st</button><button type="button" data-hold="pry1">Pry, 1st</button><button type="button" data-hold="key2">Key, 2nd</button><button type="button" data-hold="pry2">Pry, 2nd</button></div>
+      <p class="note">Hold the key to unlock a hoistway door, then pry it open. Changing the doors or the interlock starts over at the first floor.</p></section>
+  </div>
 </aside>
 
 <dialog id="help" aria-labelledby="help-title">

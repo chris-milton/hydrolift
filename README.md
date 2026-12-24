@@ -22,12 +22,14 @@ git clone --recurse-submodules https://github.com/chris-milton/hydrolift.git
 | Stop switch in the car | `S` |
 | Run on inspection or hoistway access | hold `↑`, `↓` |
 | Lower the car by hand at the valve | hold `M` |
+| Clear the faults, and leave the rest as it is | `Backspace` |
 | Turn the view, slide it, zoom | drag, right-drag, scroll |
 | The whole elevator | `0`, or double-click |
 | Car, door operator, car top, landing, pit | `5` to `9` |
 | Jack, switches, power unit, valve, controller | `J`, `N`, `W`, `Y`, `G` |
 | Keep the view with the car | `F` |
 | Part labels | `A` |
+| Shadows, off for a slower graphics card | `D` |
 
 `F1` lists the rest.
 
@@ -40,7 +42,7 @@ git clone --recurse-submodules https://github.com/chris-milton/hydrolift.git
 - **The controller:** 39 relays and three contactors, each with a coil fed through the others' contacts, and its own time to pull in and to drop out. Any of them can be blocked out or held in by hand.
 - **The doors:** the car's door and both hoistway doors, with their operator, clutch and interlocks. Center-opening, single-slide or two-speed, with a GAL or an Otis interlock.
 - **Operation:** automatic, independent service, inspection from the car's top, hoistway access at both landings, and fire service phases I and II with a main and an alternate floor.
-- **Safety and faults:** stop switches, terminal limits, a low oil timer, leveling with the doors open, battery lowering, manual lowering and a rupture valve. A burst pipe, leaking packing, a leaking cylinder, a leaking valve seat, dirt in the check valve, loose belts, open solenoid coils, grit and gummed-up locks in the doors.
+- **Safety and faults:** stop switches, terminal limits, a low oil timer, leveling with the doors open, battery lowering, manual lowering and a rupture valve. A burst pipe, leaking packing, a leaking cylinder, a leaking valve seat, dirt in the check valve, loose belts, open solenoid coils, grit and gummed-up locks in the doors. **Clear faults** puts all of it right with the car where it is; **Reset** starts everything over.
 
 The hydraulics and relays take 1,000 steps a second and the doors 10,000, in SI units. The page shows Imperial ones.
 

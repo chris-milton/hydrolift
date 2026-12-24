@@ -144,6 +144,20 @@ const Hydraulics = (() => {
       this.pulled = { U: 0, US: 0, D: 0, DL: 0 };
     }
 
+    // Whatever leaks, slips or sticks mended, where the car stands: the oil
+    // that was lost put back, and the rupture valve pumped open again.
+    mend() {
+      const { packing, ground, seat, check, belts, burst, coils } = Hydraulics.defaults();
+      this.configure({ packing, ground, seat, check, belts, burst, coils });
+      this.inTank += this.inCan + this.lost;
+      this.inCan = this.lost = this.heat = 0;
+      if (this.tripped || this.ruptured) {
+        this.tripped = false;
+        this.ruptured = 0;
+        this.line = this.jack;
+      }
+    }
+
     configure(settings) {
       const tank = this.settings.tank;
       this.settings = { ...this.settings, ...settings };
