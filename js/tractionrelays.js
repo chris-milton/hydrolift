@@ -105,7 +105,7 @@ const TractionController = (() => {
     // The rungs, as they stand on the panel, top row first.
     const Rows = [
       [
-        ['SAF', 'Safety string: stop switches, final limits, governor, safeties and overload', (c, i) => i.live && i.stops && i.topFinal && i.bottomFinal && i.governor && i.plank && !i.overload],
+        ['SAF', 'Safety string: stop switches, final limits, governor, safeties, handwheel and overload', (c, i) => i.live && i.stops && i.wheel && i.topFinal && i.bottomFinal && i.governor && i.plank && !i.overload],
         ['IL', 'Hoistway door interlocks, every landing', (c, i) => i.live && i.interlocks],
         ['CG', 'Car gate switch', (c, i) => i.live && i.gate],
         ['DR', 'Doors proved, or bypassed for hoistway access', (c, i) => i.live && c.SAF && ((c.IL && c.CG) || (c.AC && i.accessOk))],

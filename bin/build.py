@@ -26,5 +26,14 @@ if not styles or not scripts:
     sys.exit("index.html was not as expected")
 
 out = root / "elevator-sim.html"
-out.write_text(page, encoding="utf-8", newline="\n")
-print(f"{out.name}  {out.stat().st_size / 1024:.0f} KB, {styles} stylesheets and {scripts} scripts")
+# Another number for one that differs from the last by more than its number.
+count, version = re.compile(r"(const Version = .*build: )(\d+)"), root / "js" / "version.js"
+number = int(count.search(page)[2])
+last = out.read_text(encoding="utf-8") if out.exists() else ""
+if (was := count.search(last)) and count.sub(r"\1", last) != count.sub(r"\1", page):
+    number = int(was[2]) + 1
+numbered = lambda text: count.sub(rf"\g<1>{number}", text)
+if (text := version.read_text(encoding="utf-8")) != numbered(text):
+    version.write_text(numbered(text), encoding="utf-8", newline="\n")
+out.write_text(numbered(page), encoding="utf-8", newline="\n")
+print(f"{out.name}  build {number}, {out.stat().st_size / 1024:.0f} KB, {styles} stylesheets and {scripts} scripts")

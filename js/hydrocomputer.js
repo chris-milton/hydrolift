@@ -184,7 +184,7 @@ class HydroComputer extends Computer {
     // Too long at it with the pump running: out of oil. It goes down to the
     // bottom, lets people out and stays there until someone resets it.
     if (this.run > 0 && c.M) this.trying += dt;
-    else if (this.level || this.want < 0) this.trying = 0;
+    else if (this.level || this.want < 0 || this.hand) this.trying = 0;
     if (this.trying >= v.stall && !this.low) { this.trying = 0; this.fail('Stalled'); this.low = true; }
     if (io.RST) this.low = false;
   }

@@ -142,16 +142,21 @@ const LiftTests = ({ test, check }) => {
     return `moves at ${moved.toFixed(1)} turns, set at 3.0`;
   });
 
-  test('The relief opens at its setting, against a shut valve, within 150% of working pressure', () => {
-    const full = start({ load: 2500 }), working = go(full, 1).pressure;
-    const lift = start({ load: 2500, shutoff: false }), y = lift.hydraulics;
+  for (const size of Object.keys(H.Units)) test(`With the ${H.Units[size].hp} hp motor, the relief opens at its setting, against a shut valve, and all the pump gives goes over it within 150% of working pressure`, () => {
+    // That is what the gauge says as a full car runs up, once it is on speed.
+    const full = start({ load: 2500, size });
+    full.press('car3');
+    until(full, 'full speed', (l) => l.h > 0.45 * Rise);
+    const working = full.hydraulics.line;
+    until(full, 'the third floor', (l) => { check(!l.hydraulics.reliefFlow, `it opened at ${psi(l.hydraulics.pump)}`); return l.near === 2 && opened(l); });
+    const lift = start({ load: 2500, size, shutoff: false }), y = lift.hydraulics;
     lift.press('car2');
     let most = 0;
     for (let k = 0; k < 600; ++k) { lift.advance(0.01); most = Math.max(most, y.pump); }
     check(y.h < 0.01 && y.reliefFlow > 0, 'the car moved, or the relief stayed shut');
     check(most > y.relief && most < 1.2 * y.relief, `${psi(most)} for ${psi(y.relief)}`);
     check(most < 1.5 * working, `${psi(most)} is over 150% of ${psi(working)}`);
-    return `working ${psi(working)}, relief ${psi(most)}`;
+    return `working ${psi(working)}, relief ${psi(most)}, ${((100 * most) / working).toFixed(0)}%`;
   });
 
   test('Sinking with its doors open, it levels up again, and stays within an inch', () => {
@@ -815,6 +820,49 @@ const LiftTests = ({ test, check }) => {
       check(at(lift, 0) && lift.faults.length === 0, `${name}: down again, ${inches(y.h)}, ${lift.faults.join(', ')}`);
     }
     return `${Object.keys(Wrongs).length} of them`;
+  });
+
+  for (const size of Object.keys(H.Units)) test(`Run past its final limit with the ${H.Units[size].hp} hp motor, clearing the faults puts it back at the top floor`, () => {
+    const lift = start({ size }), y = lift.hydraulics;
+    lift.turn('UT', 0);
+    const oil = y.inTank + H.Area * y.h;
+    lift.press('car3');
+    until(lift, 'it to run past', (l) => l.faults.includes('past the final limit'));
+    lift.advance(4);
+    check(!lift.contacts.SAF && y.h > Rise + 4 * Inch, `at ${inches(y.h - Rise)}`);
+    lift.turn('UT', H.Adjusters.UT.turns);
+    lift.clearFaults();
+    check(at(lift, 2, 0.01) && y.v === 0 && lift.faults.length === 0, `${inches(y.h - Rise)}, ${lift.faults}`);
+    check(Math.abs(y.inTank + H.Area * y.h - oil) < 0.02 * oil, 'the oil is not back');
+    lift.advance(1);
+    check(at(lift, 2), `it moved to ${inches(y.h - Rise)}`);
+    for (const floor of [0, 2, 1]) go(lift, floor);
+    check(at(lift, 1) && lift.faults.length === 0, 'it does not run again');
+  });
+
+  test('A relay held in by hand that keeps itself in drops out as the faults are cleared', () => {
+    for (const name of ['FS', 'LO']) {
+      const lift = start();
+      lift.controller.force(name, 'in');
+      lift.advance(3);
+      lift.controller.force(name, '');
+      lift.advance(1);
+      check(lift.contacts[name], `${name} does not keep itself in`);
+      lift.controller.force(name, 'in');
+      lift.advance(1);
+      lift.clearFaults();
+      lift.advance(0.5);
+      check(!lift.contacts[name], `${name} is still in`);
+      go(lift, 2);
+    }
+    // One that is fed is in again at once, and a key that is turned stays so.
+    const lift = start();
+    lift.set('fire', 'on');
+    for (const name of ['SAF', 'FS']) lift.controller.force(name, 'in');
+    lift.advance(1);
+    lift.clearFaults();
+    lift.advance(0.1);
+    check(lift.contacts.SAF && lift.contacts.FS, 'one that is fed stayed out');
   });
 
   test('Clearing the faults leaves the switches and the way it is run as they are', () => {

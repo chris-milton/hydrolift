@@ -100,7 +100,7 @@ class TractionDesk extends Desk {
   }
 
   static What = {
-    full: 'the generator’s field with every accelerating relay in. The slowdown vanes and terminal switches are moved to suit', level: 'the generator’s field from 9 in. out to 3', land: 'the generator’s field for the last 3 in.', accel: 'how long each dashpot holds its relay back', slow: 'how far before each landing the notching vane ends and the slowdown starts',
+    full: 'the generator’s field with every accelerating relay in. The slowdown vanes and terminal switches are moved to suit between runs, and it goes no faster until they are', level: 'the generator’s field from 9 in. out to 3', land: 'the generator’s field for the last 3 in.', accel: 'how long each dashpot holds its relay back', slow: 'how far before each landing the notching vane ends and the slowdown starts',
     series: 'makes up for what a load takes off the speed: too strong and a heavy car runs away with it', spring: 'how hard the brake holds, and how suddenly', soft: 'how slowly the magnet lets the shoes down', wait: 'how long after the shoes are off the motor has its power. Until then the car drifts the way its load takes it, up with it empty and down with it full. Below nothing, the motor pulls before they are off. Rolling off an end landing cuts it short',
   };
   // The pie plate has brushes on it where the others have vanes in the hoistway.
@@ -157,11 +157,12 @@ class TractionDesk extends Desk {
         return 'Riders notice little under 4 or 5 ft/s². The usual aim is to stop within ¼ to ½ in. of the floor.';
       },
       hands: () => {
+        if (!lift.manned && ['windUp', 'windDown', 'lever'].some((what) => lift.held[what])) return 'The machine is running. Hands can take hold of it once it stops.';
         if (y.settings.ropes && y.wedges) return 'The safeties hold the car on its rails. With no ropes there is nothing to wind it up by: mend them first.';
         if (y.jaws || y.wedges) return 'To free the safeties: reset the governor, wind the car up until they let go of the rails, then reset the switch under the car.';
         if (y.plank) return 'The safeties are off the rails. The switch under the car, that they opened, has to be reset by hand.';
         if (y.governorOpen) return 'The governor’s switch stays open until it is reset.';
-        return 'The handwheel turns the worm, and the brake is off only while it is turned. Let the brake off by itself and a car that is not balanced goes where its weight takes it.';
+        return 'The handwheel turns the worm, and the brake is off only while it is turned. A switch there keeps the controller from running the car meanwhile. Let the brake off by itself and a car that is not balanced goes where its weight takes it.';
       },
     };
   }

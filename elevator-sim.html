@@ -157,8 +157,19 @@ h3 { margin: 12px 0 4px; font-size: 14px; font-weight: 650; }
 /* The panel: what is always wanted on top, and the rest under tabs. What it is
    doing keeps to one line, so that nothing below it moves. */
 #status { font-size: 21px; line-height: 30px; white-space: nowrap; }
-/* Below both rows of buttons. */
+/* The places to look at go on in another row where there isn't the width, with
+   their names whole. */
+@media (min-width: 821px) {
+  #bar button { flex: none; white-space: nowrap; }
+  #places { flex-wrap: wrap; row-gap: 4px; }
+}
+/* Below both rows of buttons, or however many there are. */
 #pace { top: 92px; }
+/* Which build it is and how fast it is drawn, small in the corner, and over the
+   hint where there is no room beside it. */
+#about { position: absolute; right: 12px; bottom: 10px; margin: 0; font-size: 11px; line-height: 19px; font-variant-numeric: tabular-nums; color: var(--muted); pointer-events: none; text-shadow: 0 0 4px var(--halo), 0 0 4px var(--halo); }
+@media (max-width: 1260px) { #about { bottom: 30px; } }
+@media (max-width: 820px) { #about { bottom: 4px; } }
 #wrong { display: flex; align-items: center; gap: 10px; margin: 10px 0; min-height: 38px; }
 #wrong p { flex: 1; margin: 0; font-size: 13px; line-height: 1.35; color: var(--muted); }
 #wrong.any p { color: var(--red); font-weight: 600; }
@@ -270,6 +281,7 @@ h3 { margin: 12px 0 4px; font-size: 14px; font-weight: 650; }
   </div>
   <p id="pace" aria-live="polite"></p>
   <p id="hint"></p>
+  <p id="about"><span id="fps">idle</span> · <span id="version"></span></p>
 </main>
 
 <aside id="panel" aria-label="Controls and readings"></aside>
@@ -4296,16 +4308,17 @@ const Hydraulics = (() => {
   // with a bypass in the valve to suit. Each has its motor's horsepower and rated
   // current, what the pump gives each turn, what slips back past its screws at
   // 200 psi in oil of 100 SSU (20.6 cSt), the bypass wide open and how quickly
-  // its piston opens it, in so much of its way a second, and how heavy the pump
-  // and motor are to turn, to drag through the oil and to hold by their belts.
+  // its piston opens it, in so much of its way a second, how many times the
+  // smaller one's relief it has, and how heavy the pump and motor are to turn, to
+  // drag through the oil and to hold by their belts.
   //
   // The smaller pump is IMO's dry 3D-250, by its table. The larger one is worked
   // out here, for the car to go up at 200 fpm. From that speed a full car would
   // slow down in much less room than an empty one, so its valve's transition is
   // compensated: it takes the same time whatever the pressure.
   const Units = {
-    standard: { hp: 30, fpm: 100, current: 40, torque: 1, pump: 0.0603 * Gallon, slip: 16.8 * Gpm, bypass: 3.5e-4, opening: 0.62, compensated: false, pumpInertia: 0.02, motorInertia: 0.33, drag: 0.0011, grip: 260, loose: 62 },
-    large: { hp: 60, fpm: 200, current: 77, torque: 2, pump: 0.11 * Gallon, slip: 26 * Gpm, bypass: 7e-4, opening: 0.42, compensated: true, pumpInertia: 0.05, motorInertia: 0.72, drag: 0.0019, grip: 540, loose: 129 },
+    standard: { hp: 30, fpm: 100, current: 40, torque: 1, pump: 0.0603 * Gallon, slip: 16.8 * Gpm, bypass: 3.5e-4, relief: 1, opening: 0.62, compensated: false, pumpInertia: 0.02, motorInertia: 0.33, drag: 0.0011, grip: 260, loose: 62 },
+    large: { hp: 60, fpm: 200, current: 77, torque: 2, pump: 0.11 * Gallon, slip: 26 * Gpm, bypass: 7e-4, relief: 2, opening: 0.42, compensated: true, pumpInertia: 0.05, motorInertia: 0.72, drag: 0.0019, grip: 540, loose: 129 },
   };
   const SlipPressure = 200 * Psi, SlipViscosity = 20.6;
   // Belted up from the motor's 1,750 rpm to 2,340 or so.
@@ -4439,6 +4452,16 @@ const Hydraulics = (() => {
         this.line = this.jack;
       }
     }
+    // The car stood at a height, the oil it does without back in the tank, and
+    // what the pump still gives going round by the bypass.
+    put(h) {
+      this.inTank += Area * (this.h - h);
+      this.h = h;
+      this.v = this.a = 0;
+      this.down = this.upFlow = this.downFlow = this.lineFlow = 0;
+      this.bypass = 1;
+      this.jack = this.line = this.resting();
+    }
 
     configure(settings) {
       const tank = this.settings.tank;
@@ -4454,7 +4477,7 @@ const Hydraulics = (() => {
     get cylinderOil() { return CylinderArea * (Head - this.cylinderFoot) - Area * this.immersed; }
     get viscosity() { return viscosityAt(this.temperature); }
     get oilLevel() { return this.inTank / TankArea; }  // in the tank, over its floor
-    get relief() { return (375 + 55 * (3 - this.turns.RELIEF)) * Psi; }
+    get relief() { return (355 + 55 * (3 - this.turns.RELIEF)) * Psi; }
     get motorSpeed() { return this.motor; }
 
     // What air there is among the oil in the pipe and the jack, let up to the
@@ -4510,7 +4533,7 @@ const Hydraulics = (() => {
       const sweep = max(0, (unit.pump * this.shaft) / (2 * PI)), drawn = sweep * this.draw(dt);
       const slipFlow = (p) => unit.slip * sqrt((max(0, p) / SlipPressure) * (SlipViscosity / nu));
       const bypassArea = unit.bypass * clamp(1 + 0.13 * (turns.BPS - 3), 0.1, 2) * this.bypass;
-      const reliefFlow = (p) => max(0, p - this.relief) * (150 * Gpm / (40 * Psi));
+      const reliefFlow = (p) => max(0, p - this.relief) * unit.relief * (150 * Gpm / (40 * Psi));
       const kappa = (dt * this.stiffness(this.line)) / PipeVolume;
       const out = through(DownArea * this.down, this.line) + (manual ? through(ManualArea, this.line) : 0)
                   + through(5e-7 * s.seat, this.line) + (s.check && this.pump < this.line ? through(1.1e-4, this.line - this.pump) : 0);
@@ -4741,6 +4764,14 @@ class RelayPanel {
 
   // Blocked by hand: in, out, or free again.
   force(name, how) { this.by[name].forced = how; }
+  // Every one free again. Those held in fall out first, or one that keeps itself
+  // in by its own contact would stay as the hand left it.
+  free() {
+    for (const r of this.relays) {
+      if (r.forced === 'in' && r.in) { this.contacts[r.name] = r.in = r.fed = false; r.wait = r.since = 0; }
+      r.forced = '';
+    }
+  }
   get forced() { return this.relays.filter((r) => r.forced); }
 }
 
@@ -5228,18 +5259,22 @@ const Lift = (() => {
         [s.burst, 'pipe burst'], [y.tripped, 'rupture valve shut'], [s.belts, 'belts loose'], [s.check, 'check valve held open'],
         ...Object.entries(s.coils).map(([name, open]) => [open, `${name} coil open`]),
         [s.packing > 0, 'packing leaking'], [s.seat > 0, 'down valve leaking'], [s.ground > 0, 'cylinder leaking'],
-        [y.lost + y.inCan > 0.05 * H.Gallon, 'oil lost'], [y.airy > 0.005, 'air in the jack'], [c.LO, 'locked out on low oil'], [this.overload, 'motor overload tripped'],
+        [y.lost + y.inCan > 0.05 * H.Gallon, 'oil lost'], [y.airy > 0.005, 'air in the jack'], [c.LO, 'locked out on low oil'], [this.overload, 'motor overload tripped'], [this.past, 'past the final limit'],
         [doors.debris, 'grit in the sills'], [doors.stickyLock, 'lock pivots gummed up'],
         ...this.controller.forced.map((r) => [true, `${r.name} relay ${r.forced === 'in' ? 'held in' : 'blocked out'}`]),
       ].filter(([wrong]) => wrong).map(([, name]) => name);
     }
-    // All of it put right with the car where it is, and its load, its oil's
-    // warmth, the valve's adjusters and the way it is run left alone.
+    // Up past the top final limit, where only its manual lowering would move it.
+    get past() { return this.hydraulics.h >= this.top + FinalLimit; }
+    // All of it put right with the car where it is, unless that is past the final
+    // limit, and its load, its oil's warmth, the valve's adjusters and the way it
+    // is run left alone.
     clearFaults() {
       const { debris, stickyLock } = Mechanism.defaults();
       this.hydraulics.mend();
+      if (this.past) this.hydraulics.put(this.top);
       this.overload = false;
-      for (const r of this.controller.relays) r.forced = '';
+      this.controller.free();
       this.configureDoors({ ...this.car.settings, debris, stickyLock });
       if (this.contacts.LO) this.press('reset');
       const { LT } = this.controller.by;
@@ -5460,7 +5495,7 @@ const Traction = (() => {
   // lifted by a coil on the exciter.
   const BrakeTorque = 125, BrakeHold = 1.15, OiledLining = 0.18;
   // Two people on the handwheel.
-  const HandTorque = 175, WindingSpeed = 4;
+  const HandTorque = 175, WindingSpeed = 4, HandGrip = 250;
 
   // ---- The hoist motor and the generator. ----
 
@@ -5557,6 +5592,7 @@ const Traction = (() => {
     reset() {
       this.time = 0;
       this.load = this.settings.load;
+      this.place();
       this.hang(0);
       this.v = this.a = this.counterV = 0;
       this.ropeV = 0;
@@ -5606,7 +5642,8 @@ const Traction = (() => {
       // A car that has fallen, or run past the last landing, is put back.
       if (ropes || this.pastEnd) {
         this.hang(clamp(this.h, 0, this.top));
-        this.v = this.counterV = this.ropeV = this.worm = 0;
+        this.v = this.a = this.counterV = this.ropeV = this.worm = 0;
+        this.shunt = this.series = this.generator = this.current = 0;  // or it might be driven off again
         this.carBuffer = this.counterBuffer = 0;
       }
     }
@@ -5647,8 +5684,10 @@ const Traction = (() => {
     get pullRatio() { const [a, b] = [this.carPull, this.counterPull].sort((x, y) => x - y); return a > 1 ? b / a : Infinity; }
     // How far out it ought to slow down for its speed, and where its vanes are
     // set for.
-    get slowing() { return SlowdownTime * this.adjusted.full * Fpm; }
-    get slowdown() { return this.adjusted.slow * this.slowing; }
+    get slowing() { return SlowdownTime * this.placed.full * Fpm; }
+    get slowdown() { return this.placed.slow * this.slowing; }
+    // The vanes and terminal switches moved to suit its adjusters.
+    place() { const { full, slow } = this.adjusted; this.placed = { full, slow }; }
     get motorConstant() { return MotorConstant * this.field; }
     get setReady() { return this.exciter / ExciterVolts; }
     get fieldProved() { return this.field > FieldProved; }
@@ -5683,7 +5722,7 @@ const Traction = (() => {
       this.shoes = clamp(this.shoes + (pulls || release || wind || s.brakeStuck ? dt : -dt) / 0.06, 0, 1);
       const press = max(0, 1 - this.shoes / 0.25);
 
-      this.pullRopes(dt, this.motorConstant * this.current + (wind ? clamp(60 * (wind * WindingSpeed - this.worm), -HandTorque, HandTorque) : 0), press);
+      this.pullRopes(dt, this.motorConstant * this.current + (wind ? clamp(HandGrip * (wind * WindingSpeed - this.worm), -HandTorque, HandTorque) : 0), press);
       this.moveCar(dt);
       this.moveCounterweight(dt);
       this.watchSpeed(dt);
@@ -6078,7 +6117,7 @@ const PieSelector = (() => {
       this.x = lift.h;
       this.near = lift.near;
       // Each brush is set as far ahead as the car needs to slow down in.
-      const far = y.adjusted.full * Fpm * Finding;
+      const far = y.placed.full * Fpm * Finding;
       for (const b of this.brushes) b.off = b.way * ((b.step === undefined ? Release : TractionLift.Slowing[b.step] * y.slowdown + (b.step ? 0 : far)) - Bar);
       this.advance(dt, s.stuck || (c.RM && !s.magnet), s.finger ? 'UL' : '');
       const seen = this.floors.map((_, k) => k).filter((k) => c[`${k + 1}F`]);
@@ -6349,7 +6388,7 @@ const TractionController = (() => {
     // The rungs, as they stand on the panel, top row first.
     const Rows = [
       [
-        ['SAF', 'Safety string: stop switches, final limits, governor, safeties and overload', (c, i) => i.live && i.stops && i.topFinal && i.bottomFinal && i.governor && i.plank && !i.overload],
+        ['SAF', 'Safety string: stop switches, final limits, governor, safeties, handwheel and overload', (c, i) => i.live && i.stops && i.wheel && i.topFinal && i.bottomFinal && i.governor && i.plank && !i.overload],
         ['IL', 'Hoistway door interlocks, every landing', (c, i) => i.live && i.interlocks],
         ['CG', 'Car gate switch', (c, i) => i.live && i.gate],
         ['DR', 'Doors proved, or bypassed for hoistway access', (c, i) => i.live && c.SAF && ((c.IL && c.CG) || (c.AC && i.accessOk))],
@@ -6558,6 +6597,7 @@ const TractionLift = (() => {
       this.wasLevel = true;
       this.relevels = 0;
       this.freed = 0;     // how long the brake has been off the drum, and fed
+      this.manned = false;  // hands are on the machine
       this.strained = 0;  // since when it has been driven, its brake off, and not moved
       this.apply();
       // The relays that stand in with the car at rest pull in before anyone
@@ -6587,6 +6627,7 @@ const TractionLift = (() => {
     adjust(name, value) {
       const { least, most } = T.Adjusters[name];
       this.works.adjusted[name] = clamp(value, least, most);
+      this.rehang();
       this.apply();
       this.wake();
     }
@@ -6616,12 +6657,20 @@ const TractionLift = (() => {
       const { debris, stickyLock } = Mechanism.defaults();
       this.works.mend();
       this.overload = false;
-      for (const r of this.controller.relays) r.forced = '';
+      this.controller.free();
       this.configureDoors({ ...this.car.settings, debris, stickyLock });
       // The selector put where the car is, if it is anywhere.
       if (abs(this.h - this.floors[this.near]) < LevelReach) this.selector.place(this.near);
       this.selector.lost = false;
       this.wake();
+    }
+
+    // Whatever is set to suit its speed is moved only between runs. Moved past the
+    // car in the middle of one, a vane would notch the selector twice or not at
+    // all, or slow the car too late.
+    rehang() {
+      const { U, D, RN } = this.contacts, { adjusted: a, placed } = this.works;
+      if (!U && !D && !RN && (a.full !== placed.full || a.slow !== placed.slow)) this.works.place();
     }
 
     // The switches on the car, as they pass the vanes in the hoistway.
@@ -6651,7 +6700,7 @@ const TractionLift = (() => {
       return {
         ...calls,
         power: s.power,
-        stops: !s.carStop && !s.topStop && !s.pitStop, topFinal: h < top + FinalLimit, bottomFinal: h > -FinalLimit,
+        stops: !s.carStop && !s.topStop && !s.pitStop, wheel: !this.manned, topFinal: h < top + FinalLimit, bottomFinal: h > -FinalLimit,
         governor: !y.governorOpen, plank: !y.plank, overload: this.overload,
         interlocks: locked.every(Boolean), gate: this.car.gateSwitch,
         ready: y.setReady > 0.9 && y.set > 0.93 * T.SetSpeed, field: y.fieldProved, lifted: y.brakeLifted,
@@ -6675,20 +6724,31 @@ const TractionLift = (() => {
     step(dt) {
       const { works: y, controller, settings: s } = this, c = controller.contacts, a = y.adjusted;
       this.tire(dt);
+      this.rehang();
       this.seen = this.switches();
       controller.step(dt, this.seen);
       if (y.heat > 1.6) this.overload = true;
       else if (this.overload && y.heat < 0.6) this.overload = false;
-      const { notch, way } = controller, wind = this.held.windUp ? 1 : this.held.windDown ? -1 : 0;
+      const { notch, way } = controller;
       this.freed = c.BK && y.brakeLifted ? this.freed + dt : 0;
-      this.field = way * Fpm * (notch === -2 ? a.land : notch === -1 ? a.level : a.full * TractionController.Steps[notch]);
-      const hands = !c.BK && !c.P;
-      y.step(dt, { set: s.power ? controller.motor : 'off', speed: this.field, loop: c.P, field: c.FF, brake: c.BK, suicide: !c.U && !c.D,
-                   release: hands && !!this.held.lever, wind: hands ? wind : 0 });
+      // No faster than the vanes are set for, if it was turned up during this run.
+      this.field = way * Fpm * (notch === -2 ? a.land : notch === -1 ? a.level : min(a.full, y.placed.full) * TractionController.Steps[notch]);
+      y.step(dt, { set: s.power ? controller.motor : 'off', speed: this.field, loop: c.P, field: c.FF, brake: c.BK, suicide: !c.U && !c.D, ...this.byHand(c.BK || c.P) });
       this.selector.step(dt, this);
       this.board(dt);
       this.stepDoors(dt, s.power);
       this.watch();
+    }
+
+    // What hands are doing at the machine, on its brake's lever or its wheel.
+    // They take hold once it is let go. There is a switch there that opens the
+    // safety string for as long as they do, or the controller would level the
+    // car straight back to the floor.
+    byHand(driven) {
+      const { windUp, windDown, lever } = this.held;
+      this.manned = !!(windUp || windDown || lever) && (this.manned || !driven);
+      const may = this.manned && !driven;
+      return { release: may && !!lever, wind: may ? !!windUp - !!windDown : 0 };
     }
 
     // What the car's floor indicator shows: the selector's floor, right or not.
@@ -6743,8 +6803,8 @@ const TractionLift = (() => {
       if (y.settings.ropes && y.v < -0.3) return [y.wedges ? 'The safeties are stopping it' : 'Falling: the ropes have parted', 'bad'];
       if (y.carBufferForce > 1500) return ['Down on the car’s buffer', 'bad'];
       if (y.wedges) return ['Held by the safeties', 'bad'];
-      if (moving && speed > 1.2 * y.adjusted.full * Fpm) return [`Running away ${way}`, 'bad'];
-      if (this.held.windUp || this.held.windDown) return [moving ? `Being wound ${way} by hand` : 'On the handwheel', 'busy'];
+      if (moving && speed > 1.2 * max(y.adjusted.full, y.placed.full) * Fpm) return [`Running away ${way}`, 'bad'];
+      if (this.manned && (this.held.windUp || this.held.windDown)) return [moving ? `Being wound ${way} by hand` : 'On the handwheel', 'busy'];
       if (!s.power) return [moving ? 'Moving, no power' : `No power, ${where}`, 'bad'];
       if (y.jaws || y.governorOpen) return ['Governor tripped', 'bad'];
       if (!c.SAF) return [`${moving ? 'Stopping' : 'Stopped'}, ${where}`, 'bad'];
@@ -7224,7 +7284,10 @@ class Computer extends RelayPanel {
 
   operate(dt, io) {
     const { v, service } = this, was = this.opens;
-    // The lanterns, from settling where to stop until the doors have closed.
+    // The lanterns, from settling where to stop until the doors have closed. One
+    // lit for another floor may point on past the last landing here, where it
+    // would only try to go that way for ever.
+    if (!(this.pos + this.lantern in this.every)) this.lantern = 0;
     if (this.takesCar && this.known && (this.stopping || this.opens)) this.lantern = this.lantern || this.onward();
     else if (io.DCL) this.lantern = 0;
     if (this.lantern) this.way = this.lantern;
@@ -7601,7 +7664,7 @@ class HydroComputer extends Computer {
     // Too long at it with the pump running: out of oil. It goes down to the
     // bottom, lets people out and stays there until someone resets it.
     if (this.run > 0 && c.M) this.trying += dt;
-    else if (this.level || this.want < 0) this.trying = 0;
+    else if (this.level || this.want < 0 || this.hand) this.trying = 0;
     if (this.trying >= v.stall && !this.low) { this.trying = 0; this.fail('Stalled'); this.low = true; }
     if (io.RST) this.low = false;
   }
@@ -7975,8 +8038,10 @@ class Pattern {
       else this.v += this.a * dt;
     }
     if (this.state === 'slowing') {
-      const rate = this.hurry ? { ...r, slow: r.hurry, soft: 4 * r.soft } : r, c = Pattern.curve(left, rate);
-      const goal = -c.a + (left < r.near ? 6 : 2) * (c.v - this.v), by = (this.hurry ? 40 : 5) * r.soft * dt;
+      // In a hurry it slows from there on as hard as it takes, and never waits.
+      const hard = Math.min(r.hurry, Math.max(r.slow, (1.15 * this.v * this.v) / (2 * Math.max(left, 1e-3))));
+      const rate = this.hurry ? { ...r, slow: hard, soft: 4 * r.soft } : r, c = Pattern.curve(left, rate);
+      const free = -c.a + (left < r.near ? 6 : 2) * (c.v - this.v), goal = this.hurry ? Math.min(0, free) : free, by = (this.hurry ? 40 : 5) * r.soft * dt;
       this.a += Math.min(by, Math.max(-by, goal - this.a));
       this.v = Math.max(this.v + this.a * dt, Math.min(this.v, r.creep));
       if (left <= this.v * Pattern.Lead) {
@@ -8062,16 +8127,21 @@ class TractionComputer extends Computer {
   install() {
     super.install();
     this.learned = Traction.heights(this.floors);
+    this.rated = 0;
     this.limits();
   }
   adjust(key, value) { super.adjust(key, value); this.limits(); }
   // Where the terminal switches belong for its speed: the slowdown just inside
   // where it should have begun to slow for the last landing, and the emergency
-  // one inside that, with how fast it may be going there.
+  // one inside that, with how fast it may be going there, which is told to the
+  // safety processor whenever it comes out another.
   limits() {
     const { top } = this.v, r = this.rates(top), full = Pattern.stopping(r.top, 0, r);
     this.ends = { slow: Math.max(0.93 * full, 0.25), emergency: Math.max(0.45 * full, 0.15) };
-    this.guard.v.end = Math.ceil(Math.max(50, (1.25 * Pattern.curve(this.ends.emergency, r).v) / TractionComputer.Rate));
+    const end = Math.ceil(Math.max(50, (1.25 * Pattern.curve(this.ends.emergency, r).v) / TractionComputer.Rate));
+    if (end !== this.rated) this.guard.v.end = this.rated = end;
+    // One moved past the car in the middle of a run has not been come to.
+    if (this.io) Object.assign(this.io, { UT: false, DT: false });
   }
   // The variables that go into the pattern, in meters and seconds.
   rates(top) {
@@ -8359,9 +8429,10 @@ class TractionComputer extends Computer {
   check(dt, io) {
     super.check(dt, io);
     const { v, guard, pattern: p } = this, f = TractionComputer.Rate, real = guard.speed, asked = (this.driving * p.v) / f;
-    // Faster than it should ever go, or not as fast as it was told. With no
-    // holes counted at all, that is for the safety processor to say.
-    if (this.just('over', !this.hand && Math.abs(real) > (v.over / 100) * v.top && Math.abs(real) > 40, dt, 0.05)) this.fail('Overspeed');
+    // Faster than it should ever go, or than it is still being told to when that
+    // has just been lowered, or not as fast as it was told. With no holes counted
+    // at all, that is for the safety processor to say.
+    if (this.just('over', !this.hand && Math.abs(real) > (v.over / 100) * Math.max(v.top, p.v / f) && Math.abs(real) > 40, dt, 0.05)) this.fail('Overspeed');
     if (this.just('tracking', this.phase === 'run' && this.unread < Tape.Inch && Math.abs(real - asked) > Math.max(30, 0.25 * v.top), dt, 0.4)) this.fail('Velocity Tracking');
     if (this.just('overload', !io.OL, dt, 0.01)) this.fail('Motor Overload');
   }
@@ -8487,7 +8558,6 @@ class Display {
 // The computer's own.
 class Programmer {
   static Name = 'Elevator Sim';
-  static Version = '1.0';
 
   constructor(lift) {
     this.lift = lift;
@@ -8543,7 +8613,7 @@ class Programmer {
       { text: 'Adjustable Variables', pick: () => this.adjusting() },
       { text: 'Date and Time', pick: () => this.date() },
       { text: 'Elevator Setup', pick: () => this.setup() },
-      { text: 'Software Version', pick: () => this.open(() => [{ text: `${Programmer.Name} ${this.lift.drive ? 'Traction' : 'Hydro'}` }, { text: `Version ${Programmer.Version}, ${this.computer.floors} Stops` }], { read: true }) },
+      { text: 'Software Version', pick: () => this.open(() => [{ text: `${Programmer.Name} ${this.lift.drive ? 'Traction' : 'Hydro'}` }, { text: `Version ${Version.number}, ${this.computer.floors} Stops` }], { read: true }) },
     ]);
   }
 
@@ -8819,6 +8889,7 @@ const ComputerLift = (() => {
       c.fault = null;
       c.wrong = c.guard.trip = '';
       c.low = false;
+      c.trying = 0;  // how long the hydraulic's pump has run for nothing
       super.clearFaults();
       c.guard.counts = [];  // the car may have been put back where it belongs
     }
@@ -8869,8 +8940,9 @@ const ComputerLift = (() => {
     get ends() { const { slow, emergency } = this.controller.ends; return { up: slow, down: slow, emergency }; }
     get slowdowns() { const { slow, emergency } = this.controller.ends; return [slow, emergency]; }
     get drive() { return this.works.drive; }
-    // The pit's stop switch, the finals, the governor and the car's safeties.
-    string(i) { return !this.settings.pitStop && i.topFinal && i.bottomFinal && i.governor && i.plank; }
+    // The pit's stop switch, the handwheel's, the finals, the governor and the
+    // car's safeties.
+    string(i) { return !this.settings.pitStop && i.wheel && i.topFinal && i.bottomFinal && i.governor && i.plank; }
 
     switches(dt) {
       const { drive } = this;
@@ -8905,9 +8977,8 @@ const ComputerLift = (() => {
       if (y.heat > 1.6) this.overload = true;
       else if (this.overload && y.heat < 0.6) this.overload = false;
       if (c.out.clear) this.drive.clear();
-      const hands = !k.BK && !k.MC, wind = this.held.windUp ? 1 : this.held.windDown ? -1 : 0;
       y.step(dt, { supply: s.power, phases: !s.phase, encoder: !s.encoder, on: k.DON, loop: k.MC, speed: o.speed || 0, gain: o.gain || 0, limp: !!o.limp,
-                   brake: k.BK ? (o.brake || 0) / DriveTraction.BrakeVolts : 0, release: hands && !!this.held.lever, wind: hands ? wind : 0 });
+                   brake: k.BK ? (o.brake || 0) / DriveTraction.BrakeVolts : 0, ...this.byHand(k.BK || k.MC) });
       this.settle();
       this.board(dt);
       this.stepDoors(dt, s.power);
@@ -12686,6 +12757,77 @@ class TractionRoom {
 <script>
 'use strict';
 
+// Which one this is. bin/build.py counts the builds: each that comes out other
+// than the last is the next one.
+const Version = { number: '1.0', build: 10 };
+</script>
+<script>
+'use strict';
+
+// The page's drawings: one each time the screen is renewed for as long as
+// anything moves, and none when nothing does. It counts how many that comes to,
+// and says when they fall behind.
+class Frames {
+  // draw(seconds) makes one, so long after the last, and says whether there is
+  // more to come.
+  constructor(draw, ask = (step) => requestAnimationFrame(step), clock = () => performance.now()) {
+    Object.assign(this, { draw, ask, clock });
+    this.told = () => {};    // how many a second, twice a second, and 0 at rest
+    this.behind = () => {};  // most of the last second and a half's were late
+    this.asked = this.drawing = this.moving = false;
+    this.last = 0;
+    this.count = { n: 0, time: 0 };
+    this.spell = { n: 0, time: 0, late: 0 };
+  }
+
+  // Another is wanted. There is one however often it is asked for, and in the
+  // midst of drawing, too: with two under way each would go on asking for its
+  // next, and all of it would be drawn twice.
+  refresh() {
+    if (this.asked) return;
+    this.asked = true;
+    if (!this.drawing && !this.moving) this.last = this.clock();  // after a rest
+    this.ask((now) => this.step(now));
+  }
+
+  step(now) {
+    this.asked = false;
+    const seconds = Math.max(0, (now - this.last) / 1000), going = this.moving;
+    this.last = now;
+    this.moving = false;
+    this.drawing = true;
+    try { this.moving = !!this.draw(seconds); } finally { this.drawing = false; }
+    if (going) this.time(seconds);
+    if (this.moving) { this.refresh(); return; }
+    this.count = { n: 0, time: 0 };
+    this.told(0);
+  }
+
+  time(seconds) {
+    const { count, spell } = this;
+    ++count.n;
+    count.time += seconds;
+    if (count.time >= 0.5) {
+      this.told(count.n / count.time);
+      this.count = { n: 0, time: 0 };
+    }
+    // A page out of sight gets about one a second, which is no sign of a slow
+    // computer.
+    if (seconds > 0.5) return;
+    ++spell.n;
+    spell.time += seconds;
+    spell.late += seconds > 0.027;
+    if (spell.time < 1.5) return;
+    this.settle();
+    if (spell.late > (2 / 3) * spell.n) this.behind();
+  }
+  // Judge it afresh from here.
+  settle() { this.spell = { n: 0, time: 0, late: 0 }; }
+}
+</script>
+<script>
+'use strict';
+
 // Where the building is seen from: the door simulator's camera, let go as far
 // as the building does, with places of its own to stand. Some of them go with
 // the car, so that one can ride along, or with what goes up and down in a
@@ -12745,6 +12887,122 @@ class Viewer extends Camera {
     this.mount = rides === 'selector' ? rides : 'car';
     this.follow(lift);
     this.goal = { target: [at[0], at[1] + (this.covered * distance * t) * Math.cos(rise), at[2]], distance, rise, turn: turn + 2 * Math.PI * Math.round((this.goal.turn - turn) / (2 * Math.PI)) };
+  }
+}
+</script>
+<script>
+'use strict';
+
+// The door simulator's renderer, for a whole building, and easier on the graphics
+// card. The picture is the same.
+class ViewRenderer extends Renderer {
+  places = new Float32Array(16 * 1024);  // where each part is, for the graphics card
+
+  gather(root, phantom) {
+    const all = super.gather(root, phantom);
+    let count = 0, last = null;
+    for (const items of Object.values(all))
+      for (const item of items) {
+        if (item.world !== last) {
+          if (16 * count === this.places.length) { const more = new Float32Array(2 * this.places.length); more.set(this.places); this.places = more; }
+          this.places.set((last = item.world), 16 * count++);
+        }
+        item.place = 16 * (count - 1);
+      }
+    return all;
+  }
+
+  view(camera, width, height) { return (this.through = super.view(camera, width, height)); }
+
+  // The shadows are drawn again only once the lamp or something in its light has
+  // moved. They stay as they are while the view is turned, or a relay is watched.
+  cast(solid, camera) {
+    if (!this.shadowMap) this.shadows = null;
+    const { shadows: was } = this, room = this.room, lamp = [...camera.target, camera.distance];
+    const same = was && was.room === room && lamp.every((v, i) => v === was.lamp[i]);
+    // Where the light has moved it is first cast on nothing, to learn how far
+    // it reaches.
+    const { light } = same ? was.cast : super.cast([], camera);
+    const items = this.within(light, solid.filter((item) => !item.airy));
+    if (same && ViewRenderer.still(items, was.items)) return was.cast;
+    const cast = super.cast(items, camera);
+    this.shadows = { room, lamp, items, cast };
+    return cast;
+  }
+  // Whether these are the same shapes in the same places.
+  static still(items, was) {
+    return items.length === was.length && items.every(({ shape, world }, i) => {
+      const other = was[i];
+      if (shape !== other.shape) return false;
+      for (let k = 0; k < 16; ++k) if (world[k] !== other.world[k]) return false;
+      return true;
+    });
+  }
+
+  drawAll(program, items, each) {
+    if (program === this.shade) { this.put(program, items); return; }
+    // Looking at one part of the building most of the rest is out of view. From
+    // where all of it is in view it is small, and little covers the rest.
+    const seen = this.within(this.through, items);
+    if (program !== this.phantom && program !== this.range && seen.length < 0.8 * items.length) this.nearest(program, seen);
+    this.put(program, seen, each);
+  }
+  // Each drawn in turn, telling the card only what differs from the one before.
+  put(program, items, each) {
+    const { gl, places } = this, { uModel } = program.u;
+    let place = -1, worn = null;
+    for (const item of items) {
+      const mesh = this.mesh(item.shape);
+      if (item.place !== place) gl.uniformMatrix4fv(uModel, false, places, (place = item.place), 16);
+      if (each && item.material !== worn) each((worn = item.material));
+      gl.bindVertexArray(mesh.vao);
+      gl.drawElements(gl.TRIANGLES, mesh.count, gl.UNSIGNED_INT, 0);
+    }
+  }
+  // How near the nearest of them is all over the picture, a hair farther off, so
+  // that nothing behind it is colored in before it is covered.
+  nearest(program, items) {
+    const { gl, shade } = this;
+    gl.useProgram(shade.p);
+    gl.uniformMatrix4fv(shade.u.uView, false, this.through);
+    gl.colorMask(false, false, false, false);
+    gl.enable(gl.POLYGON_OFFSET_FILL);
+    gl.polygonOffset(1, 2);
+    this.put(shade, items);
+    gl.disable(gl.POLYGON_OFFSET_FILL);
+    gl.colorMask(true, true, true, true);
+    gl.useProgram(program.p);
+  }
+  within(view, items) {
+    const sides = ViewRenderer.sides(view);
+    return items.filter(({ shape, world }) => {
+      const mesh = this.mesh(shape);
+      mesh.radius ??= ViewRenderer.radius(shape, mesh.middle);
+      return ViewRenderer.shows(sides, world, mesh.middle, mesh.radius);
+    });
+  }
+
+  // How far a shape reaches from its middle.
+  static radius({ points }, [x, y, z]) {
+    let most = 0;
+    for (let i = 0; i < points.length; i += 3) most = Math.max(most, (points[i] - x) ** 2 + (points[i + 1] - y) ** 2 + (points[i + 2] - z) ** 2);
+    return Math.sqrt(most);
+  }
+  // The planes that bound what shows through this view, left, right, below,
+  // above and just before the eye, each facing in, by its normal and how far off
+  // it is.
+  static sides(m) {
+    return [[0, 1], [0, -1], [1, 1], [1, -1], [2, 1]].map(([row, way]) => {
+      const p = [0, 1, 2, 3].map((k) => m[4 * k + 3] + way * m[4 * k + row]), long = Math.hypot(p[0], p[1], p[2]);
+      return p.map((v) => v / long);
+    });
+  }
+  // Whether any of a ball round something may be within them, the ball as big as
+  // where it stands stretches it at most.
+  static shows(sides, w, [x, y, z], radius) {
+    const long = (i) => w[i] * w[i] + w[i + 1] * w[i + 1] + w[i + 2] * w[i + 2], reach = radius * Math.sqrt(Math.max(long(0), long(4), long(8)));
+    const at = (i) => w[i] * x + w[4 + i] * y + w[8 + i] * z + w[12 + i], ax = at(0), ay = at(1), az = at(2);
+    return sides.every((p) => p[0] * ax + p[1] * ay + p[2] * az + p[3] > -reach);
   }
 }
 </script>
@@ -13180,7 +13438,7 @@ class TractionDesk extends Desk {
   }
 
   static What = {
-    full: 'the generator’s field with every accelerating relay in. The slowdown vanes and terminal switches are moved to suit', level: 'the generator’s field from 9 in. out to 3', land: 'the generator’s field for the last 3 in.', accel: 'how long each dashpot holds its relay back', slow: 'how far before each landing the notching vane ends and the slowdown starts',
+    full: 'the generator’s field with every accelerating relay in. The slowdown vanes and terminal switches are moved to suit between runs, and it goes no faster until they are', level: 'the generator’s field from 9 in. out to 3', land: 'the generator’s field for the last 3 in.', accel: 'how long each dashpot holds its relay back', slow: 'how far before each landing the notching vane ends and the slowdown starts',
     series: 'makes up for what a load takes off the speed: too strong and a heavy car runs away with it', spring: 'how hard the brake holds, and how suddenly', soft: 'how slowly the magnet lets the shoes down', wait: 'how long after the shoes are off the motor has its power. Until then the car drifts the way its load takes it, up with it empty and down with it full. Below nothing, the motor pulls before they are off. Rolling off an end landing cuts it short',
   };
   // The pie plate has brushes on it where the others have vanes in the hoistway.
@@ -13237,11 +13495,12 @@ class TractionDesk extends Desk {
         return 'Riders notice little under 4 or 5 ft/s². The usual aim is to stop within ¼ to ½ in. of the floor.';
       },
       hands: () => {
+        if (!lift.manned && ['windUp', 'windDown', 'lever'].some((what) => lift.held[what])) return 'The machine is running. Hands can take hold of it once it stops.';
         if (y.settings.ropes && y.wedges) return 'The safeties hold the car on its rails. With no ropes there is nothing to wind it up by: mend them first.';
         if (y.jaws || y.wedges) return 'To free the safeties: reset the governor, wind the car up until they let go of the rails, then reset the switch under the car.';
         if (y.plank) return 'The safeties are off the rails. The switch under the car, that they opened, has to be reset by hand.';
         if (y.governorOpen) return 'The governor’s switch stays open until it is reset.';
-        return 'The handwheel turns the worm, and the brake is off only while it is turned. Let the brake off by itself and a car that is not balanced goes where its weight takes it.';
+        return 'The handwheel turns the worm, and the brake is off only while it is turned. A switch there keeps the controller from running the car meanwhile. Let the brake off by itself and a car that is not balanced goes where its weight takes it.';
       },
     };
   }
@@ -13331,7 +13590,7 @@ class TractionComputerDesk extends ComputerDesk(TractionDesk) {
       trip: all.trip.filter(([label]) => label !== 'Into leveling at').map((r) => (r[0] === 'Slowdown' ? ['Slowdown', () => (floorRun() && trip().slowAt ? `${number(trip().slowAt / T.Inch)} in. out` : '—')] : r)),
       drive: [
         ['Drive', () => (!drive.live ? 'off' : drive.fault ? `tripped: ${drive.fault.toLowerCase()}` : drive.tuning ? 'tuning itself' : drive.ready ? 'on' : 'standing by'), () => !!drive.fault],
-        ['Told to go', () => `${number(Math.abs(drive.asked))} fpm`],
+        ['Told to go', () => `${number(Math.abs(drive.asked) / T.Fpm)} fpm`],
         ['To the armature', () => `${number(drive.out)} V, ${number(drive.amps)} A`, () => Math.abs(drive.amps) > 2.6 * T.RatedCurrent],
         ['To the field', () => `${number(drive.fieldAmps, 1)} A`],
         ['From the supply', () => `${number(Math.abs(y.setAmps))} A`],
@@ -13514,17 +13773,20 @@ class ToolView {
 
   // Drawn as sharply as the screen shows, until that proves too much.
   let sharpen = () => {};
+  const frames = new Frames(tick);
 
   const canvas = $('scene'), overlay = $('labels');
   let renderer, building, camera;
-  // Each elevator has a building for each kind of doors, built when first
-  // wanted.
-  const buildings = new Map();
+  // Each elevator has a building for each kind of doors, built when wanted. The
+  // last few are kept, since every one takes up a good deal of memory.
+  const buildings = new Map(), Keep = 4;
   const setBuilding = () => {
     const kind = lift.car.entrance, name = `${desk.id} ${kind.key}`;
     if (building?.name === name) return;
-    if (!buildings.has(name)) buildings.set(name, Object.assign(desk.build(kind), { name }));
-    building = buildings.get(name);
+    building = buildings.get(name) || Object.assign(desk.build(kind), { name });
+    buildings.delete(name);
+    buildings.set(name, building);
+    if (buildings.size > Keep) buildings.delete(buildings.keys().next().value);
     renderer.room = building.light;
     if (camera) camera.building = building;
   };
@@ -13534,7 +13796,7 @@ class ToolView {
     $('broken').hidden = false;
   };
   try {
-    renderer = new Renderer(canvas);
+    renderer = new ViewRenderer(canvas);
   } catch (error) {
     broken(error);
   }
@@ -13549,17 +13811,20 @@ class ToolView {
   // ---- The panel beside it. ----
 
   // Whatever the page shows of the elevator, each written only when it
-  // changes.
-  let live = [];
-  const bind = (read, write) => {
-    let last;
+  // changes. What is on one of the panel's pages, as where it stands says, is
+  // left alone while another is open.
+  let live = [], untold = Infinity;  // how long since it was all looked over
+  const bind = (read, write, where = null) => {
+    let last, page;
     live.push(() => {
+      if (page === undefined) page = where?.closest('.page') || null;
+      if (page?.hidden) return;
       const v = read();
       if (v !== last) write((last = v));
     });
   };
   const text = (source, element) => {
-    if (typeof source === 'function') bind(source, (v) => { element.textContent = v; });
+    if (typeof source === 'function') bind(source, (v) => { element.textContent = v; }, element);
     else element.textContent = source;
     return element;
   };
@@ -13575,9 +13840,9 @@ class ToolView {
       e.preventDefault();
       set(Math.min(hi, Math.max(lo, get() + way * (e.shiftKey ? fine : step))));
     });
-    bind(() => Math.round((get() - lo) / (hi - lo) * 1000), () => { input.value = get(); });
+    bind(() => Math.round((get() - lo) / (hi - lo) * 1000), () => { input.value = get(); }, input);
     const value = text(() => shown(get()), make('output', { htmlFor: input.id }));
-    bind(() => value.textContent, (v) => input.setAttribute('aria-valuetext', v));
+    bind(() => value.textContent, (v) => input.setAttribute('aria-valuetext', v), input);
     return make('div', { className: 'slider' }, make('label', { htmlFor: input.id }, ...[label].flat()), value,
                 ends ? make('div', { className: 'ends' }, make('span', { textContent: ends[0], ariaHidden: 'true' }), input, make('span', { textContent: ends[1], ariaHidden: 'true' })) : input,
                 ...(hint ? [make('span', { className: 'hint' }, key(hint), ' more, ', key(`Shift+${hint}`), ' less')] : []));
@@ -13653,6 +13918,7 @@ class ToolView {
   }
   bind(() => !!camera?.riding, (on) => $('ride').setAttribute('aria-pressed', on));
   bind(() => (lift.paused ? 'Paused' : lift.slow ? 'Slow motion' : ''), (v) => { $('pace').textContent = v; });
+  bind(() => (camera?.zoomed ? 'Drag to turn · right-drag to slide · scroll to zoom · double-click for the whole elevator' : desk.hint), (v) => { $('hint').textContent = v; });
   const always = live;
   function fill() {
     live = [...always];
@@ -13705,13 +13971,13 @@ class ToolView {
     for (const [where, rows] of Object.entries(desk.readings))
       for (const [label, value, warn] of rows) {
         const dd = text(value, make('dd'));
-        if (warn) bind(() => !!warn(), (on) => dd.classList.toggle('warn', on));
+        if (warn) bind(() => !!warn(), (on) => dd.classList.toggle('warn', on), dd);
         $(`${where}-readings`).append(make('div', {}, make('dt', { textContent: label }), dd));
       }
     for (const [where, rows] of Object.entries(desk.switches))
       for (const [label, hint, read, write] of rows) {
         const box = make('input', { type: 'checkbox', role: 'switch', onchange: () => write(box.checked) });
-        bind(() => !!read(), (on) => { box.checked = on; });
+        bind(() => !!read(), (on) => { box.checked = on; }, box);
         $(`${where}-switches`).append(make('label', { className: 'switch' }, box, make('span', { textContent: label }), key(hint)));
       }
 
@@ -13738,9 +14004,9 @@ class ToolView {
       for (const r of row) {
         const b = make('button', { type: 'button', textContent: r.name, title: r.title, onclick: () => force(r) });
         b.onpointerenter = b.onfocus = () => { shownRelay = r; refresh(); };
-        bind(() => r.in, (on) => b.classList.toggle('in', on));
-        bind(() => r.forced, (how) => { if (how) b.dataset.forced = how; else delete b.dataset.forced; });
-        bind(() => `${r.name}, ${r.title}: ${r.in ? 'in' : 'out'}${r.forced ? `, held ${r.forced}` : ''}`, (v) => b.setAttribute('aria-label', v));
+        bind(() => r.in, (on) => b.classList.toggle('in', on), b);
+        bind(() => r.forced, (how) => { if (how) b.dataset.forced = how; else delete b.dataset.forced; }, b);
+        bind(() => `${r.name}, ${r.title}: ${r.in ? 'in' : 'out'}${r.forced ? `, held ${r.forced}` : ''}`, (v) => b.setAttribute('aria-label', v), b);
         line.append(b);
       }
       $('relays').append(line);
@@ -13828,6 +14094,8 @@ class ToolView {
         $(`page-${pageOf(tab)}`).hidden = !on;
       }
       kept.set('page', page);
+      untold = Infinity;
+      refresh();
       // Where the whole panel scrolls, or the window with it, to the page's top.
       const past = $('tabs').getBoundingClientRect().bottom - $(`page-${page}`).getBoundingClientRect().top;
       if (past > 1) for (const e of [$('panel'), document.scrollingElement]) e.scrollTop -= past;
@@ -13931,7 +14199,7 @@ class ToolView {
       if (!e.repeat) lift.press(desk.shifted[e.code]);
     } else if (hands[k]) {
       if (k.startsWith('arrow') && !(lift.contacts.IN || lift.contacts.AC)) return;
-      if (!e.repeat) lift.hold((holding[k] = hands[k]()), true);
+      if (!e.repeat) lift.hold((holding[e.code] = hands[k]()), true);
     } else if (commands[k]) {
       if (!e.repeat || Repeats.has(k)) commands[k](e);
     } else {
@@ -13940,15 +14208,16 @@ class ToolView {
     e.preventDefault();
   });
   document.addEventListener('keyup', (e) => {
-    const k = e.key.toLowerCase();
-    if (holding[k]) { lift.hold(holding[k], false); delete holding[k]; }
+    // By where the key is: with Shift down by then it may type something else.
+    const { code } = e;
+    if (holding[code]) { lift.hold(holding[code], false); delete holding[code]; }
   });
   addEventListener('blur', () => lift.release());
 
   // ---- The view: drag to turn it, scroll to zoom toward the pointer. ----
 
   let ratio = 1, width = 0, height = 0, sharpness = 1;
-  let keepUp = () => {};
+  let labeled = null;  // the labels as they were last drawn
   const zoomBy = (factor) => { camera?.zoom(factor, camera.goal.target); refresh(); };
   if (renderer) {
     const fitView = () => {
@@ -13960,27 +14229,22 @@ class ToolView {
         e.width = Math.round(width * scale);
         e.height = Math.round(height * scale);
       }
-      camera.resize(width / height, ($('bar').offsetTop + $('bar').offsetHeight) / height, building.frame);
+      labeled = null;
+      const under = $('bar').offsetTop + $('bar').offsetHeight;
+      $('pace').style.top = `${under + 4}px`;
+      camera.resize(width / height, under / height, building.frame);
       refresh();
     };
     new ResizeObserver(fitView).observe(canvas);
-    // Where drawing can't keep up, it is drawn less sharply. (A page out of
-    // sight runs far slower still, which is no sign of that.)
-    let late = 0, seen = 0;
-    keepUp = (seconds) => {
-      if (seconds > 0.1) return;
-      ++seen;
-      late += seconds > 0.027;
-      if (seen < 45) return;
-      if (late > 30 && ratio * sharpness > 0.75) {
-        sharpness *= 0.8;
-        fitView();
-      }
-      late = seen = 0;
+    // Where drawing can't keep up, it is drawn less sharply.
+    frames.behind = () => {
+      if (ratio * sharpness <= 0.75) return;
+      sharpness *= 0.8;
+      fitView();
     };
     // With no shadows to draw it may keep up after all.
     sharpen = () => {
-      late = seen = 0;
+      frames.settle();
       if (show.shadows || sharpness === 1) return;
       sharpness = 1;
       fitView();
@@ -14066,32 +14330,33 @@ class ToolView {
       labels: { text: get('--ink'), halo: get('--halo'), car: get('--blue'), made: get('--green'), open: get('--red') },
     };
     swatch.remove();
+    labeled = null;
   };
 
-  let due = 0, last = 0, moving = false;
-  function refresh() {
-    if (!due) {
-      last = performance.now();
-      due = requestAnimationFrame(tick);
-    }
-  }
-  function tick(now) {
-    due = 0;
-    const seconds = Math.max(0, (now - last) / 1000);
-    last = now;
+  // In the corner: which build this is, and how many times a second it is
+  // drawn. With nothing moving it isn't.
+  $('version').textContent = `v${Version.number} build ${Version.build}`;
+  frames.told = (rate) => { $('fps').textContent = rate ? `${Math.round(rate)} fps` : 'idle'; };
+
+  function refresh() { frames.refresh(); }
+  function tick(seconds) {
     lift.frame(seconds);
     camera?.follow(lift);
-    const easing = camera ? camera.ease(Math.min(seconds, 0.05)) : false;
-    paint();
+    const easing = camera ? camera.ease(Math.min(seconds, 0.05)) : false, more = lift.running || easing;
+    paint(more ? seconds : Infinity);
     hear();
-    if (moving) keepUp(seconds);
-    moving = lift.running || easing;
-    if (moving) due = requestAnimationFrame(tick);
+    return more;
   }
 
-  function paint() {
-    // One that fails is reported, and leaves the rest of it running.
-    for (const update of live) { try { update(); } catch (error) { reportError(error); } }
+  // The panel is brought up to date thirty times a second while there is more to
+  // come, which is as fast as anyone reads it, and whenever there is not.
+  function paint(seconds = Infinity) {
+    untold += seconds;
+    if (untold > 0.03) {
+      untold = 0;
+      // One that fails is reported, and leaves the rest of it running.
+      for (const update of live) { try { update(); } catch (error) { reportError(error); } }
+    }
     if (!camera || !width) return;
     setBuilding();
     building.pose(lift, { ...show, eye: camera.eye, camera });
@@ -14101,9 +14366,12 @@ class ToolView {
       const q = Matrix.apply(view, p);
       return q[3] > 0 ? [((q[0] / q[3] + 1) / 2) * width, ((1 - q[1] / q[3]) / 2) * height] : null;
     };
-    drawLabels(overlay.getContext('2d'), show.labels ? building.labelsFor(lift, camera, show) : [], project, { width, height, ratio, colors: theme.labels });
-    $('hint').textContent = camera.zoomed ? 'Drag to turn · right-drag to slide · scroll to zoom · double-click for the whole elevator'
-                                          : desk.hint;
+    // The labels again only where one has moved by enough to see.
+    const labels = show.labels ? building.labelsFor(lift, camera, show) : [];
+    const as = labels.map(({ text, tone, at }) => `${text} ${tone} ${project(at)?.map((v) => Math.round(4 * v))}`).join('|');
+    if (as === labeled) return;
+    labeled = as;
+    drawLabels(overlay.getContext('2d'), labels, project, { width, height, ratio, colors: theme.labels });
   }
 
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { readTheme(); refresh(); });

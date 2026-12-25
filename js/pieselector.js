@@ -160,7 +160,7 @@ const PieSelector = (() => {
       this.x = lift.h;
       this.near = lift.near;
       // Each brush is set as far ahead as the car needs to slow down in.
-      const far = y.adjusted.full * Fpm * Finding;
+      const far = y.placed.full * Fpm * Finding;
       for (const b of this.brushes) b.off = b.way * ((b.step === undefined ? Release : TractionLift.Slowing[b.step] * y.slowdown + (b.step ? 0 : far)) - Bar);
       this.advance(dt, s.stuck || (c.RM && !s.magnet), s.finger ? 'UL' : '');
       const seen = this.floors.map((_, k) => k).filter((k) => c[`${k + 1}F`]);

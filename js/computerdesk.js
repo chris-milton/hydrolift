@@ -69,7 +69,7 @@ class TractionComputerDesk extends ComputerDesk(TractionDesk) {
       trip: all.trip.filter(([label]) => label !== 'Into leveling at').map((r) => (r[0] === 'Slowdown' ? ['Slowdown', () => (floorRun() && trip().slowAt ? `${number(trip().slowAt / T.Inch)} in. out` : '—')] : r)),
       drive: [
         ['Drive', () => (!drive.live ? 'off' : drive.fault ? `tripped: ${drive.fault.toLowerCase()}` : drive.tuning ? 'tuning itself' : drive.ready ? 'on' : 'standing by'), () => !!drive.fault],
-        ['Told to go', () => `${number(Math.abs(drive.asked))} fpm`],
+        ['Told to go', () => `${number(Math.abs(drive.asked) / T.Fpm)} fpm`],
         ['To the armature', () => `${number(drive.out)} V, ${number(drive.amps)} A`, () => Math.abs(drive.amps) > 2.6 * T.RatedCurrent],
         ['To the field', () => `${number(drive.fieldAmps, 1)} A`],
         ['From the supply', () => `${number(Math.abs(y.setAmps))} A`],

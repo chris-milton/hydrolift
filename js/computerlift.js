@@ -73,6 +73,7 @@ const ComputerLift = (() => {
       c.fault = null;
       c.wrong = c.guard.trip = '';
       c.low = false;
+      c.trying = 0;  // how long the hydraulic's pump has run for nothing
       super.clearFaults();
       c.guard.counts = [];  // the car may have been put back where it belongs
     }
@@ -123,8 +124,9 @@ const ComputerLift = (() => {
     get ends() { const { slow, emergency } = this.controller.ends; return { up: slow, down: slow, emergency }; }
     get slowdowns() { const { slow, emergency } = this.controller.ends; return [slow, emergency]; }
     get drive() { return this.works.drive; }
-    // The pit's stop switch, the finals, the governor and the car's safeties.
-    string(i) { return !this.settings.pitStop && i.topFinal && i.bottomFinal && i.governor && i.plank; }
+    // The pit's stop switch, the handwheel's, the finals, the governor and the
+    // car's safeties.
+    string(i) { return !this.settings.pitStop && i.wheel && i.topFinal && i.bottomFinal && i.governor && i.plank; }
 
     switches(dt) {
       const { drive } = this;
@@ -159,9 +161,8 @@ const ComputerLift = (() => {
       if (y.heat > 1.6) this.overload = true;
       else if (this.overload && y.heat < 0.6) this.overload = false;
       if (c.out.clear) this.drive.clear();
-      const hands = !k.BK && !k.MC, wind = this.held.windUp ? 1 : this.held.windDown ? -1 : 0;
       y.step(dt, { supply: s.power, phases: !s.phase, encoder: !s.encoder, on: k.DON, loop: k.MC, speed: o.speed || 0, gain: o.gain || 0, limp: !!o.limp,
-                   brake: k.BK ? (o.brake || 0) / DriveTraction.BrakeVolts : 0, release: hands && !!this.held.lever, wind: hands ? wind : 0 });
+                   brake: k.BK ? (o.brake || 0) / DriveTraction.BrakeVolts : 0, ...this.byHand(k.BK || k.MC) });
       this.settle();
       this.board(dt);
       this.stepDoors(dt, s.power);

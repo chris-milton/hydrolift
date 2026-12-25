@@ -4,8 +4,19 @@ h3 { margin: 12px 0 4px; font-size: 14px; font-weight: 650; }
 /* The panel: what is always wanted on top, and the rest under tabs. What it is
    doing keeps to one line, so that nothing below it moves. */
 #status { font-size: 21px; line-height: 30px; white-space: nowrap; }
-/* Below both rows of buttons. */
+/* The places to look at go on in another row where there isn't the width, with
+   their names whole. */
+@media (min-width: 821px) {
+  #bar button { flex: none; white-space: nowrap; }
+  #places { flex-wrap: wrap; row-gap: 4px; }
+}
+/* Below both rows of buttons, or however many there are. */
 #pace { top: 92px; }
+/* Which build it is and how fast it is drawn, small in the corner, and over the
+   hint where there is no room beside it. */
+#about { position: absolute; right: 12px; bottom: 10px; margin: 0; font-size: 11px; line-height: 19px; font-variant-numeric: tabular-nums; color: var(--muted); pointer-events: none; text-shadow: 0 0 4px var(--halo), 0 0 4px var(--halo); }
+@media (max-width: 1260px) { #about { bottom: 30px; } }
+@media (max-width: 820px) { #about { bottom: 4px; } }
 #wrong { display: flex; align-items: center; gap: 10px; margin: 10px 0; min-height: 38px; }
 #wrong p { flex: 1; margin: 0; font-size: 13px; line-height: 1.35; color: var(--muted); }
 #wrong.any p { color: var(--red); font-weight: 600; }

@@ -74,6 +74,14 @@ class RelayPanel {
 
   // Blocked by hand: in, out, or free again.
   force(name, how) { this.by[name].forced = how; }
+  // Every one free again. Those held in fall out first, or one that keeps itself
+  // in by its own contact would stay as the hand left it.
+  free() {
+    for (const r of this.relays) {
+      if (r.forced === 'in' && r.in) { this.contacts[r.name] = r.in = r.fed = false; r.wait = r.since = 0; }
+      r.forced = '';
+    }
+  }
   get forced() { return this.relays.filter((r) => r.forced); }
 }
 

@@ -364,7 +364,10 @@ class Computer extends RelayPanel {
 
   operate(dt, io) {
     const { v, service } = this, was = this.opens;
-    // The lanterns, from settling where to stop until the doors have closed.
+    // The lanterns, from settling where to stop until the doors have closed. One
+    // lit for another floor may point on past the last landing here, where it
+    // would only try to go that way for ever.
+    if (!(this.pos + this.lantern in this.every)) this.lantern = 0;
     if (this.takesCar && this.known && (this.stopping || this.opens)) this.lantern = this.lantern || this.onward();
     else if (io.DCL) this.lantern = 0;
     if (this.lantern) this.way = this.lantern;

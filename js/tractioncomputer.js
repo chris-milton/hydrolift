@@ -51,8 +51,10 @@ class Pattern {
       else this.v += this.a * dt;
     }
     if (this.state === 'slowing') {
-      const rate = this.hurry ? { ...r, slow: r.hurry, soft: 4 * r.soft } : r, c = Pattern.curve(left, rate);
-      const goal = -c.a + (left < r.near ? 6 : 2) * (c.v - this.v), by = (this.hurry ? 40 : 5) * r.soft * dt;
+      // In a hurry it slows from there on as hard as it takes, and never waits.
+      const hard = Math.min(r.hurry, Math.max(r.slow, (1.15 * this.v * this.v) / (2 * Math.max(left, 1e-3))));
+      const rate = this.hurry ? { ...r, slow: hard, soft: 4 * r.soft } : r, c = Pattern.curve(left, rate);
+      const free = -c.a + (left < r.near ? 6 : 2) * (c.v - this.v), goal = this.hurry ? Math.min(0, free) : free, by = (this.hurry ? 40 : 5) * r.soft * dt;
       this.a += Math.min(by, Math.max(-by, goal - this.a));
       this.v = Math.max(this.v + this.a * dt, Math.min(this.v, r.creep));
       if (left <= this.v * Pattern.Lead) {
@@ -138,16 +140,21 @@ class TractionComputer extends Computer {
   install() {
     super.install();
     this.learned = Traction.heights(this.floors);
+    this.rated = 0;
     this.limits();
   }
   adjust(key, value) { super.adjust(key, value); this.limits(); }
   // Where the terminal switches belong for its speed: the slowdown just inside
   // where it should have begun to slow for the last landing, and the emergency
-  // one inside that, with how fast it may be going there.
+  // one inside that, with how fast it may be going there, which is told to the
+  // safety processor whenever it comes out another.
   limits() {
     const { top } = this.v, r = this.rates(top), full = Pattern.stopping(r.top, 0, r);
     this.ends = { slow: Math.max(0.93 * full, 0.25), emergency: Math.max(0.45 * full, 0.15) };
-    this.guard.v.end = Math.ceil(Math.max(50, (1.25 * Pattern.curve(this.ends.emergency, r).v) / TractionComputer.Rate));
+    const end = Math.ceil(Math.max(50, (1.25 * Pattern.curve(this.ends.emergency, r).v) / TractionComputer.Rate));
+    if (end !== this.rated) this.guard.v.end = this.rated = end;
+    // One moved past the car in the middle of a run has not been come to.
+    if (this.io) Object.assign(this.io, { UT: false, DT: false });
   }
   // The variables that go into the pattern, in meters and seconds.
   rates(top) {
@@ -435,9 +442,10 @@ class TractionComputer extends Computer {
   check(dt, io) {
     super.check(dt, io);
     const { v, guard, pattern: p } = this, f = TractionComputer.Rate, real = guard.speed, asked = (this.driving * p.v) / f;
-    // Faster than it should ever go, or not as fast as it was told. With no
-    // holes counted at all, that is for the safety processor to say.
-    if (this.just('over', !this.hand && Math.abs(real) > (v.over / 100) * v.top && Math.abs(real) > 40, dt, 0.05)) this.fail('Overspeed');
+    // Faster than it should ever go, or than it is still being told to when that
+    // has just been lowered, or not as fast as it was told. With no holes counted
+    // at all, that is for the safety processor to say.
+    if (this.just('over', !this.hand && Math.abs(real) > (v.over / 100) * Math.max(v.top, p.v / f) && Math.abs(real) > 40, dt, 0.05)) this.fail('Overspeed');
     if (this.just('tracking', this.phase === 'run' && this.unread < Tape.Inch && Math.abs(real - asked) > Math.max(30, 0.25 * v.top), dt, 0.4)) this.fail('Velocity Tracking');
     if (this.just('overload', !io.OL, dt, 0.01)) this.fail('Motor Overload');
   }

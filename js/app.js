@@ -51,17 +51,20 @@
 
   // Drawn as sharply as the screen shows, until that proves too much.
   let sharpen = () => {};
+  const frames = new Frames(tick);
 
   const canvas = $('scene'), overlay = $('labels');
   let renderer, building, camera;
-  // Each elevator has a building for each kind of doors, built when first
-  // wanted.
-  const buildings = new Map();
+  // Each elevator has a building for each kind of doors, built when wanted. The
+  // last few are kept, since every one takes up a good deal of memory.
+  const buildings = new Map(), Keep = 4;
   const setBuilding = () => {
     const kind = lift.car.entrance, name = `${desk.id} ${kind.key}`;
     if (building?.name === name) return;
-    if (!buildings.has(name)) buildings.set(name, Object.assign(desk.build(kind), { name }));
-    building = buildings.get(name);
+    building = buildings.get(name) || Object.assign(desk.build(kind), { name });
+    buildings.delete(name);
+    buildings.set(name, building);
+    if (buildings.size > Keep) buildings.delete(buildings.keys().next().value);
     renderer.room = building.light;
     if (camera) camera.building = building;
   };
@@ -71,7 +74,7 @@
     $('broken').hidden = false;
   };
   try {
-    renderer = new Renderer(canvas);
+    renderer = new ViewRenderer(canvas);
   } catch (error) {
     broken(error);
   }
@@ -86,17 +89,20 @@
   // ---- The panel beside it. ----
 
   // Whatever the page shows of the elevator, each written only when it
-  // changes.
-  let live = [];
-  const bind = (read, write) => {
-    let last;
+  // changes. What is on one of the panel's pages, as where it stands says, is
+  // left alone while another is open.
+  let live = [], untold = Infinity;  // how long since it was all looked over
+  const bind = (read, write, where = null) => {
+    let last, page;
     live.push(() => {
+      if (page === undefined) page = where?.closest('.page') || null;
+      if (page?.hidden) return;
       const v = read();
       if (v !== last) write((last = v));
     });
   };
   const text = (source, element) => {
-    if (typeof source === 'function') bind(source, (v) => { element.textContent = v; });
+    if (typeof source === 'function') bind(source, (v) => { element.textContent = v; }, element);
     else element.textContent = source;
     return element;
   };
@@ -112,9 +118,9 @@
       e.preventDefault();
       set(Math.min(hi, Math.max(lo, get() + way * (e.shiftKey ? fine : step))));
     });
-    bind(() => Math.round((get() - lo) / (hi - lo) * 1000), () => { input.value = get(); });
+    bind(() => Math.round((get() - lo) / (hi - lo) * 1000), () => { input.value = get(); }, input);
     const value = text(() => shown(get()), make('output', { htmlFor: input.id }));
-    bind(() => value.textContent, (v) => input.setAttribute('aria-valuetext', v));
+    bind(() => value.textContent, (v) => input.setAttribute('aria-valuetext', v), input);
     return make('div', { className: 'slider' }, make('label', { htmlFor: input.id }, ...[label].flat()), value,
                 ends ? make('div', { className: 'ends' }, make('span', { textContent: ends[0], ariaHidden: 'true' }), input, make('span', { textContent: ends[1], ariaHidden: 'true' })) : input,
                 ...(hint ? [make('span', { className: 'hint' }, key(hint), ' more, ', key(`Shift+${hint}`), ' less')] : []));
@@ -190,6 +196,7 @@
   }
   bind(() => !!camera?.riding, (on) => $('ride').setAttribute('aria-pressed', on));
   bind(() => (lift.paused ? 'Paused' : lift.slow ? 'Slow motion' : ''), (v) => { $('pace').textContent = v; });
+  bind(() => (camera?.zoomed ? 'Drag to turn · right-drag to slide · scroll to zoom · double-click for the whole elevator' : desk.hint), (v) => { $('hint').textContent = v; });
   const always = live;
   function fill() {
     live = [...always];
@@ -242,13 +249,13 @@
     for (const [where, rows] of Object.entries(desk.readings))
       for (const [label, value, warn] of rows) {
         const dd = text(value, make('dd'));
-        if (warn) bind(() => !!warn(), (on) => dd.classList.toggle('warn', on));
+        if (warn) bind(() => !!warn(), (on) => dd.classList.toggle('warn', on), dd);
         $(`${where}-readings`).append(make('div', {}, make('dt', { textContent: label }), dd));
       }
     for (const [where, rows] of Object.entries(desk.switches))
       for (const [label, hint, read, write] of rows) {
         const box = make('input', { type: 'checkbox', role: 'switch', onchange: () => write(box.checked) });
-        bind(() => !!read(), (on) => { box.checked = on; });
+        bind(() => !!read(), (on) => { box.checked = on; }, box);
         $(`${where}-switches`).append(make('label', { className: 'switch' }, box, make('span', { textContent: label }), key(hint)));
       }
 
@@ -275,9 +282,9 @@
       for (const r of row) {
         const b = make('button', { type: 'button', textContent: r.name, title: r.title, onclick: () => force(r) });
         b.onpointerenter = b.onfocus = () => { shownRelay = r; refresh(); };
-        bind(() => r.in, (on) => b.classList.toggle('in', on));
-        bind(() => r.forced, (how) => { if (how) b.dataset.forced = how; else delete b.dataset.forced; });
-        bind(() => `${r.name}, ${r.title}: ${r.in ? 'in' : 'out'}${r.forced ? `, held ${r.forced}` : ''}`, (v) => b.setAttribute('aria-label', v));
+        bind(() => r.in, (on) => b.classList.toggle('in', on), b);
+        bind(() => r.forced, (how) => { if (how) b.dataset.forced = how; else delete b.dataset.forced; }, b);
+        bind(() => `${r.name}, ${r.title}: ${r.in ? 'in' : 'out'}${r.forced ? `, held ${r.forced}` : ''}`, (v) => b.setAttribute('aria-label', v), b);
         line.append(b);
       }
       $('relays').append(line);
@@ -365,6 +372,8 @@
         $(`page-${pageOf(tab)}`).hidden = !on;
       }
       kept.set('page', page);
+      untold = Infinity;
+      refresh();
       // Where the whole panel scrolls, or the window with it, to the page's top.
       const past = $('tabs').getBoundingClientRect().bottom - $(`page-${page}`).getBoundingClientRect().top;
       if (past > 1) for (const e of [$('panel'), document.scrollingElement]) e.scrollTop -= past;
@@ -468,7 +477,7 @@
       if (!e.repeat) lift.press(desk.shifted[e.code]);
     } else if (hands[k]) {
       if (k.startsWith('arrow') && !(lift.contacts.IN || lift.contacts.AC)) return;
-      if (!e.repeat) lift.hold((holding[k] = hands[k]()), true);
+      if (!e.repeat) lift.hold((holding[e.code] = hands[k]()), true);
     } else if (commands[k]) {
       if (!e.repeat || Repeats.has(k)) commands[k](e);
     } else {
@@ -477,15 +486,16 @@
     e.preventDefault();
   });
   document.addEventListener('keyup', (e) => {
-    const k = e.key.toLowerCase();
-    if (holding[k]) { lift.hold(holding[k], false); delete holding[k]; }
+    // By where the key is: with Shift down by then it may type something else.
+    const { code } = e;
+    if (holding[code]) { lift.hold(holding[code], false); delete holding[code]; }
   });
   addEventListener('blur', () => lift.release());
 
   // ---- The view: drag to turn it, scroll to zoom toward the pointer. ----
 
   let ratio = 1, width = 0, height = 0, sharpness = 1;
-  let keepUp = () => {};
+  let labeled = null;  // the labels as they were last drawn
   const zoomBy = (factor) => { camera?.zoom(factor, camera.goal.target); refresh(); };
   if (renderer) {
     const fitView = () => {
@@ -497,27 +507,22 @@
         e.width = Math.round(width * scale);
         e.height = Math.round(height * scale);
       }
-      camera.resize(width / height, ($('bar').offsetTop + $('bar').offsetHeight) / height, building.frame);
+      labeled = null;
+      const under = $('bar').offsetTop + $('bar').offsetHeight;
+      $('pace').style.top = `${under + 4}px`;
+      camera.resize(width / height, under / height, building.frame);
       refresh();
     };
     new ResizeObserver(fitView).observe(canvas);
-    // Where drawing can't keep up, it is drawn less sharply. (A page out of
-    // sight runs far slower still, which is no sign of that.)
-    let late = 0, seen = 0;
-    keepUp = (seconds) => {
-      if (seconds > 0.1) return;
-      ++seen;
-      late += seconds > 0.027;
-      if (seen < 45) return;
-      if (late > 30 && ratio * sharpness > 0.75) {
-        sharpness *= 0.8;
-        fitView();
-      }
-      late = seen = 0;
+    // Where drawing can't keep up, it is drawn less sharply.
+    frames.behind = () => {
+      if (ratio * sharpness <= 0.75) return;
+      sharpness *= 0.8;
+      fitView();
     };
     // With no shadows to draw it may keep up after all.
     sharpen = () => {
-      late = seen = 0;
+      frames.settle();
       if (show.shadows || sharpness === 1) return;
       sharpness = 1;
       fitView();
@@ -603,32 +608,33 @@
       labels: { text: get('--ink'), halo: get('--halo'), car: get('--blue'), made: get('--green'), open: get('--red') },
     };
     swatch.remove();
+    labeled = null;
   };
 
-  let due = 0, last = 0, moving = false;
-  function refresh() {
-    if (!due) {
-      last = performance.now();
-      due = requestAnimationFrame(tick);
-    }
-  }
-  function tick(now) {
-    due = 0;
-    const seconds = Math.max(0, (now - last) / 1000);
-    last = now;
+  // In the corner: which build this is, and how many times a second it is
+  // drawn. With nothing moving it isn't.
+  $('version').textContent = `v${Version.number} build ${Version.build}`;
+  frames.told = (rate) => { $('fps').textContent = rate ? `${Math.round(rate)} fps` : 'idle'; };
+
+  function refresh() { frames.refresh(); }
+  function tick(seconds) {
     lift.frame(seconds);
     camera?.follow(lift);
-    const easing = camera ? camera.ease(Math.min(seconds, 0.05)) : false;
-    paint();
+    const easing = camera ? camera.ease(Math.min(seconds, 0.05)) : false, more = lift.running || easing;
+    paint(more ? seconds : Infinity);
     hear();
-    if (moving) keepUp(seconds);
-    moving = lift.running || easing;
-    if (moving) due = requestAnimationFrame(tick);
+    return more;
   }
 
-  function paint() {
-    // One that fails is reported, and leaves the rest of it running.
-    for (const update of live) { try { update(); } catch (error) { reportError(error); } }
+  // The panel is brought up to date thirty times a second while there is more to
+  // come, which is as fast as anyone reads it, and whenever there is not.
+  function paint(seconds = Infinity) {
+    untold += seconds;
+    if (untold > 0.03) {
+      untold = 0;
+      // One that fails is reported, and leaves the rest of it running.
+      for (const update of live) { try { update(); } catch (error) { reportError(error); } }
+    }
     if (!camera || !width) return;
     setBuilding();
     building.pose(lift, { ...show, eye: camera.eye, camera });
@@ -638,9 +644,12 @@
       const q = Matrix.apply(view, p);
       return q[3] > 0 ? [((q[0] / q[3] + 1) / 2) * width, ((1 - q[1] / q[3]) / 2) * height] : null;
     };
-    drawLabels(overlay.getContext('2d'), show.labels ? building.labelsFor(lift, camera, show) : [], project, { width, height, ratio, colors: theme.labels });
-    $('hint').textContent = camera.zoomed ? 'Drag to turn · right-drag to slide · scroll to zoom · double-click for the whole elevator'
-                                          : desk.hint;
+    // The labels again only where one has moved by enough to see.
+    const labels = show.labels ? building.labelsFor(lift, camera, show) : [];
+    const as = labels.map(({ text, tone, at }) => `${text} ${tone} ${project(at)?.map((v) => Math.round(4 * v))}`).join('|');
+    if (as === labeled) return;
+    labeled = as;
+    drawLabels(overlay.getContext('2d'), labels, project, { width, height, ratio, colors: theme.labels });
   }
 
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { readTheme(); refresh(); });

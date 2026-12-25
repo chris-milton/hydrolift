@@ -48,16 +48,17 @@ const Hydraulics = (() => {
   // with a bypass in the valve to suit. Each has its motor's horsepower and rated
   // current, what the pump gives each turn, what slips back past its screws at
   // 200 psi in oil of 100 SSU (20.6 cSt), the bypass wide open and how quickly
-  // its piston opens it, in so much of its way a second, and how heavy the pump
-  // and motor are to turn, to drag through the oil and to hold by their belts.
+  // its piston opens it, in so much of its way a second, how many times the
+  // smaller one's relief it has, and how heavy the pump and motor are to turn, to
+  // drag through the oil and to hold by their belts.
   //
   // The smaller pump is IMO's dry 3D-250, by its table. The larger one is worked
   // out here, for the car to go up at 200 fpm. From that speed a full car would
   // slow down in much less room than an empty one, so its valve's transition is
   // compensated: it takes the same time whatever the pressure.
   const Units = {
-    standard: { hp: 30, fpm: 100, current: 40, torque: 1, pump: 0.0603 * Gallon, slip: 16.8 * Gpm, bypass: 3.5e-4, opening: 0.62, compensated: false, pumpInertia: 0.02, motorInertia: 0.33, drag: 0.0011, grip: 260, loose: 62 },
-    large: { hp: 60, fpm: 200, current: 77, torque: 2, pump: 0.11 * Gallon, slip: 26 * Gpm, bypass: 7e-4, opening: 0.42, compensated: true, pumpInertia: 0.05, motorInertia: 0.72, drag: 0.0019, grip: 540, loose: 129 },
+    standard: { hp: 30, fpm: 100, current: 40, torque: 1, pump: 0.0603 * Gallon, slip: 16.8 * Gpm, bypass: 3.5e-4, relief: 1, opening: 0.62, compensated: false, pumpInertia: 0.02, motorInertia: 0.33, drag: 0.0011, grip: 260, loose: 62 },
+    large: { hp: 60, fpm: 200, current: 77, torque: 2, pump: 0.11 * Gallon, slip: 26 * Gpm, bypass: 7e-4, relief: 2, opening: 0.42, compensated: true, pumpInertia: 0.05, motorInertia: 0.72, drag: 0.0019, grip: 540, loose: 129 },
   };
   const SlipPressure = 200 * Psi, SlipViscosity = 20.6;
   // Belted up from the motor's 1,750 rpm to 2,340 or so.
@@ -191,6 +192,16 @@ const Hydraulics = (() => {
         this.line = this.jack;
       }
     }
+    // The car stood at a height, the oil it does without back in the tank, and
+    // what the pump still gives going round by the bypass.
+    put(h) {
+      this.inTank += Area * (this.h - h);
+      this.h = h;
+      this.v = this.a = 0;
+      this.down = this.upFlow = this.downFlow = this.lineFlow = 0;
+      this.bypass = 1;
+      this.jack = this.line = this.resting();
+    }
 
     configure(settings) {
       const tank = this.settings.tank;
@@ -206,7 +217,7 @@ const Hydraulics = (() => {
     get cylinderOil() { return CylinderArea * (Head - this.cylinderFoot) - Area * this.immersed; }
     get viscosity() { return viscosityAt(this.temperature); }
     get oilLevel() { return this.inTank / TankArea; }  // in the tank, over its floor
-    get relief() { return (375 + 55 * (3 - this.turns.RELIEF)) * Psi; }
+    get relief() { return (355 + 55 * (3 - this.turns.RELIEF)) * Psi; }
     get motorSpeed() { return this.motor; }
 
     // What air there is among the oil in the pipe and the jack, let up to the
@@ -262,7 +273,7 @@ const Hydraulics = (() => {
       const sweep = max(0, (unit.pump * this.shaft) / (2 * PI)), drawn = sweep * this.draw(dt);
       const slipFlow = (p) => unit.slip * sqrt((max(0, p) / SlipPressure) * (SlipViscosity / nu));
       const bypassArea = unit.bypass * clamp(1 + 0.13 * (turns.BPS - 3), 0.1, 2) * this.bypass;
-      const reliefFlow = (p) => max(0, p - this.relief) * (150 * Gpm / (40 * Psi));
+      const reliefFlow = (p) => max(0, p - this.relief) * unit.relief * (150 * Gpm / (40 * Psi));
       const kappa = (dt * this.stiffness(this.line)) / PipeVolume;
       const out = through(DownArea * this.down, this.line) + (manual ? through(ManualArea, this.line) : 0)
                   + through(5e-7 * s.seat, this.line) + (s.check && this.pump < this.line ? through(1.1e-4, this.line - this.pump) : 0);

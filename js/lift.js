@@ -89,18 +89,22 @@ const Lift = (() => {
         [s.burst, 'pipe burst'], [y.tripped, 'rupture valve shut'], [s.belts, 'belts loose'], [s.check, 'check valve held open'],
         ...Object.entries(s.coils).map(([name, open]) => [open, `${name} coil open`]),
         [s.packing > 0, 'packing leaking'], [s.seat > 0, 'down valve leaking'], [s.ground > 0, 'cylinder leaking'],
-        [y.lost + y.inCan > 0.05 * H.Gallon, 'oil lost'], [y.airy > 0.005, 'air in the jack'], [c.LO, 'locked out on low oil'], [this.overload, 'motor overload tripped'],
+        [y.lost + y.inCan > 0.05 * H.Gallon, 'oil lost'], [y.airy > 0.005, 'air in the jack'], [c.LO, 'locked out on low oil'], [this.overload, 'motor overload tripped'], [this.past, 'past the final limit'],
         [doors.debris, 'grit in the sills'], [doors.stickyLock, 'lock pivots gummed up'],
         ...this.controller.forced.map((r) => [true, `${r.name} relay ${r.forced === 'in' ? 'held in' : 'blocked out'}`]),
       ].filter(([wrong]) => wrong).map(([, name]) => name);
     }
-    // All of it put right with the car where it is, and its load, its oil's
-    // warmth, the valve's adjusters and the way it is run left alone.
+    // Up past the top final limit, where only its manual lowering would move it.
+    get past() { return this.hydraulics.h >= this.top + FinalLimit; }
+    // All of it put right with the car where it is, unless that is past the final
+    // limit, and its load, its oil's warmth, the valve's adjusters and the way it
+    // is run left alone.
     clearFaults() {
       const { debris, stickyLock } = Mechanism.defaults();
       this.hydraulics.mend();
+      if (this.past) this.hydraulics.put(this.top);
       this.overload = false;
-      for (const r of this.controller.relays) r.forced = '';
+      this.controller.free();
       this.configureDoors({ ...this.car.settings, debris, stickyLock });
       if (this.contacts.LO) this.press('reset');
       const { LT } = this.controller.by;

@@ -14,7 +14,9 @@ All of them have working doors at every landing. The switches at the top of the 
 
 Open `elevator-sim.html` in a browser. It is the whole thing in one file: nothing to install, no web server and no network, and it can be copied anywhere by itself. It needs WebGL 2, which current browsers have.
 
-`index.html` is the same page in separate files, for working on. It opens from disk too. `python bin/build.py` puts them together again after a change.
+In the corner under the picture are the version and build, and how many times a second it is being drawn: *idle* while nothing moves. Where the computer can’t keep up, the picture gets less sharp by itself. A smaller window is quicker to draw, and so is one without shadows.
+
+`index.html` is the same page in separate files, for working on. It opens from disk too. `python bin/build.py` puts them together again after a change, and gives the file the next build number.
 
 The doors are those of [elevatordoors-web](https://github.com/chris-milton/elevatordoors-web), which is a submodule here, in `doors`. Clone with it:
 
@@ -66,7 +68,7 @@ With a microprocessor, `;` looks at the hydraulic one's computer. On the tractio
 
 ## The hydraulic elevator
 
-- **The power unit:** a 30 hp motor started in star and run in delta, V-belts that slip when they are loose, and a screw pump under the tank whose delivery falls with pressure and thin oil. It takes the car up at about 100 fpm. The other size, 60 hp with a pump to match and a larger bypass in the valve, takes it up at up to 200. The valve lowers the car at the same speed with either.
+- **The power unit:** a 30 hp motor started in star and run in delta, V-belts that slip when they are loose, and a screw pump under the tank whose delivery falls with pressure and thin oil. It takes the car up at about 100 fpm. The other size, 60 hp with a pump to match and a larger bypass and relief in the valve, takes it up at up to 200. The valve lowers the car at the same speed with either.
 - **The valve,** after Maxton's UC4: a bypass piston and a down piston, each moved by pilot oil through its adjusters and four solenoids, with a check valve and a relief. All eleven adjusters turn, and the last run is measured the way one would to set them.
 - **The oil:** a stiff spring in the pipe and the cylinder, thick when cold and thin when warm. It is warmed by its own throttling, and every gallon is accounted for. With the tank low the pump draws air along with it, and the car lurches and bounces on whatever comes through; the air that goes on into the jack leaves it springy until it has come back out or been bled.
 - **The jack:** one 5 1/2 in. plunger, its packing's friction, its stop ring, and the buffers in the pit.
@@ -85,7 +87,7 @@ With a microprocessor, `;` looks at the hydraulic one's computer. On the tractio
   - **The screw drive** counts them too, by longer vanes. At each a motor turns a lead screw until its carriage has gone a floor along, in about a quarter of a second, where two cams push that floor's contacts over.
   - **The pie plate** is turned by the car itself, by a steel tape from it, so it always knows where the car is, and there is no vane in the hoistway. A crosshead climbs its shaft as a small copy of the car. Brushes on it, ahead of the car, find the calls and slow it down. A ring of sprung fingers hangs from it on a magnet, which holds it up clear of every floor's plate until the car comes to the one where it is to stop. There the ring drops, and the plate, pushing up some of the fingers and not others, levels the car. Stopped between floors it goes down to the next one.
 - **The controller:** 61 relays for four floors, or 59 with the pie plate, and four more for each floor over that, eight contactors and the stepper's two magnets or the screw drive's two contactors, answering calls in the order the car comes to them, up and then down. Any relay can be blocked out or held in by hand.
-- **Safety:** a governor whose switch opens and whose jaws then grip its rope, wedges that stop the car on its rails, oil buffers, and terminal slowdowns and limits. Getting out of it by hand works too: reset the governor, wind the car up off its safeties, and reset the switch under it.
+- **Safety:** a governor whose switch opens and whose jaws then grip its rope, wedges that stop the car on its rails, oil buffers, and terminal slowdowns and limits. Getting out of it by hand works too: reset the governor, wind the car up off its safeties, and reset the switch under it. A switch at the handwheel opens the safety string while it is in use, so that the controller doesn’t level the car straight back.
 - **Faults:** parted ropes, a stuck brake, open brake, motor and generator fields, an open suicide circuit, a stepper's worn pawl, a ring that is stuck up or dropped for good, a dirty finger, a screw that does not turn or a notching switch that sticks, worn ropes that let the car bounce, worn grooves and oily brake linings, besides those of the doors.
 - **Adjusting:** the full speed, from 100 to 300 fpm, with the slowdown vanes or brushes and the terminal switches moved to suit it, the two leveling speeds, the acceleration, the slowdown, the series field and the brake, with the last run measured to set them by. *Power after the brake* sets how far the car drifts as its brake lifts, before the motor takes it: up when empty, down when full.
 
@@ -148,7 +150,8 @@ It is no guide to adjusting a real elevator.
 | `js/tractionbuilding.js`, `js/tractionroom.js` | the traction one's drawing |
 | `js/pieces.js`, `js/piedrawing.js`, `js/screwdrawing.js` | the drawing of the pie plate and the screw drive |
 | `js/displays.js`, `js/computercabinet.js`, `js/tapedrawing.js` | the drawing of the displays, the computer's boards and the drive, and the tape |
-| `js/viewer.js` | where it is seen from |
+| `js/viewer.js`, `js/viewrenderer.js` | where it is seen from, and how a whole building is drawn quickly |
+| `js/frames.js`, `js/version.js` | when it is drawn, and which build it is |
 | `js/desk.js` | the panel's readings and controls that both have |
 | `js/hydraulicdesk.js`, `js/tractiondesk.js` | those of each |
 | `js/computerdesk.js`, `js/toolview.js` | what is added with a computer, and the tools on the page |

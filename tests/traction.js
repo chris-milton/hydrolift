@@ -309,6 +309,49 @@ const SelectorRuns = ({ test, once, check, selector }) => {
     go(lift, 2);
   });
 
+  for (const [name, make] of [...['stepper', 'pie', 'screw'].map((s) => [s, () => new TractionLift('center', 4, s)]), ['computer', () => new TractionComputerLift('center', 4)]])
+    once(`Traction: the handwheel winds the car either way from a landing in service, and it goes back into service, ${name}`, () => {
+      const least = [];
+      for (const load of [0, 2500]) for (const way of [1, -1]) {
+        const lift = make();
+        lift.works.configure({ load: load * Pound });
+        lift.reset();
+        lift.press('car2');
+        until(lift, 'the second floor, its doors shut', (l) => l.near === 1 && still(l) && l.control.state === 'closed' && l.works.time > 8, 90);
+        const from = lift.h, what = way > 0 ? 'windUp' : 'windDown';
+        lift.hold(what, true);
+        let fought = 0;
+        for (let k = 0; k < 10000; ++k) { lift.step(1e-3); fought += lift.contacts.BK; }
+        const gone = way * (lift.h - from);
+        least.push(gone);
+        check(gone > 0.45 && !fought, `${gone.toFixed(2)} m ${what} with ${load} lb, the machine run for ${fought} ms`);
+        check(/^Being wound/.test(lift.status[0]) && !lift.contacts.SAF, lift.status[0]);
+        lift.release();
+        lift.advance(3);
+        check(lift.contacts.SAF && !lift.faults.length, `then ${lift.faults}`);
+        lift.press('car3');
+        until(lift, 'the third floor', (l) => l.near === 2 && l.control.state === 'open' && still(l), 120);
+      }
+      return `at least ${Math.min(...least).toFixed(2)} m in 10 s`;
+    });
+
+  once('Traction: hands take hold of the machine only once it stops', () => {
+    for (const lift of [new TractionLift('center', 4), new TractionComputerLift('center', 4)]) {
+      lift.press('car3');
+      until(lift, 'it to be under way', (l) => l.works.v > 0.5);
+      for (const what of ['windDown', 'lever']) {
+        lift.hold(what, true);
+        lift.advance(0.5);
+        check(lift.contacts.SAF && lift.works.v > 0.5 && !/wound/.test(lift.status[0]), `${what}: ${lift.status[0]}`);
+        lift.release();
+      }
+      lift.hold('windDown', true);
+      until(lift, 'the third floor', (l) => Math.abs(l.h - l.floors[2]) < 0.05 && !l.contacts.BK, 60);
+      lift.advance(8);
+      check(lift.manned && lift.h < lift.floors[2] - 0.3, `at ${lift.h - lift.floors[2]}`);
+    }
+  });
+
   test('Traction: an open field or a lost supply each stop it, and mended it goes on', () => {
     for (const fault of ['motorField', 'power']) {
       const lift = speeding({ load: 600 }), from = lift.h;
@@ -643,6 +686,28 @@ const SelectorRuns = ({ test, once, check, selector }) => {
     arrive(lift, 1);
     for (const wear of [1, 0.4, 0]) { const { h } = lift; lift.configure({ wear }); lift.advance(0.5); check(Math.abs(lift.h - h) < 0.1 * Inch, `moved ${inches(lift.h - h)}`); }
     return `swings ${inches(worn.swing)} after a stop, against ${inches(fresh.swing)}`;
+  });
+
+  test('Traction: its speed and slowdown changed in the middle of a run, it keeps its count and stops at the floor', () => {
+    for (const [name, from, to] of [['full', 100, 300], ['full', 300, 100], ['slow', T.Adjusters.slow.least, T.Adjusters.slow.most], ['slow', T.Adjusters.slow.most, T.Adjusters.slow.least]])
+      for (const short of [2.6, 1.6, 0.9, 0.4]) {
+        const lift = start({ load: 1125 }), told = `${name} from ${from} to ${to}, ${short} m short`;
+        lift.adjust(name, from);
+        const { slowdown } = lift.works;
+        lift.press('car3');
+        until(lift, 'it to come near', (l) => l.h > Floors[2] - short);
+        lift.adjust(name, to);
+        lift.advance(0.1);
+        check(lift.works.slowdown === slowdown, `${told}: a vane moved by the car`);
+        arrive(lift, 2);
+        check(level(lift, 2) && lift.faults.length === 0, `${told}: ${inches(lift.h - Floors[2])} off, ${lift.faults}`);
+        rest(lift);
+        check(lift.works.slowdown !== slowdown, `${told}: the vanes are where they were`);
+        lift.adjust('slow', 1);
+        const t = go(lift, 0);
+        if (name === 'full') check(Math.abs(t.top - to * Fpm) < 0.12 * to * Fpm, `${told}: then ${fpm(t.top)}`);
+        check(level(lift, 0) && lift.faults.length === 0, `${told}: back again, ${lift.faults}`);
+      }
   });
 
   test('Traction: its adjusters do what they say', () => {

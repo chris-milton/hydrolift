@@ -77,6 +77,7 @@ const TractionLift = (() => {
       this.wasLevel = true;
       this.relevels = 0;
       this.freed = 0;     // how long the brake has been off the drum, and fed
+      this.manned = false;  // hands are on the machine
       this.strained = 0;  // since when it has been driven, its brake off, and not moved
       this.apply();
       // The relays that stand in with the car at rest pull in before anyone
@@ -106,6 +107,7 @@ const TractionLift = (() => {
     adjust(name, value) {
       const { least, most } = T.Adjusters[name];
       this.works.adjusted[name] = clamp(value, least, most);
+      this.rehang();
       this.apply();
       this.wake();
     }
@@ -135,12 +137,20 @@ const TractionLift = (() => {
       const { debris, stickyLock } = Mechanism.defaults();
       this.works.mend();
       this.overload = false;
-      for (const r of this.controller.relays) r.forced = '';
+      this.controller.free();
       this.configureDoors({ ...this.car.settings, debris, stickyLock });
       // The selector put where the car is, if it is anywhere.
       if (abs(this.h - this.floors[this.near]) < LevelReach) this.selector.place(this.near);
       this.selector.lost = false;
       this.wake();
+    }
+
+    // Whatever is set to suit its speed is moved only between runs. Moved past the
+    // car in the middle of one, a vane would notch the selector twice or not at
+    // all, or slow the car too late.
+    rehang() {
+      const { U, D, RN } = this.contacts, { adjusted: a, placed } = this.works;
+      if (!U && !D && !RN && (a.full !== placed.full || a.slow !== placed.slow)) this.works.place();
     }
 
     // The switches on the car, as they pass the vanes in the hoistway.
@@ -170,7 +180,7 @@ const TractionLift = (() => {
       return {
         ...calls,
         power: s.power,
-        stops: !s.carStop && !s.topStop && !s.pitStop, topFinal: h < top + FinalLimit, bottomFinal: h > -FinalLimit,
+        stops: !s.carStop && !s.topStop && !s.pitStop, wheel: !this.manned, topFinal: h < top + FinalLimit, bottomFinal: h > -FinalLimit,
         governor: !y.governorOpen, plank: !y.plank, overload: this.overload,
         interlocks: locked.every(Boolean), gate: this.car.gateSwitch,
         ready: y.setReady > 0.9 && y.set > 0.93 * T.SetSpeed, field: y.fieldProved, lifted: y.brakeLifted,
@@ -194,20 +204,31 @@ const TractionLift = (() => {
     step(dt) {
       const { works: y, controller, settings: s } = this, c = controller.contacts, a = y.adjusted;
       this.tire(dt);
+      this.rehang();
       this.seen = this.switches();
       controller.step(dt, this.seen);
       if (y.heat > 1.6) this.overload = true;
       else if (this.overload && y.heat < 0.6) this.overload = false;
-      const { notch, way } = controller, wind = this.held.windUp ? 1 : this.held.windDown ? -1 : 0;
+      const { notch, way } = controller;
       this.freed = c.BK && y.brakeLifted ? this.freed + dt : 0;
-      this.field = way * Fpm * (notch === -2 ? a.land : notch === -1 ? a.level : a.full * TractionController.Steps[notch]);
-      const hands = !c.BK && !c.P;
-      y.step(dt, { set: s.power ? controller.motor : 'off', speed: this.field, loop: c.P, field: c.FF, brake: c.BK, suicide: !c.U && !c.D,
-                   release: hands && !!this.held.lever, wind: hands ? wind : 0 });
+      // No faster than the vanes are set for, if it was turned up during this run.
+      this.field = way * Fpm * (notch === -2 ? a.land : notch === -1 ? a.level : min(a.full, y.placed.full) * TractionController.Steps[notch]);
+      y.step(dt, { set: s.power ? controller.motor : 'off', speed: this.field, loop: c.P, field: c.FF, brake: c.BK, suicide: !c.U && !c.D, ...this.byHand(c.BK || c.P) });
       this.selector.step(dt, this);
       this.board(dt);
       this.stepDoors(dt, s.power);
       this.watch();
+    }
+
+    // What hands are doing at the machine, on its brake's lever or its wheel.
+    // They take hold once it is let go. There is a switch there that opens the
+    // safety string for as long as they do, or the controller would level the
+    // car straight back to the floor.
+    byHand(driven) {
+      const { windUp, windDown, lever } = this.held;
+      this.manned = !!(windUp || windDown || lever) && (this.manned || !driven);
+      const may = this.manned && !driven;
+      return { release: may && !!lever, wind: may ? !!windUp - !!windDown : 0 };
     }
 
     // What the car's floor indicator shows: the selector's floor, right or not.
@@ -262,8 +283,8 @@ const TractionLift = (() => {
       if (y.settings.ropes && y.v < -0.3) return [y.wedges ? 'The safeties are stopping it' : 'Falling: the ropes have parted', 'bad'];
       if (y.carBufferForce > 1500) return ['Down on the car’s buffer', 'bad'];
       if (y.wedges) return ['Held by the safeties', 'bad'];
-      if (moving && speed > 1.2 * y.adjusted.full * Fpm) return [`Running away ${way}`, 'bad'];
-      if (this.held.windUp || this.held.windDown) return [moving ? `Being wound ${way} by hand` : 'On the handwheel', 'busy'];
+      if (moving && speed > 1.2 * max(y.adjusted.full, y.placed.full) * Fpm) return [`Running away ${way}`, 'bad'];
+      if (this.manned && (this.held.windUp || this.held.windDown)) return [moving ? `Being wound ${way} by hand` : 'On the handwheel', 'busy'];
       if (!s.power) return [moving ? 'Moving, no power' : `No power, ${where}`, 'bad'];
       if (y.jaws || y.governorOpen) return ['Governor tripped', 'bad'];
       if (!c.SAF) return [`${moving ? 'Stopping' : 'Stopped'}, ${where}`, 'bad'];

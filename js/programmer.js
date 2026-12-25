@@ -80,7 +80,6 @@ class Display {
 // The computer's own.
 class Programmer {
   static Name = 'Elevator Sim';
-  static Version = '1.0';
 
   constructor(lift) {
     this.lift = lift;
@@ -136,7 +135,7 @@ class Programmer {
       { text: 'Adjustable Variables', pick: () => this.adjusting() },
       { text: 'Date and Time', pick: () => this.date() },
       { text: 'Elevator Setup', pick: () => this.setup() },
-      { text: 'Software Version', pick: () => this.open(() => [{ text: `${Programmer.Name} ${this.lift.drive ? 'Traction' : 'Hydro'}` }, { text: `Version ${Programmer.Version}, ${this.computer.floors} Stops` }], { read: true }) },
+      { text: 'Software Version', pick: () => this.open(() => [{ text: `${Programmer.Name} ${this.lift.drive ? 'Traction' : 'Hydro'}` }, { text: `Version ${Version.number}, ${this.computer.floors} Stops` }], { read: true }) },
     ]);
   }
 

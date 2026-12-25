@@ -446,6 +446,91 @@ function ComputerTests({ test, check }) {
     return `${seen.size} numbers`;
   });
 
+  test('Traction computer: its speed changed in the middle of a run, it stops at the floor with nothing in its log', () => {
+    for (const [from, to] of [[100, 300], [300, 100], [200, 300]])
+      for (const way of [1, -1]) for (const short of [3, 1.9, 1, 0.4]) {
+        const lift = start(TractionComputerLift, { load: 500 }), told = `${from} to ${to} fpm, ${short} m short going ${way > 0 ? 'up' : 'down'}`;
+        lift.change('top', from);
+        if (way < 0) { go(lift, 3); until(lift, 'the doors to shut', (l) => l.sim.doorsProved); }
+        const floor = way > 0 ? 3 : 0;
+        lift.press(`car${floor + 1}`);
+        until(lift, 'it to come near', (l) => way * (l.floors[floor] - l.h) < short);
+        lift.change('top', to);
+        until(lift, 'the floor', there(floor), 30);
+        check(!faults(lift).length && !lift.faults.length, `${told}: ${[...faults(lift), ...lift.faults]}`);
+      }
+  });
+
+  test('Slowing in a hurry it never speeds up on the way, and is down to nothing at the floor', () => {
+    const lift = start(TractionComputerLift), { controller: c } = lift;
+    for (const top of [100, 200, 300]) {
+      lift.change('top', top);
+      const r = c.rates(top);
+      for (const far of [1, 0.8, 0.5]) {
+        const p = new Pattern();
+        Object.assign(p, { v: r.top, state: 'slowing', hurry: true });
+        let left = far * c.ends.slow, t = 0;
+        for (let was = p.v; p.step(1e-3, left, r); was = p.v) {
+          check(p.v <= was + 1e-9, `at ${top} fpm it went from ${was} to ${p.v} m/s, ${left} m short`);
+          left -= p.v * 1e-3;
+          check((t += 1e-3) < 20 && left > -0.3, `at ${top} fpm, from ${far}: ${left} m short after ${t} s`);
+        }
+        check(far < 0.8 || Math.abs(left) < 0.02, `at ${top} fpm, from ${far}, it stops ${left} m short`);
+      }
+    }
+  });
+
+  test('The safety processor keeps a speed set by hand until the one worked out for it changes', () => {
+    const lift = start(TractionComputerLift), { controller: c } = lift, plain = c.guard.v.end;
+    c.guard.adjust('end', 77);
+    lift.change('carDwell', 9);
+    lift.change('level', 6);
+    check(c.guard.v.end === 77, `${c.guard.v.end} fpm`);
+    lift.change('top', 300);
+    check(c.guard.v.end > plain, `${c.guard.v.end} fpm at 300, ${plain} before`);
+    lift.restore();
+    check(c.guard.v.end === plain, 'not back as it was');
+  });
+
+  test('The drive’s speed is given in feet per minute', () => {
+    const desk = new TractionComputerDesk('center', 4), { lift } = desk, told = () => desk.readings.drive.find(([name]) => name === 'Told to go')[1]();
+    check(told() === '0 fpm', told());
+    lift.press('car4');
+    until(lift, 'full speed', (l) => l.h > 5);
+    check(told() === '200 fpm', told());
+  });
+
+  for (const Kind of Kinds) test(`${named(Kind)}: come to the last floor with its lantern lit to go on, it still answers`, () => {
+    for (const end of [1, -1]) {
+      const lift = start(Kind), { controller: c } = lift, last = lift.floors.length - 1;
+      if (end > 0) go(lift, last);
+      until(lift, 'the doors to shut', (l) => l.sim.doorsProved);
+      Object.assign(c, { lantern: end, way: end, stopping: true });
+      go(lift, 1);
+    }
+  });
+  test('Hydraulic computer: having missed a floor with a sensor dead, it goes on answering once that is mended', () => {
+    const lift = start(HydroComputerLift);
+    lift.set('dead', 'US');
+    for (const call of ['hall2U', 'car3']) lift.press(call);
+    lift.advance(60);
+    lift.clearFaults();
+    for (const floor of [1, 0, 2]) go(lift, floor);
+  });
+
+  test('Hydraulic computer: the time its pump ran for nothing is let go by clearing the faults, or on inspection', () => {
+    for (const cure of [(lift) => lift.clearFaults(), (lift) => { lift.set('mode', 'inspection'); lift.advance(1); lift.set('mode', 'auto'); }]) {
+      const lift = start(HydroComputerLift);
+      lift.works.configure({ shutoff: false });
+      lift.press('car3');
+      until(lift, 'most of it to go by', (l) => l.controller.trying > 50);
+      lift.works.configure({ shutoff: true });
+      cure(lift);
+      go(lift, 2);
+      check(!lift.controller.low && !lift.faults.length, `${lift.faults}`);
+    }
+  });
+
   test('Every letter there is has dots of its own', () => {
     const drawn = new Map();
     for (let k = 33; k <= 122; ++k) {

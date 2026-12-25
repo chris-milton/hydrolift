@@ -270,6 +270,40 @@ function TractionDrawingTests({ test, check }) {
     building.pose(lift, { eye });
   });
 
+  test('Nothing that shows is left out of the drawing for being out of view, and most of what does not is', () => {
+    const { FieldOfView } = Renderer, all = [];
+    building.pose(lift, { eye });
+    every(building.root, (part, world) => { for (const shape of part.shapes.values()) if (shape.points.length) {
+      const low = [9e9, 9e9, 9e9], high = [-9e9, -9e9, -9e9];
+      shape.points.forEach((v, i) => { low[i % 3] = Math.min(low[i % 3], v); high[i % 3] = Math.max(high[i % 3], v); });
+      const middle = low.map((v, k) => (v + high[k]) / 2);
+      all.push({ world, points: shape.points, middle, radius: ViewRenderer.radius(shape, middle) });
+    } });
+    let least = 1;
+    for (const [target, distance] of [[[0, 7, 0.6], 60], [[0, 1.3, 0.1], 2], [[0.4, 13.6, -0.6], 1.6], [[0, 16.4, mz], 1.5], [[-0.6, 0.2, -0.8], 0.7]])
+      for (const turn of [0, 0.9, 2.4, -1.5]) for (const rise of [0.1, 1.1]) {
+        const from = target.map((t, k) => t + distance * [Math.sin(turn) * Math.cos(rise), Math.sin(rise), Math.cos(turn) * Math.cos(rise)][k]);
+        const view = Matrix.times(Matrix.perspective(FieldOfView, 1.6, Math.max(0.01, distance * 0.04), distance + 9), Matrix.look(from, target, [0, 1, 0])), sides = ViewRenderer.sides(view);
+        let kept = 0;
+        for (const { world, points, middle, radius } of all) {
+          if (ViewRenderer.shows(sides, world, middle, radius)) { ++kept; continue; }
+          const whole = Matrix.times(view, world);
+          for (let i = 0; i < points.length; i += 3 * Math.max(1, Math.floor(points.length / 240))) {
+            const q = Matrix.apply(whole, [points[i], points[i + 1], points[i + 2]]);
+            check(!(Math.abs(q[0]) <= q[3] && Math.abs(q[1]) <= q[3] && q[2] >= -q[3]), `one shows from ${from.map((v) => v.toFixed(1))}`);
+          }
+        }
+        least = Math.min(least, kept / all.length);
+        if (distance > 50) check(kept === all.length, `${all.length - kept} are left out from afar`);
+      }
+    check(least < 0.25, `${(100 * least).toFixed(0)}% drawn at the least`);
+    // The lamp's light comes with its sides square to each other, and all that
+    // stands in it casts its shadow.
+    const lamp = Matrix.times(Matrix.ortho(1.5, -6, 6), Matrix.look([-0.35, 0.6, 0.7], [0, 0, 0], [0, 1, 0])), sides = ViewRenderer.sides(lamp);
+    for (const [at, shows] of [[[0, 0, 0], true], [[1.4, 0, 0.7], true], [[0, 9, 0], false], [[4, 0, 0], false]]) check(ViewRenderer.shows(sides, Matrix.place(...at), [0, 0, 0], 0.1) === shows, `the lamp’s light at ${at}`);
+    return `as few as ${(100 * least).toFixed(0)}% of ${all.length}`;
+  });
+
   for (const D of [HydraulicDesk, TractionDesk, HydraulicComputerDesk, TractionComputerDesk])
     test(`The ${D.key} elevator’s side${D.name.includes('Computer') ? ', with a computer,' : ''} of the page says something of everything, and no key does two things`, () => {
       const desk = new D('center'), { lift } = desk, taken = ['backspace', 'r', ' ', 't', 'f', 'a', 'v', 'u', 'z', 'd', '+', '=', '-', '?', 'f1'];

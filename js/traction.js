@@ -60,7 +60,7 @@ const Traction = (() => {
   // lifted by a coil on the exciter.
   const BrakeTorque = 125, BrakeHold = 1.15, OiledLining = 0.18;
   // Two people on the handwheel.
-  const HandTorque = 175, WindingSpeed = 4;
+  const HandTorque = 175, WindingSpeed = 4, HandGrip = 250;
 
   // ---- The hoist motor and the generator. ----
 
@@ -157,6 +157,7 @@ const Traction = (() => {
     reset() {
       this.time = 0;
       this.load = this.settings.load;
+      this.place();
       this.hang(0);
       this.v = this.a = this.counterV = 0;
       this.ropeV = 0;
@@ -206,7 +207,8 @@ const Traction = (() => {
       // A car that has fallen, or run past the last landing, is put back.
       if (ropes || this.pastEnd) {
         this.hang(clamp(this.h, 0, this.top));
-        this.v = this.counterV = this.ropeV = this.worm = 0;
+        this.v = this.a = this.counterV = this.ropeV = this.worm = 0;
+        this.shunt = this.series = this.generator = this.current = 0;  // or it might be driven off again
         this.carBuffer = this.counterBuffer = 0;
       }
     }
@@ -247,8 +249,10 @@ const Traction = (() => {
     get pullRatio() { const [a, b] = [this.carPull, this.counterPull].sort((x, y) => x - y); return a > 1 ? b / a : Infinity; }
     // How far out it ought to slow down for its speed, and where its vanes are
     // set for.
-    get slowing() { return SlowdownTime * this.adjusted.full * Fpm; }
-    get slowdown() { return this.adjusted.slow * this.slowing; }
+    get slowing() { return SlowdownTime * this.placed.full * Fpm; }
+    get slowdown() { return this.placed.slow * this.slowing; }
+    // The vanes and terminal switches moved to suit its adjusters.
+    place() { const { full, slow } = this.adjusted; this.placed = { full, slow }; }
     get motorConstant() { return MotorConstant * this.field; }
     get setReady() { return this.exciter / ExciterVolts; }
     get fieldProved() { return this.field > FieldProved; }
@@ -283,7 +287,7 @@ const Traction = (() => {
       this.shoes = clamp(this.shoes + (pulls || release || wind || s.brakeStuck ? dt : -dt) / 0.06, 0, 1);
       const press = max(0, 1 - this.shoes / 0.25);
 
-      this.pullRopes(dt, this.motorConstant * this.current + (wind ? clamp(60 * (wind * WindingSpeed - this.worm), -HandTorque, HandTorque) : 0), press);
+      this.pullRopes(dt, this.motorConstant * this.current + (wind ? clamp(HandGrip * (wind * WindingSpeed - this.worm), -HandTorque, HandTorque) : 0), press);
       this.moveCar(dt);
       this.moveCounterweight(dt);
       this.watchSpeed(dt);
