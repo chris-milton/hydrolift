@@ -1,8 +1,25 @@
 'use strict';
 
+// Every switch that the car's cam opens at either end of the hoistway: where it
+// is drawn against where it opens, for as far past the ends as the car can go,
+// and all of them in one line with room for each.
+// The hydraulic car can go no farther than its plunger does.
+const treeTest = (check) => (building, lift, put, when) => {
+  const { cam, rollers } = building, { Made, Room } = Hoistway.Switch, ends = rollers.filter((r) => r.opens), rise = building.floors[building.floors.length - 1];
+  for (const r of ends) {
+    const down = !r.floor, where = r.high - (down ? cam.foot : cam.top), made = (h) => { put(h); return building.madeIn(lift.seen, r.name); };
+    check(made(where - 0.002) === !down && made(where + 0.002) === down, `${r.title} does not change there, ${when}`);
+    for (const [from, to] of lift.works.rope === undefined ? [[-0.22, 0.6], [rise - 0.6, rise + 0.21]] : [[-0.32, 0.6], [rise - 0.6, rise + 0.34]]) for (let h = from; h < to; h += 0.031) check(made(h) === !(building.lean(r, h) < Made), `${r.title} with the car at ${h}, ${when}`);
+    for (const other of rollers) check(other === r || (Math.abs(other.high - r.high) > Room && other.pivot[0] === r.pivot[0] && other.at[2] === r.at[2]), `${r.title} and ${other.title} meet, ${when}`);
+    if (r.moves) check(down ? r.high <= r.moves[0] + 1e-9 : r.high >= r.moves[0] - 1e-9, `${r.title} is off the end of its channel, ${when}`);
+  }
+  return ends.length;
+};
+
 // The traction elevator's drawing against what it does, as the hydraulic one's
 // is tested, and both elevators' sides of the page.
 function TractionDrawingTests({ test, check }) {
+  const tree = treeTest(check);
   const T = Traction, { Inch } = T, Floors = T.heights(4), Top = Floors[3], { PI } = Math, near = (a, b, within, what) => check(Math.abs(a - b) <= within, `${what}: ${a.toFixed(4)}, not ${b.toFixed(4)}`);
   const eye = [3, 8, 16], P = Hoistway.Paint;
   const every = (part, each, world = Matrix.identity()) => {
@@ -20,14 +37,17 @@ function TractionDrawingTests({ test, check }) {
   const apart = (a, b, by, what) => check([0, 1, 2].some((k) => a.low[k] - b.high[k] > by || b.low[k] - a.high[k] > by), `${what} meet`);
   const place = (building, lift, h) => {
     lift.works.hang(h);
-    lift.near = lift.stepper.at = lift.stepper.turn = lift.nearest(h);
+    lift.near = lift.nearest(h);
+    lift.selector.place(lift.near);
+    lift.selector.step(0, lift);
     lift.seen = lift.switches();
     building.pose(lift, { eye });
   };
 
-  for (const kind of Entrance.all)
-    test(`The traction elevator stands clear of itself, with ${kind.key} doors, wherever the car is`, () => {
-      const building = new TractionBuilding(kind), lift = new TractionLift(kind.key), { room, governor: g, rails } = building;
+  // With either selector.
+  for (const selector of ['strip', 'pie']) for (const kind of Entrance.all)
+    test(`The traction elevator stands clear of itself, with ${kind.key} doors and the ${selector}, wherever the car is`, () => {
+      const lift = new TractionLift(kind.key, 4, selector), building = new TractionBuilding(kind, lift), { room, governor: g, rails } = building;
       let points = 0;
       for (const h of [-0.15, 0, 1.8, Floors[1], 6.2, Floors[2], Top, Top + 0.15]) {
         place(building, lift, h);
@@ -36,7 +56,7 @@ function TractionDrawingTests({ test, check }) {
           check(at.every(Number.isFinite), 'a part is nowhere');
           for (const shape of part.shapes.values()) { points += shape.points.length / 3; if (h === 0) check(shape.points.every(Number.isFinite) && shape.normals.every(Number.isFinite), 'a shape is not all there'); }
         });
-        for (const labels of [building.labels(lift), building.pitLabels(lift), building.topLabels(lift), building.safetyLabels(lift), building.switchLabels(lift, [0, h + 1.5, 0]), room.labels(lift), room.machineLabels(lift), room.governorLabels(lift), room.stepperLabels(lift), room.setLabels(lift), room.controllerLabels(lift)])
+        for (const labels of [building.labels(lift), building.pitLabels(lift), building.topLabels(lift), building.safetyLabels(lift), building.switchLabels(lift, [0, h + 1.5, 0]), room.labels(lift), room.machineLabels(lift), room.governorLabels(lift), room.controllerLabels(lift), room.setLabels(lift), room.labelsAt(lift, building.places(lift).selector.at, 1, eye)])
           for (const { text, at } of labels) check(text && at.every(Number.isFinite), `the label ${text} is nowhere`);
         for (const { at } of Object.values(building.places(lift))) check(at.every(Number.isFinite), 'a place is nowhere');
         check(building.scenes.filter((s) => s.car.visible).length === 1, 'not one car');
@@ -55,8 +75,9 @@ function TractionDrawingTests({ test, check }) {
       return `${Math.round(points / 1000)} thousand points`;
     });
 
-  const building = new TractionBuilding(Entrance.center), lift = new TractionLift(), { room } = building, mz = building.middle[1];
+  const lift = new TractionLift(), building = new TractionBuilding(Entrance.center, lift), { room } = building, mz = building.middle[1];
   const put = (h) => place(building, lift, h);
+  const other = new TractionLift('center', 4, 'pie'), theirs = new TractionBuilding(Entrance.center, other);
 
   test('The ropes run tangent over both sheaves, from the car to the counterweight, as long as they are simulated', () => {
     const { path, deflector: d, sheaveAt: [sx, sy] } = room;
@@ -97,17 +118,10 @@ function TractionDrawingTests({ test, check }) {
   });
 
   test('The terminal switches are worked where the car’s cam meets them, at either end', () => {
-    const [foot, top] = building.cam;
     let count = 0;
-    for (const full of [100, 200, 300]) for (const t of building.terminals) {
+    for (const full of [100, 200, 300]) {
       if (full !== lift.works.adjusted.full) { lift.adjust('full', full); put(0); }
-      const where = t.at[1] - (t.down ? foot : top);
-      put(where - 0.002); const before = building.madeIn(lift.seen, t.name);
-      put(where + 0.002); const after = building.madeIn(lift.seen, t.name);
-      check(before !== undefined && before !== after, `${t.name} does not change there`);
-      check(before === !t.down, `${t.name} works the wrong way`);
-      for (const other of building.terminals) check(other === t || Math.abs(other.at[1] - t.at[1]) > 0.09 || Math.abs(other.at[2] - t.at[2]) > 0.03, `${t.name} and ${other.name} meet at ${full} fpm`);
-      ++count;
+      count += tree(building, lift, put, `at ${full} fpm`);
     }
     lift.adjust('full', T.Adjusters.full.set);
     return `${count} switches`;
@@ -134,13 +148,14 @@ function TractionDrawingTests({ test, check }) {
   test('The brake’s shoes bear on the drum when set, and stand clear of it when lifted', () => {
     const y = lift.works, [, wy, wz] = room.wormAt, reach = () => {
       let least = Infinity;
-      for (const { arm } of room.arms) every(arm, (p, at) => { const { points } = p.shapes.get(P.Lining); for (let i = 0; i < points.length; i += 3) { const v = Matrix.apply(at, [points[i], points[i + 1], points[i + 2]]); least = Math.min(least, Math.hypot(v[1] - wy, v[2] - wz)); } });
+      for (const { arm } of room.arms) every(arm, (p, at) => { const points = p.shapes.get(P.Lining)?.points || []; for (let i = 0; i < points.length; i += 3) { const v = Matrix.apply(at, [points[i], points[i + 1], points[i + 2]]); least = Math.min(least, Math.hypot(v[1] - wy, v[2] - wz)); } });
       return least - 0.15;
     };
     const at = [0, 1].map((shoes) => { y.shoes = shoes; building.pose(lift, { eye }); return reach(); });
     check(at[0] >= 0 && at[0] < 0.002, `${at[0]} m off it when set`);
     check(at[1] > at[0] + 0.0005, `only ${at[1]} m off it when lifted`);
     y.shoes = 0;
+    building.pose(lift, { eye });
     return `${(1000 * at[1]).toFixed(1)} mm`;
   });
 
@@ -161,58 +176,15 @@ function TractionDrawingTests({ test, check }) {
     lift.reset();
   });
 
-  test('The stepper’s wiper is on the contact it makes, and each pawl moves it a tooth', () => {
-    const [sx, sy] = room.stepperAt, wheel = () => Math.atan2(room.ratchet.local[1], room.ratchet.local[0]);
-    for (const [k, h] of Floors.entries()) {
-      put(h);
-      near(room.stepAngle(0) + wheel(), room.stepAngle(k), 1e-9, `the wiper at floor ${k + 1}`);
-      check(lift.seen.step[k] && lift.seen.step.filter(Boolean).length === 1, 'the wrong contact');
-    }
-    put(0);
-    // Each armature from up to pulled in: its pawl's hook down by as much as
-    // the wheel's teeth go in a step, on the side that turns it the right way.
-    for (const m of room.magnets) {
-      const r = lift.controller.by[m.name], hook = () => { let at = null; every(m.armature, (p, world) => { if (p === m.pawl) at = Matrix.apply(world, [-0.0125 * m.s, 0.0965, 0]); }); return at; };
-      const ends = [0, 1].map((travel) => { r.travel = travel; r.in = travel > 0; building.pose(lift, { eye }); return hook(); });
-      check(Math.sign(ends[0][0] - sx) === m.s, `${m.name} is on the wrong side`);
-      const [from, to] = ends.map(([x, y]) => Math.atan2(y - sy, Math.abs(x - sx)));
-      near(from - to, PI / 6, 0.05, `how far ${m.name} takes it`);
-      check(Math.hypot(ends[1][0] - sx, ends[1][1] - sy) < 0.071, `${m.name} misses the teeth`);
-      r.travel = 0;
-      r.in = false;
-    }
-    building.pose(lift, { eye });
-  });
-
-  test('The switches on the car close where the notching and slowdown vanes are drawn', () => {
-    let seen = 0;
-    for (const [full, slow] of [[100, 0.7], [200, 1], [300, 1.4]]) {
-      lift.adjust('full', full);
-      lift.adjust('slow', slow);
-      for (let h = 0; h <= Top; h += 0.043) {
-        put(h);
-        for (const { name, strips } of building.vanes) {
-          const y = h + building.notching.y, there = strips.some(({ part }) => y > part.local[13] + 1e-6 && y < part.local[13] + part.local[5] - 1e-6);
-          check(there === lift.seen[name], `${name} at ${(h / Inch).toFixed(1)} in., set for ${slow} at ${full} fpm`);
-          if (there) ++seen;
-        }
-      }
-      for (const { name, strips } of building.vanes) for (const { floor, part } of strips) check(name.endsWith('Up') ? part.local[13] < floor + 2 : part.local[13] > floor + 2, `${name} is on the wrong side of its floor`);
-    }
-    for (const name of ['full', 'slow']) lift.adjust(name, T.Adjusters[name].set);
-    put(0);
-    return `${seen} places on them`;
-  });
-
-  test('Every relay there is stands on the traction elevator’s controller', () => {
+  test('Every relay there is stands on the traction elevator’s controller', () => [[lift, room], [other, theirs.room]].map(([lift, room]) => {
     const { controller } = lift, racked = [...controller.rows.flat(), ...controller.contactors];
+    check(racked.every(Boolean), 'one is left out');
     for (const { name } of racked) check(room.rack.relays[name], `no relay ${name}`);
-    for (const { name } of controller.magnets) check(room.magnets.some((m) => m.name === name), `no magnet ${name}`);
-    check(Object.keys(room.rack.relays).length === racked.length && room.magnets.length === controller.magnets.length, 'there are more than there should be');
-    const { half, cx, foot, top } = room.cabinet;
-    for (const { at: [x, y] } of Object.values(room.rack.relays)) check(Math.abs(x - cx) < half - 0.03 && y > foot && y < top, 'one is off the panel');
-    return `${lift.controller.relays.length}`;
-  });
+    check(Object.keys(room.rack.relays).length === racked.length && racked.length === controller.relays.length, 'there are more than there should be');
+    const { half, cx, foot, top, left } = room.cabinet;
+    for (const { at: [x, y] } of Object.values(room.rack.relays)) check(x - left > 0.03 && x < cx + half - 0.03 && y > foot && y < top, 'one is off the panel');
+    return `${controller.relays.length}`;
+  }).join(', '));
 
   test('Every button on it lights with its own call, and no other', () => {
     const { ButtonLit } = Hoistway, drawn = { doorOpen: building.lamps.doorOpen, doorClose: building.lamps.doorClose };

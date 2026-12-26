@@ -4,7 +4,7 @@
 // trips, what can go wrong, the programmer's tools, the drive, and the drawing
 // of them all.
 function ComputerTests({ test, check }) {
-  const { Inch } = Tape, Fpm = 0.3048 / 60, Kinds = [HydroComputerLift, TractionComputerLift], named = (Kind) => (Kind === HydroComputerLift ? 'Hydraulic computer' : 'Traction computer');
+  const { Inch } = Tape, Fpm = 0.3048 / 60, tree = treeTest(check), Kinds = [HydroComputerLift, TractionComputerLift], named = (Kind) => (Kind === HydroComputerLift ? 'Hydraulic computer' : 'Traction computer');
   const hang = (lift, h) => { if (lift.works.hang) lift.works.hang(h); else lift.works.h = h; };
   const inches = (v) => `${(v / Inch).toFixed(2)} in.`;
   const start = (Kind, { load = 0, ...settings } = {}) => {
@@ -334,15 +334,10 @@ function ComputerTests({ test, check }) {
       for (const top of Kind === TractionComputerLift ? [100, 200, 300] : [0]) {
         if (top) lift.change('top', top);
         building.pose(lift, { eye });
-        for (const t of building.terminals) {
-          const where = t.at[1] - t.cam, seen = [-0.002, 0.002].map((off) => { hang(lift, where + off); return building.madeIn(lift.switches(0), t.name); });
-          check(seen[0] !== undefined && seen[0] !== seen[1], `${t.name} does not change there`);
-          check(seen[0] === !t.down, `${t.name} works the wrong way`);
-          for (const other of building.terminals) check(other === t || Math.abs(other.at[1] - t.at[1]) > 0.085 || Math.abs(other.at[2] - t.at[2]) > 0.03, `${t.name} and ${other.name} meet, set for ${top} fpm`);
-        }
+        tree(building, lift, (h) => { hang(lift, h); lift.seen = lift.switches(0); }, `set for ${top} fpm`);
         hang(lift, 0);
       }
-      return `${building.terminals.length} switches`;
+      return `${building.rollers.length} switches`;
     });
   }
 

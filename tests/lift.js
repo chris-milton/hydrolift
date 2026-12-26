@@ -380,7 +380,7 @@ const LiftTests = ({ test, check }) => {
       until(lift, 'the other end', (l) => {
         const now = shown(l);
         if (now.length === 1 && now !== was) {
-          const off = way * (Floors[now - 1] - l.h), from = way > 0 ? l.marks.UpReach : l.marks.DownReach;
+          const off = way * (Floors[now - 1] - l.h), from = way > 0 ? l.marks.UpSlowdown : l.marks.DownSlowdown;
           check(off <= from + 0.01 && off > from - 2 * Inch, `it went to ${now} ${inches(off)} out`);
           notes.push(`${was} to ${now} ${inches(off)} out`);
           was = now;
@@ -397,6 +397,38 @@ const LiftTests = ({ test, check }) => {
     return notes.join('; ');
   });
 
+  // One of a landing's roller switches never made.
+  const dead = (lift, which, floor) => { const { switches } = lift; lift.switches = (dt) => { const i = switches.call(lift, dt); i[which][floor] = false; return i; }; };
+
+  test('A landing’s two switches say which floor it is, and which side of it the car is on', () => {
+    for (const size of Object.keys(H.Units)) {
+      const lift = start({ size }), { marks } = lift;
+      for (let h = -0.05; h < Rise + 0.05; h += 0.01) {
+        lift.hydraulics.h = h;
+        const { lower, upper } = lift.switches(0), on = [0, 1, 2].filter((k) => lower[k] || upper[k]), off = h - Floors[lift.nearest(h)];
+        check(on.length < 2 && (!on.length || on[0] === lift.nearest(h)), `at ${inches(h)}: ${on.map((k) => k + 1)}`);
+        if (Math.abs(off) < 2 * Inch) check(lower[on[0]] && upper[on[0]], `not both at floor ${on[0] + 1}`);
+        if (on.length && !upper[on[0]]) check(off < 0, 'the lower one alone, above the floor');
+        if (on.length && !lower[on[0]]) check(off > 0 && off < marks.DownSlowdown + 1e-9, 'the upper one alone, below the floor');
+        if (off > marks.LevelReach && off < marks.DownSlowdown - 1e-9) check(!lower[on[0]] && upper[on[0]], `${inches(off)} above floor ${on[0] + 1} it isn’t the upper one alone`);
+      }
+    }
+  });
+
+  for (const size of Object.keys(H.Units)) test(`With the ${H.Units[size].hp} hp motor and any one of the landings’ switches dead, every call is answered all the same`, () => {
+    for (const which of ['lower', 'upper']) for (const floor of [0, 1, 2]) {
+      const lift = start({ size });
+      dead(lift, which, floor);
+      // Up to it and down to it.
+      for (const [call, to] of [[['car2', 1], ['car1', 0]], [['hall2U', 1], ['car3', 2], ['hall2D', 1]], [['hall3D', 2], ['hall1U', 0]]][floor]) {
+        lift.press(call);
+        until(lift, `${call} with ${which} ${floor + 1} dead`, (l) => l.near === to && opened(l) && !l.lit(call));
+        until(lift, 'it to settle', still);
+        check(at(lift, to), `it stopped ${inches(lift.h - Floors[to])} off`);
+      }
+    }
+  });
+
   // Where the full-speed valve closes on the way to a floor, in from it.
   const slowing = (lift, floor) => {
     const way = Math.sign(Floors[floor] - lift.h), fast = way > 0 ? 'U' : 'D';
@@ -410,24 +442,25 @@ const LiftTests = ({ test, check }) => {
     return at;
   };
 
-  for (const size of Object.keys(H.Units)) test(`With the ${H.Units[size].hp} hp motor, it slows at the slowdown vane of the floor it stops at, and not at one it goes by`, () => {
+  for (const size of Object.keys(H.Units)) test(`With the ${H.Units[size].hp} hp motor, it slows at the slowdown switch of the floor it stops at, and not at one it goes by`, () => {
     const lift = start({ size }), { marks } = lift, notes = [];
     go(lift, 0);
     rest(lift);
     for (const [floor, from] of [[1, marks.UpSlowdown], [2, marks.UpSlowdown], [1, marks.DownSlowdown], [0, marks.DownSlowdown], [2, marks.UpSlowdown], [0, marks.DownSlowdown]]) {
       const at = slowing(lift, floor);
-      check(at <= from && at > from - 2 * Inch, `it slowed ${inches(at)} from floor ${floor + 1}`);
+      check(at <= from && at > from - 2.5 * Inch, `it slowed ${inches(at)} from floor ${floor + 1}`);
       notes.push(inches(at));
       rest(lift);
     }
     return notes.join(', ');
   });
 
-  for (const size of Object.keys(H.Units)) test(`With the ${H.Units[size].hp} hp motor, the terminal switches slow it at the top and bottom with the slowdown relay blocked out`, () => {
+  for (const size of Object.keys(H.Units)) test(`With the ${H.Units[size].hp} hp motor, the terminal switches slow it at the top and bottom with the slowdown switches there dead`, () => {
     const lift = start({ size }), { marks } = lift, notes = [];
     go(lift, 0);
     rest(lift);
-    lift.controller.force('SL', 'out');
+    dead(lift, 'lower', 2);
+    dead(lift, 'upper', 0);
     for (const [floor, from] of [[2, marks.UpTerminal], [0, marks.DownTerminal]]) {
       const at = slowing(lift, floor);
       check(at <= from && at > from - 2 * Inch, `it slowed ${inches(at)} from floor ${floor + 1}`);
@@ -442,7 +475,7 @@ const LiftTests = ({ test, check }) => {
     const lift = start();
     go(lift, 0);
     rest(lift);
-    lift.controller.force('SL', 'out');
+    lift.turn('UT', 0.25);  // hardly slowing at all
     let past = 0;
     lift.press('car2');
     lift.advance(0.2);

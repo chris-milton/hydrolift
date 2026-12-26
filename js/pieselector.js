@@ -103,7 +103,7 @@ const PieSelector = (() => {
     static Brushes = Brushes;
     static wrap = (a) => a - 2 * PI * round(a / (2 * PI));
     key = 'pie';
-    vane = 0;
+    levels = true;
     homing = 'Going down to the next floor';
     lost = false;  // it can't be: the car turns it
 

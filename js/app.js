@@ -276,7 +276,7 @@
     const relays = lift.controller;
     const force = (r) => { relays.force(r.name, { '': 'out', out: 'in', in: '' }[r.forced]); lift.wake(); };
     let shownRelay = null;
-    for (const row of [...relays.rows, relays.contactors, relays.magnets || []]) {
+    for (const row of [...relays.rows, relays.contactors]) {
       if (!row.length) continue;
       const line = make('div');
       for (const r of row) {

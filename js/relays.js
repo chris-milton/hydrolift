@@ -43,15 +43,14 @@ class Relay {
 }
 
 // A panel of them: the small relays as they stand, row by row from the top, the
-// contactors below, and the magnets of a stepping switch if it has one. Each is given as its name, what it is for, what feeds
+// contactors below. Each is given as its name, what it is for, what feeds
 // its coil (from the relays' contacts and the switches) and its times.
 class RelayPanel {
-  constructor(rows, contactors, magnets = []) {
+  constructor(rows, contactors) {
     const relay = ([name, title, coil, times]) => new Relay(name, title, coil, times);
     this.rows = rows.map((row) => row.map(relay));
     this.contactors = contactors.map(relay);
-    this.magnets = magnets.map(relay);
-    this.relays = [...this.rows.flat(), ...this.contactors, ...this.magnets];
+    this.relays = [...this.rows.flat(), ...this.contactors];
     this.by = Object.fromEntries(this.relays.map((r) => [r.name, r]));
   }
 
@@ -108,9 +107,15 @@ const Controller = (() => {
     // Which way it will go on from here.
     const goesUp = (c) => onUp(c) || (!onDown(c) && (hallUp(c) ? c.LW || !hallDown(c) : !hallDown(c) && c.UA));
     const goesDown = (c) => onDown(c) || (!onUp(c) && (hallDown(c) ? !c.LW || !hallUp(c) : !hallUp(c) && c.DA && !c.UA));
-    // The car has just come onto a floor's switch, and is to stop there: for a car
-    // call, a hall call the same way, or nothing further to go for.
-    const stopHere = (c, i) => c.AW && some((k) => i.at[k - 1] && c[`${k}F`] && (c[`${k}C`] || (c.UP && (c[`${k}U`] || !c.UA)) || (c.DN && (c[`${k}D`] || !c.DA))));
+    // Each landing has two roller switches, worked by a vane on the car. Coming up
+    // it meets the lower one first, and coming down the upper one, where the car is
+    // to slow down if it stops there. At the floor it is on both.
+    const either = (i, k) => i.lower[k - 1] || i.upper[k - 1], slowdown = (c, i, k) => (c.UP && i.lower[k - 1]) || (c.DN && i.upper[k - 1]);
+    // The car has just met a landing's slowdown switch, and is to stop there: for a
+    // car call, a hall call the same way, or nothing further to go for.
+    const stopHere = (c, i) => c.AW && some((k) => slowdown(c, i, k) && c[`${k}F`] && (c[`${k}C`] || (c.UP && (c[`${k}U`] || !c.UA)) || (c.DN && (c[`${k}D`] || !c.DA))));
+    // Just above a floor, wherever it came from: on the upper switch only.
+    const above = (i) => some((k) => i.upper[k - 1] && !i.lower[k - 1]);
     // The leveling switches may move the car, its doors open or shut.
     const levels = (c) => c.LZ && (c.DR || c.DZ) && !c.RN && !byHand(c);
     // A call is answered once the car has stopped there and opens its doors, or
@@ -131,11 +136,10 @@ const Controller = (() => {
       return !(c.DT || i.doorClose) && (c.DO || i.doorOpen || here(c));
     }
 
-    // A switch in the hoistway for each floor is worked by the cam on the car
-    // from farther off, either way, than it slows down in. The relay it pulls in
-    // stays in until the car comes to another's, and lights that floor's figure
-    // in the car. The slowdown is not its business but the vanes'.
-    const floor = (k) => [`${k}F`, `The last floor it came to is the ${named(k)}`, (c, i) => i.live && (i.at[k - 1] || (c[`${k}F`] && !some((j) => j !== k && c[`${j}F`])))];
+    // A landing's switches, either of them, pull in the relay for its floor, which
+    // stays in until the car comes to another's, and lights that floor's figure in
+    // the car.
+    const floor = (k) => [`${k}F`, `The last floor it came to is the ${named(k)}`, (c, i) => i.live && (either(i, k) || (c[`${k}F`] && !some((j) => j !== k && c[`${j}F`])))];
     const carCall = (k) => [`${k}C`, `Car call, ${named(k)} floor`, (c, i) => i.live && (i[`car${k}`] || c[`${k}C`]) && calls(c) && !answered(c, k) && !i.cancel];
     const hallCall = (k, way) => {
       const name = `${k}${way}`, on = way === 'U' ? 'HU' : 'HD', button = `hall${name}`;
@@ -168,9 +172,9 @@ const Controller = (() => {
         ['CG', 'Car gate switch', (c, i) => i.live && i.gate],
         ['DR', 'Doors proved, or bypassed for hoistway access', (c, i) => i.live && c.SAF && ((c.IL && c.CG) || (c.AC && i.accessOk))],
         ['RN', 'Run', (c, i) => i.live && c.DR && !byHand(c) && !c.DO && (c.RN || !here(c)) && (c.UP || c.DN) && !(c.ST && c.LZ), { pick: 0.04, drop: 0.03 }],
-        ['ST', 'Stop: it is coming to a floor with a call, or to the top or bottom one', (c, i) => i.live && c.SAF && ((c.RN && (stopHere(c, i) || (c.HM && !c.DA && i.slowDown) || (c.UP && !i.upSlow) || (c.DN && !i.downSlow)))
+        ['ST', 'Stop, and slow down for it: at the slowdown switch of a floor with a call, or near the top or bottom one', (c, i) => i.live && c.SAF && ((c.RN && (stopHere(c, i) || (c.HM && !c.DA && above(i)) || (c.UP && !i.upSlow) || (c.DN && !i.downSlow)))
           || (c.ST && (c.RN || c.P || c.DL || (c.LZ && !c.LV)))), { pick: 0.02 }],
-        ['AW', 'Between floors: slow to let go, and only while it is still in can the next floor’s switch stop the car', (c, i) => i.live && c.RN && !i.at.some(Boolean), { drop: 0.12 }],
+        ['AW', 'Between floors: slow to let go, and only while it is still in can the next floor’s switch stop the car', (c, i) => i.live && c.RN && !some((k) => either(i, k)), { drop: 0.06 }],
         ['HM', 'Stopped between floors with nowhere to go: down to the next', (c, i) => i.live && c.DR && !c.LZ && !byHand(c) && !low(c) && (c.HM || (!c.UP && !c.DN)), { pick: 2, timer: 'on' }],
       ],
       ...(floors < 4 ? [[...floorRelays, ...carCalls, ...ahead], [...hallCalls, ...zones]] : [[...floorRelays, ...carCalls], [...hallCalls, ...ahead], zones]),
@@ -180,7 +184,6 @@ const Controller = (() => {
         ['LW', 'It last went up', (c, i) => i.live && ((c.US && c.RN) || (c.LW && !(c.DL && c.RN)))],
         ['HU', 'Will go on up from this stop', (c, i) => i.live && !c.HD && calls(c) && (((c.ST || c.DO) && goesUp(c)) || (c.HU && !(c.CL && !c.ST && !c.DO)))],
         ['HD', 'Will go on down from this stop', (c, i) => i.live && !c.HU && calls(c) && (((c.ST || c.DO) && goesDown(c)) || (c.HD && !(c.CL && !c.ST && !c.DO))), { pick: 0.024 }],
-        ['SL', 'Slowing: a stop chosen, and the slowdown vane reached', (c, i) => i.live && c.RN && c.ST && ((c.UP && i.slowUp) || (c.DN && i.slowDown) || c.SL)],
         ['LV', 'Stopped level, and not just going by', (c, i) => i.live && c.LZ && c.DZ && !c.LU && !c.LD && !c.US && !c.DL && !c.P && !c.RN, { pick: 0.25, timer: 'on' }],
       ],
       [
@@ -189,10 +192,10 @@ const Controller = (() => {
         ['PR', 'Pump run-on, half a second past the stop', (c, i) => i.live && c.P, { drop: 0.5, timer: 'off' }],
         ['YT', 'Star to delta timer', (c, i) => i.live && c.M, { pick: 1.3, timer: 'on' }],
         // By hand the larger motor would be too fast, and is kept to leveling speed.
-        ['U', 'Up valve, U', (c, i) => i.live && c.US && i.upSlow && ((c.RN && c.UP && !c.SL) || (byHand(c) && i.handUp && !i.quick))],
+        ['U', 'Up valve, U', (c, i) => i.live && c.US && i.upSlow && ((c.RN && c.UP && !c.ST) || (byHand(c) && i.handUp && !i.quick))],
         ['US', 'Up stop valve, US', (c, i) => i.live && i.power && c.SAF && c.Δ && i.upLimit && !c.DL
           && ((c.RN && c.UP) || (c.LU && levels(c)) || (byHand(c) && c.DR && i.handUp))],
-        ['D', 'Down valve, D', (c, i) => i.live && c.DL && i.downSlow && ((c.RN && c.DN && !c.SL) || (byHand(c) && i.handDown))],
+        ['D', 'Down valve, D', (c, i) => i.live && c.DL && i.downSlow && ((c.RN && c.DN && !c.ST) || (byHand(c) && i.handDown))],
         ['DL', 'Down leveling valve, DL', (c, i) => i.live && c.SAF && i.downLimit && i.pressure && !c.US && !c.P
           && ((c.RN && c.DN) || (c.LD && levels(c)) || (byHand(c) && c.DR && i.handDown))],
         ['LT', 'Low oil timer: the longest an up run should take', (c, i) => i.live && c.P && c.M, { pick: 35, timer: 'on' }],

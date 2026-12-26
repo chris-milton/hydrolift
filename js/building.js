@@ -9,33 +9,43 @@ class Building extends Hoistway {
   // From the top landing to the roof.
   static Headroom = 3.69;
 
+  // How high over a landing the rollers of its two switches are.
+  static Landing = { lower: 1.3, upper: 1.3 + 16 * Hydraulics.Inch };
+  // The cam meets the lower ones so far below a landing, and coming down the upper
+  // ones so far above it.
+  static cam({ UpSlowdown, DownSlowdown }) { return { foot: Building.Landing.upper - DownSlowdown, top: Building.Landing.lower + UpSlowdown, aside: 0.33 }; }
+
   // For this elevator: its hydraulics, its controller, where its vanes and
-  // switches are, and a tape if it has one. The cam on the car is as long as a
-  // floor's switch is to be made for, coming up to it, standing there and going on.
+  // switches are, and a tape if it has one.
   constructor(kind, { works, controller, marks, tape = null, ends = null } = new Lift(kind.key)) {
-    super(kind, { works, marks: { ...marks, ends }, pit: Building.Pit, top: works.rise + Building.Headroom, ground: works.cylinderFoot - 0.35, clear: [0.16, 0.16], cam: [0.3, 0.3 + marks.UpReach + marks.DownReach], controller, tape });
+    super(kind, { works, marks: { ...marks, ends }, pit: Building.Pit, top: works.rise + Building.Headroom, ground: works.cylinderFoot - 0.35, clear: [0.16, 0.16], cam: Building.cam(marks), controller, tape });
   }
 
-  terminalSwitches() {
-    if (this.tape) {
-      const { rise } = this.works, { Limit, FinalLimit, ends: { up, down, emergency } } = this.marks;
-      return [['upTerminal', rise - up, 'up terminal slowdown, UT'], ['upEmergency', rise - emergency, 'up emergency slowdown, UTS'], ['upLimit', rise + Limit, 'up limit, UN', 0.018], ['topFinal', rise + FinalLimit, 'final limit', -0.018],
-              ['downTerminal', down, 'down terminal slowdown, DT'], ['downEmergency', emergency, 'down emergency slowdown, DTS', 0.018], ['downLimit', -Limit, 'down limit, DN', -0.018]];
-    }
-    // A floor's switch is worked by one end of the cam or the other, as the
-    // car comes up to it or down, and is made while the cam is on it.
-    const { rise } = this.works, { marks, floors } = this, open = true;
-    return [['upSlow', rise - marks.UpTerminal, 'up terminal slowdown'], ['upLimit', rise + marks.Limit, 'up limit', 0.018], ['topFinal', rise + marks.FinalLimit, 'final limit', -0.018],
-            ...floors.slice(1).map((floor, k) => [`at${k + 2}`, floor - marks.UpReach, `${Elevator.Names[k + 1]} floor switch`, 0, { open, down: false }]),
-            ['at1', marks.DownReach, 'first floor switch', 0, { open }], ['downSlow', marks.DownTerminal, 'down terminal slowdown'], ['downLimit', -marks.Limit, 'down limit']];
+  // The tree of roller switches. With relays each landing has two, one over the
+  // other, that tell the floor and start the slowdown. At the top and bottom ones
+  // are those that slow the car whatever else is wrong, and the limits. Each of
+  // these stands where the cam's end comes to it with the car where it is to act.
+  rollerSwitches() {
+    const { floors, tape, works: { rise }, marks: { UpTerminal, DownTerminal, Limit, FinalLimit, ends }, cam: { foot, top } } = this, last = floors.length - 1;
+    const up = (name, where, title) => ({ name, title, floor: last, high: rise + where + top, opens: true }), down = (name, where, title) => ({ name, title, floor: 0, high: where + foot, opens: true });
+    if (tape) return [
+      up('upTerminal', -ends.up, 'up terminal slowdown, UT'), up('upEmergency', -ends.emergency, 'up emergency slowdown, UTS'), up('upLimit', Limit, 'up limit, UN'), up('topFinal', FinalLimit, 'final limit'),
+      down('downTerminal', ends.down, 'down terminal slowdown, DT'), down('downEmergency', ends.emergency, 'down emergency slowdown, DTS'), down('downLimit', -Limit, 'down limit, DN'),
+    ];
+    return [
+      ...floors.flatMap((floor, k) => Object.entries(Building.Landing).map(([which, high]) => ({ name: `${which}${k + 1}`, title: `${Elevator.Names[k]} floor, ${which === 'lower' ? 'up' : 'down'} slowdown switch`, floor: k, which, high: floor + high }))),
+      up('upSlow', -UpTerminal, 'up terminal slowdown'), up('upLimit', Limit, 'up limit'), up('topFinal', FinalLimit, 'final limit'), down('downSlow', DownTerminal, 'down terminal slowdown'), down('downLimit', -Limit, 'down limit'),
+    ];
   }
-  madeIn(i, name) { return /^at\d$/.test(name) ? i.at[name[2] - 1] : i[name]; }
+  madeIn(i, name) {
+    const [, which, k] = name.match(/^(lower|upper)(\d)$/) || [];
+    return which ? i[which][k - 1] : i[name];
+  }
 
   build(behind) {
     const H = Hydraulics, { left, right, back } = this, { box } = Shapes;
     // The roof over it.
     new Part(this.root).put(Building.Paint.Concrete, box(left - 0.2, this.top, -0.25 - behind, right + 0.2, this.top + 0.18, back + 0.1, 0.004));
-    if (!this.tape) this.buildSlowdowns();
     this.buildBuffers();
     this.buildJack(H);
     this.room = new MachineRoom(this.root, left - 0.2, back, behind, this.controller, this.ground, this.works.unit);
@@ -44,27 +54,6 @@ class Building extends Hoistway {
     const low = this.ground, wide = right + 0.2 - (this.room.x0 - 0.1);
     this.frame = { middle: [(right + this.room.x0) / 2, (this.top + low) / 2], wide: wide / 2 + 0.6, high: (this.top - low) / 2 + 0.6 };
     this.limits = [[this.room.x0 - 0.3, right + 0.3], [low + 0.05, this.top + 0.2], [-2.5, back + 0.3]];
-  }
-
-  // Beside the leveling switches on the car, one for slowing on the way up and
-  // one on the way down, and before each landing, that way, the vane it passes.
-  buildSlowdowns() {
-    const { box } = Shapes, { GrayPaint, Zinc, SlowPaint } = Building.Paint, { marks, floors, unit } = this, still = new Part(this.root), x = this.rails[0], z = this.middle[1], { y } = unit;
-    this.slowing = { x: unit.x, y, lanes: { slowUp: z + 0.31, slowDown: z + 0.35 } };
-    this.car.put(GrayPaint, box(x + 0.07, y - 0.07, z + 0.285, x + 0.11, y + 0.07, z + 0.375, 0.003));
-    this.slowVanes = Object.entries(this.slowing.lanes).flatMap(([name, lane]) => {
-      this.car.put(GrayPaint, box(x + 0.01, y - 0.018, lane - 0.018, x + 0.075, y + 0.018, lane - 0.014), box(x + 0.01, y - 0.018, lane - 0.0075, x + 0.075, y + 0.018, lane - 0.0035));
-      this.car.put(this.lamp(`vane-${name}`, [1, 0.4, 0.1]), box(x + 0.108, y - 0.012, lane - 0.012, x + 0.114, y + 0.012, lane + 0.004, 0.001));
-      const up = name === 'slowUp';
-      return floors.flatMap((floor, k) => {
-        if (k === (up ? 0 : floors.length - 1)) return [];
-        const from = floor + y + (up ? -marks.UpSlowdown : marks.SlowEnd), to = floor + y + (up ? -marks.SlowEnd : marks.DownSlowdown);
-        still.put(SlowPaint, box(x - 0.045, from, lane - 0.012, x + 0.045, to, lane - 0.0095, 0.0006));
-        // Its two arms, from the rail.
-        for (const h of [from + 0.03, to - 0.03]) still.put(Zinc, box(x - 0.05, h - 0.013, z + 0.05, x - 0.045, h + 0.013, lane + 0.002, 0.0006), box(x - 0.052, h - 0.013, z + 0.045, x - 0.02, h + 0.013, z + 0.05, 0.0006));
-        return [{ name, title: `${up ? 'up' : 'down'} slowdown vane, ${Elevator.Names[k]} floor`, from, to, lane }];
-      });
-    });
   }
 
   buildBuffers() {
@@ -144,7 +133,6 @@ class Building extends Hoistway {
   // ---- Where the elevator has it. ----
 
   poseWorks(lift) {
-    if (this.slowing) for (const name of ['slowUp', 'slowDown']) this.lamps[`vane-${name}`].glow = lift.seen[name] ? 0.9 : 0;
     const y = lift.hydraulics, press = Math.max(0, this.bufferTop - (y.h - Hydraulics.Bolster));
     for (const { x, spring, cap, foot } of this.buffers) {
       const top = this.bufferTop - press;
@@ -196,11 +184,6 @@ class Building extends Hoistway {
     if (this.taped) add('tape’s spring', this.taped.springAt);
     add('guide shoe rollers', [this.rails[1], h - 0.52, mz]);
     return out;
-  }
-  switchLabels(lift, at) {
-    if (!this.slowing) return super.switchLabels(lift, at);
-    const { x, y, lanes } = this.slowing, vanes = this.slowVanes.map(({ title, from, to, lane }) => ({ text: title, at: [this.rails[0] - 0.02, (from + to) / 2, lane] }));
-    return [...super.switchLabels(lift, at), { text: 'slowdown switches', at: [x, lift.h + y, lanes.slowDown] }, ...vanes.filter((v) => Math.abs(v.at[1] - at[1]) < 1.3)];
   }
   ownLabels(lift, [x, h], distance) {
     const { room } = this;

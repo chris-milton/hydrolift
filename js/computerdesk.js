@@ -51,9 +51,9 @@ class HydraulicComputerDesk extends ComputerDesk(HydraulicDesk) {
 
 class TractionComputerDesk extends ComputerDesk(TractionDesk) {
   static Options = null;  // its tape is its selector
-  constructor(kind, stops = Traction.Stops.set) { super(kind, stops, 'stepper', new TractionComputerLift(kind, stops)); }
+  constructor(kind, stops = Traction.Stops.set) { super(kind, stops, '', new TractionComputerLift(kind, stops)); }
   get option() { return undefined; }
-  views = this.views.map((place) => ({ stepper: ['drive', 'Drive', ';'], set: ['boards', 'Computer', 'M'] })[place[0]] || place);
+  views = this.views.flatMap((place) => (place[0] === 'set' ? [['drive', 'Drive', ';'], ['boards', 'Computer', 'M']] : [place]));
   shortcuts = this.shortcuts.map(([k, what]) => ({ 'Q, ;': [k, 'Look at the governor, the drive'], 'M, G': [k, 'Look at the computer, the controller'] })[k] || [k, what]);
 
   get lamps() {
@@ -79,7 +79,7 @@ class TractionComputerDesk extends ComputerDesk(TractionDesk) {
   }
 
   failures(rows) {
-    const lost = ['Generator’s field open', 'Suicide circuit open', 'Stepper’s pawl worn'];
+    const lost = ['Generator’s field open', 'Suicide circuit open'];
     return [...rows.filter(([name]) => !lost.includes(name)), ['One of the drive’s three phases lost', '', ...this.setting('phase')], ['Encoder not read', '', ...this.setting('encoder')]];
   }
 

@@ -17,6 +17,11 @@ const Elevator = (() => {
   const Hatch = ['hatch', 'hatchV', 'u', 'uV', 'grip', 'gripV', 'r', 'rV', 'pry', 'key'];
   // A door with no operator near it.
   const Still = { on: false, frequency: 0, torqueLimit: 0 };
+  // Center-opening panels go half as far as the others do. At the operator's
+  // factory speeds, that the door simulator starts them with, they would still be
+  // going fast as they come to their stops. Here they are run slower, and slowed as
+  // quickly as the others are.
+  Entrance.center.control = { ...Entrance.center.control, highOpen: 34, openDecel: 48 };
 
   return class Elevator {
     static SlowRate = 0.2;

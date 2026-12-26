@@ -1,13 +1,13 @@
 'use strict';
 
-// The traction elevator put through its paces: its machinery against the
-// code's figures, ordinary trips, and everything that can go wrong, with each
-// of its selectors.
+// The traction elevator with a motor-generator set put through its paces: its
+// machinery against the code's figures, ordinary trips, and everything that can
+// go wrong, with each of the selectors it has.
 const TractionTests = ({ test: run, check }) => {
-  for (const [selector, title] of [['stepper', 'Traction'], ['pie', 'Pie plate'], ['screw', 'Screw drive']]) {
+  for (const [selector, title] of [['strip', 'Traction'], ['pie', 'Pie plate']]) {
     const test = (name, body) => run(name.replace(/^Traction/, title), body);
     // What has nothing to do with the selector is tried with the first alone.
-    SelectorRuns({ test, once: selector === 'stepper' ? test : () => {}, check, selector });
+    SelectorRuns({ test, once: selector === 'strip' ? test : () => {}, check, selector });
   }
 };
 const SelectorRuns = ({ test, once, check, selector }) => {
@@ -15,7 +15,7 @@ const SelectorRuns = ({ test, once, check, selector }) => {
   const inches = (v) => `${(v / Inch).toFixed(2)} in.`, fpm = (v) => `${(v / Fpm).toFixed(0)} fpm`;
 
   // What can be wrong with this selector.
-  const Wrongs = { stepper: ['pawl'], pie: ['magnet', 'stuck', 'finger'], screw: ['screw', 'pawl'] }[selector];
+  const Wrongs = { strip: ['tape', 'jumped', 'tap'], pie: ['magnet', 'stuck', 'finger'] }[selector];
 
   const start = ({ load = 0, kind = 'center', ...settings } = {}) => {
     const lift = new TractionLift(kind, 4, selector);
@@ -297,6 +297,8 @@ const SelectorRuns = ({ test, once, check, selector }) => {
   test('Traction: with the full field relay held in, the final limit and the buffer stop it', () => {
     const lift = start();
     lift.controller.force('3A', 'in');
+    // Nor may the strip slow it.
+    if (selector === 'strip') lift.controller.force('SL', 'out');
     lift.press('car4');
     until(lift, 'the final', (l) => !l.contacts.SAF);
     lift.advance(4);
@@ -305,11 +307,11 @@ const SelectorRuns = ({ test, once, check, selector }) => {
     lift.hold('windDown', true);
     until(lift, 'it to be wound down', (l) => Math.abs(l.h - Top) < Inch, 90);
     lift.release();
-    lift.controller.force('3A', '');
+    for (const name of ['3A', ...(selector === 'strip' ? ['SL'] : [])]) lift.controller.force(name, '');
     go(lift, 2);
   });
 
-  for (const [name, make] of [...['stepper', 'pie', 'screw'].map((s) => [s, () => new TractionLift('center', 4, s)]), ['computer', () => new TractionComputerLift('center', 4)]])
+  for (const [name, make] of [...['strip', 'pie'].map((s) => [s, () => new TractionLift('center', 4, s)]), ['computer', () => new TractionComputerLift('center', 4)]])
     once(`Traction: the handwheel winds the car either way from a landing in service, and it goes back into service, ${name}`, () => {
       const least = [];
       for (const load of [0, 2500]) for (const way of [1, -1]) {
@@ -336,7 +338,7 @@ const SelectorRuns = ({ test, once, check, selector }) => {
     });
 
   once('Traction: hands take hold of the machine only once it stops', () => {
-    for (const lift of [new TractionLift('center', 4), new TractionComputerLift('center', 4)]) {
+    for (const lift of [new TractionLift('center', 4), new TractionLift('center', 4, 'pie'), new TractionComputerLift('center', 4)]) {
       lift.press('car3');
       until(lift, 'it to be under way', (l) => l.works.v > 0.5);
       for (const what of ['windDown', 'lever']) {
@@ -511,22 +513,7 @@ const SelectorRuns = ({ test, once, check, selector }) => {
   });
 
   // The selector's place against the car's, standing at a landing.
-  const inStep = (l) => l.indicated(l.near) && l.contacts[`${l.near + 1}F`] && (!l.stepper || l.stepper.at === l.near);
-
-  once('Traction: the stepper keeps count of the floors, however the vanes and the speed are set', () => {
-    const lift = start();
-    for (const [full, slow] of [[200, 1], [300, 1.4], [300, 0.7], [100, 1.4], [100, 0.7]]) {
-      lift.adjust('full', full);
-      lift.adjust('slow', slow);
-      for (const floor of [1, 2, 3, 1, 0, 2, 0, 3, 2, 1, 0]) {
-        const pulls = lift.stepper.pulls, from = lift.near;
-        go(lift, floor);
-        check(inStep(lift) && level(lift, floor), `at ${lift.stepper.at + 1}, not ${floor + 1}, set for ${slow} at ${full} fpm`);
-        check(lift.stepper.pulls - pulls === Math.abs(floor - from), `${lift.stepper.pulls - pulls} notches from ${from + 1} to ${floor + 1}`);
-      }
-    }
-    return `${lift.stepper.pulls} notches`;
-  });
+  const inStep = (l) => l.indicated(l.near) && l.contacts[`${l.near + 1}F`];
 
   test('Traction: at 100 fpm it goes home from the top', () => {
     const lift = start({ load: 2500 });
@@ -540,81 +527,11 @@ const SelectorRuns = ({ test, once, check, selector }) => {
     lift.advance(1);
     lift.set('mode', 'auto');
     check(lift.h < Top - 0.2 && lift.h > Top - 2, `inspection left it ${Top - lift.h} m down`);
-    // The pie plate has lost nothing, and goes only to the next floor down.
-    const home = selector === 'pie' ? 2 : 0;
+    // Neither selector has lost anything, and it goes only to the next floor down.
+    const home = 2;
     const took = until(lift, 'it to home', (l) => l.near === home && inStep(l) && !l.contacts.HR && still(l), 80);
     check(level(lift, home), lift.faults.join(', '));
     return `${took.toFixed(0)} s`;
-  });
-
-  once('Traction: a worn pawl puts the stepper out of step, and a terminal landing puts it right', () => {
-    const lift = start({ pawl: true });
-    // Every third notch slips: the one to the fourth floor, unseen, as it is
-    // driven home there; then the last on the way to the second.
-    go(lift, 3);
-    check(inStep(lift), 'not driven home at the top');
-    let wrong = 0, seen = false;
-    for (const floor of [1, 2, 1, 3, 1, 2]) {
-      lift.press(`car${floor + 1}`);
-      until(lift, `floor ${floor + 1} to be answered`, (l) => !l.contacts[`${floor + 1}C`] && !l.pressed[`car${floor + 1}`] && opened(l), 90);
-      until(lift, 'it to settle', still);
-      if (lift.near !== floor) ++wrong;
-      if (lift.faults.includes('stepper out of step')) seen = true;
-      if (lift.near === 0 || lift.near === 3) check(inStep(lift), 'not driven home');
-      rest(lift);
-    }
-    check(wrong > 0 && seen, `wrong ${wrong} times, ${seen ? '' : 'un'}noticed`);
-    lift.clearFaults();
-    lift.advance(0.3);
-    check(inStep(lift) && !lift.faults.length, lift.faults.join(', '));
-    go(lift, 2);
-    return `${wrong} wrong landings`;
-  });
-
-  once('Traction: with its up magnet blocked the car runs on to the top, and waits there for the stepper', () => {
-    const lift = start();
-    lift.controller.force('SNU', 'out');
-    lift.press('car2');
-    until(lift, 'the top', (l) => l.near === 3 && still(l));
-    lift.advance(3);
-    check(lift.stepper.at === 0 && !lift.contacts.DO && !lift.contacts.RN && level(lift, 3), 'it answered something there');
-    lift.controller.force('SNU', '');
-    lift.advance(0.5);
-    check(inStep(lift), 'not driven home');
-    arrive(lift, 1);
-  });
-
-  once('Traction: stopped between floors or run by hand, it has its stepper reset before it answers', () => {
-    const lift = speeding();
-    lift.set('carStop', true);
-    until(lift, 'it to stop', still);
-    // With a call ahead it goes on, still in step.
-    lift.set('carStop', false);
-    arrive(lift, 3);
-    check(inStep(lift), 'lost count on the way');
-    rest(lift);
-    // With the only call at the landing it was slowing for, it goes home first.
-    lift.press('car2');
-    until(lift, 'it to slow', (l) => l.contacts.ST);
-    lift.set('carStop', true);
-    until(lift, 'it to stop', still);
-    lift.set('carStop', false);
-    let lowest = 9;
-    until(lift, 'the second floor', (l) => { lowest = Math.min(lowest, l.h); return l.near === 1 && opened(l); }, 90);
-    check(lowest < 0.02 && inStep(lift), `went down to ${lowest} m`);
-    rest(lift);
-    // Back from inspection, part of the way to another floor and back again.
-    lift.set('mode', 'inspection');
-    lift.hold('up', true);
-    lift.advance(9);
-    lift.hold('up', false);
-    lift.advance(1);
-    lift.set('mode', 'auto');
-    check(lift.h > Floors[1] + 0.5, 'it did not move');
-    lift.press('car3');
-    until(lift, 'it to home', (l) => l.near === 0 && inStep(l) && !l.contacts.HR, 60);
-    arrive(lift, 2);
-    check(inStep(lift), 'not in step');
   });
 
   test('Traction: with advance opening the doors start in the door zone, and only as it comes in', () => {
@@ -716,7 +633,8 @@ const SelectorRuns = ({ test, once, check, selector }) => {
     check(run('full', 150).top < 0.8 * plain.top && run('full', 300).top > 1.4 * plain.top, 'full speed');
     check(run('level', 14).levelSpeed < 0.75 * plain.levelSpeed, 'leveling speed');
     check(run('accel', 1).time > plain.time + 0.7, 'dashpots');
-    check(run('slow', 1.3).slowAt > 1.25 * plain.slowAt && run('slow', 1.3).time > plain.time, 'slowdown');
+    // On the strip carriage it moves the wipers along, by as many inches at any speed.
+    check(run('slow', 1.3).slowAt > (selector === 'strip' ? 1.06 : 1.25) * plain.slowAt && run('slow', 1.3).time > plain.time, 'slowdown');
     const up = (series) => { const lift = start({ load: 2500 }); lift.adjust('series', series); lift.press('car4'); until(lift, 'the top', (l) => l.h > 9); return lift.trip.top; };
     check(up(0) < up(0.92) - 10 * Fpm, 'series field');
   });

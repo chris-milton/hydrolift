@@ -1,7 +1,7 @@
 'use strict';
 
 // The elevators with a computer for a controller: what one of them has in
-// place of its vanes, floor switches and relays, whatever moves its car.
+// place of its vanes, roller switches and relays, whatever moves its car.
 const ComputerLift = (() => {
   const { Inch } = Tape;
 
@@ -99,9 +99,9 @@ const ComputerLift = (() => {
 
   // ---- The hydraulic one. ----
 
-  // The car meets its slowdown magnets where the relays' vanes would be, below
-  // each landing and above it, and the terminal slowdown switches a little nearer.
-  // The emergency ones are nearer yet.
+  // The car meets its slowdown magnets where it would the relays' roller switches,
+  // below each landing and above it, and the terminal slowdown switches a little
+  // nearer. The emergency ones are nearer yet.
   const Emergency = 10 * Inch;
 
   class HydroComputerLift extends Computered(Lift) {
@@ -118,7 +118,7 @@ const ComputerLift = (() => {
   class TractionComputerLift extends Computered(TractionLift) {
     // The drive's encoder not read, or one of the three phases that feed it lost.
     static settings() { return { ...super.settings(), encoder: false, phase: false }; }
-    constructor(kind = 'center', stops = Traction.Stops.set) { super(kind, stops, 'stepper', new DriveTraction(stops), new TractionComputer(stops)); }
+    constructor(kind = 'center', stops = Traction.Stops.set) { super(kind, stops, '', new DriveTraction(stops), new TractionComputer(stops)); }
 
     hang() { return new Tape(this.floors); }
     get ends() { const { slow, emergency } = this.controller.ends; return { up: slow, down: slow, emergency }; }
@@ -131,10 +131,6 @@ const ComputerLift = (() => {
     switches(dt) {
       const { drive } = this;
       return { ...super.switches(dt), drive: { ready: drive.ready, fault: drive.fault, tuning: !!drive.tuning, car: drive.car(drive.speed) } };
-    }
-    reset() {
-      super.reset();
-      this.settle();
     }
     restore() {
       this.drive.install();
@@ -163,13 +159,10 @@ const ComputerLift = (() => {
       if (c.out.clear) this.drive.clear();
       y.step(dt, { supply: s.power, phases: !s.phase, encoder: !s.encoder, on: k.DON, loop: k.MC, speed: o.speed || 0, gain: o.gain || 0, limp: !!o.limp,
                    brake: k.BK ? (o.brake || 0) / DriveTraction.BrakeVolts : 0, ...this.byHand(k.BK || k.MC) });
-      this.settle();
       this.board(dt);
       this.stepDoors(dt, s.power);
       this.watch();
     }
-    // The hall lanterns and the rest look for the car where a stepper would be.
-    settle() { this.stepper.at = this.stepper.turn = this.controller.pos; this.stepper.lost = false; }
     indicated(floor) { return this.contacts[`${floor + 1}F`]; }
 
     get faults() {

@@ -144,13 +144,16 @@ class TractionComputer extends Computer {
     this.limits();
   }
   adjust(key, value) { super.adjust(key, value); this.limits(); }
+  // The farthest out the car's cam is long enough for. Beyond that it would have
+  // gone by the switch, and let it make again, before the car was at the end.
+  static Reach = 2.95;
   // Where the terminal switches belong for its speed: the slowdown just inside
   // where it should have begun to slow for the last landing, and the emergency
   // one inside that, with how fast it may be going there, which is told to the
   // safety processor whenever it comes out another.
   limits() {
     const { top } = this.v, r = this.rates(top), full = Pattern.stopping(r.top, 0, r);
-    this.ends = { slow: Math.max(0.93 * full, 0.25), emergency: Math.max(0.45 * full, 0.15) };
+    this.ends = { slow: Math.min(TractionComputer.Reach, Math.max(0.93 * full, 0.25)), emergency: Math.max(0.45 * full, 0.15) };
     const end = Math.ceil(Math.max(50, (1.25 * Pattern.curve(this.ends.emergency, r).v) / TractionComputer.Rate));
     if (end !== this.rated) this.guard.v.end = this.rated = end;
     // One moved past the car in the middle of a run has not been come to.

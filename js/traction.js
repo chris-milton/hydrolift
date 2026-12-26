@@ -98,16 +98,17 @@ const Traction = (() => {
   // ---- What is set on it. ----
 
   // How far out from a landing it slows down, as so long at its full speed.
-  // The vanes and the terminal switches are moved to suit that.
+  // The terminal switches are moved to suit that, and the selector's brushes if
+  // it has them.
   const SlowdownTime = 1.3;
   // The adjusters: where they start, how far they go, and what is said of
-  // either end. The slowdown vanes' is a share of where they should be.
+  // either end. The slowdown's is a share of what it should be.
   const Adjusters = {
     full: { set: 200, least: 100, most: 300, step: 10, fine: 5, name: 'Full speed', unit: 'fpm', ends: ['slower', 'faster'] },
     level: { set: 26, least: 12, most: 50, name: 'Leveling speed', unit: 'fpm', ends: ['slower', 'faster'] },
     land: { set: 11, least: 4, most: 25, name: 'Landing speed', unit: 'fpm', ends: ['slower', 'faster'] },
     accel: { set: 0.45, least: 0.15, most: 1.2, name: 'Accelerating dashpots', unit: 's', ends: ['quicker', 'gentler'] },
-    slow: { set: 1, least: 0.7, most: 1.4, step: 0.05, fine: 0.01, name: 'Slowdown vanes', ends: ['later', 'sooner'] },
+    slow: { set: 1, least: 0.7, most: 1.4, step: 0.05, fine: 0.01, name: 'Slowdown', ends: ['later', 'sooner'] },
     series: { set: 0.92, least: 0, most: 1.3, name: 'Series field', unit: '%', ends: ['weaker', 'stronger'] },
     spring: { set: 1, least: 0.3, most: 1.6, name: 'Brake springs', unit: '%', ends: ['looser', 'tighter'] },
     soft: { set: 0.3, least: 0, most: 1, name: 'Brake setting', unit: '%', ends: ['harder', 'softer'] },
@@ -134,22 +135,22 @@ const Traction = (() => {
         brakeStuck: false,  // its shoes stay off the drum
         brakeCoil: false,   // its coil is open
         motorField: false, generatorField: false, suicide: false,  // circuits open
-        // What can be wrong with the selector, by which it is. The stepper's pawl
-        // slips off a tooth now and then, or the screw's notching switch sticks.
-        pawl: false,
-        screw: false,       // the screw's motor is open
-        magnet: false, stuck: false, finger: false,  // the ring's magnet open, the ring hung up, a finger that makes no contact
+        // What can be wrong with the selector, by which it is: the pie plate's ring's
+        // magnet open, the ring hung up, a finger that makes no contact; and the
+        // strip carriage's tape parted, or jumped on its wheel, or a tap off its resistor.
+        magnet: false, stuck: false, finger: false,
+        tape: false, jumped: false, tap: false,
       };
     }
-    static adjustment() { return Object.fromEntries(Object.entries(Adjusters).map(([k, a]) => [k, a.set])); }
+    static adjustment() { return Object.fromEntries(Object.entries(this.Adjusters).map(([k, a]) => [k, a.set])); }
 
     // For so many landings.
     constructor(stops = Stops.set) {
       this.floors = heights(stops);
       this.top = this.floors[stops - 1];
       this.carRopes = this.top + CarRopes;  // with the car at the bottom
-      this.settings = Traction.defaults();
-      this.adjusted = Traction.adjustment();
+      this.settings = this.constructor.defaults();
+      this.adjusted = this.constructor.adjustment();
       this.reset();
     }
 
@@ -198,7 +199,7 @@ const Traction = (() => {
     // Whatever has failed mended, where the car stands.
     mend() {
       const { load, ropes } = this.settings;
-      this.configure({ ...Traction.defaults(), load, ropes });
+      this.configure({ ...this.constructor.defaults(), load, ropes });
       this.settings.ropes = false;
       this.heat = 0;
       this.governorOpen = this.jaws = this.plank = false;
@@ -230,7 +231,7 @@ const Traction = (() => {
     resetGovernor() { this.governorOpen = this.jaws = false; }
     resetPlank() { this.plank = false; }
 
-    get pastEnd() { return this.h < -4 * Inch || this.h > this.top + 4 * Inch; }
+    get pastEnd() { return this.h < -5 * Inch || this.h > this.top + 5 * Inch; }
     get carMass() { return CarMass + this.load; }
     get carWeight() { return this.carMass * Gravity; }
     get counterHeight() { return this.w; }  // from where it is with the car at the bottom
@@ -251,9 +252,12 @@ const Traction = (() => {
     // set for.
     get slowing() { return SlowdownTime * this.placed.full * Fpm; }
     get slowdown() { return this.placed.slow * this.slowing; }
-    // The vanes and terminal switches moved to suit its adjusters.
+    // The terminal switches moved to suit its adjusters.
     place() { const { full, slow } = this.adjusted; this.placed = { full, slow }; }
+    // The fastest it should go, set as it is.
+    get fastest() { return max(this.adjusted.full, this.placed.full) * Fpm; }
     get motorConstant() { return MotorConstant * this.field; }
+    get torque() { return this.motorConstant * this.current; }
     get setReady() { return this.exciter / ExciterVolts; }
     get fieldProved() { return this.field > FieldProved; }
     get brakeLifted() { return this.shoes > 0.7; }
@@ -287,7 +291,7 @@ const Traction = (() => {
       this.shoes = clamp(this.shoes + (pulls || release || wind || s.brakeStuck ? dt : -dt) / 0.06, 0, 1);
       const press = max(0, 1 - this.shoes / 0.25);
 
-      this.pullRopes(dt, this.motorConstant * this.current + (wind ? clamp(HandGrip * (wind * WindingSpeed - this.worm), -HandTorque, HandTorque) : 0), press);
+      this.pullRopes(dt, this.torque + (wind ? clamp(HandGrip * (wind * WindingSpeed - this.worm), -HandTorque, HandTorque) : 0), press);
       this.moveCar(dt);
       this.moveCounterweight(dt);
       this.watchSpeed(dt);
@@ -454,7 +458,7 @@ const Traction = (() => {
   }
 
   return Object.assign(Traction, {
-    Gravity, Inch, Foot, Pound, Fpm, Pitch, Stops, heights, RatedSpeed, Capacity, CarMass, CounterMass, Balance, Bolster, Runby, BufferStroke, Overhead,
+    Gravity, Inch, Foot, Pound, Fpm, Pitch, Stops, heights, RatedSpeed, Capacity, CarMass, CounterMass, Balance, Bolster, Runby, BufferStroke, Overhead, SlowdownTime,
     Ropes, RopeDiameter, CounterRopes, SheaveRadius, Ratio, GearEfficiency, Wrap, MotorConstant, LoopResistance, RatedCurrent, RatedVolts, SetCurrent, SetSpeed,
     ExciterVolts, LoopInductance, DynamicBraking, FieldLag, MotorResidual, SwitchSpeed, SwitchUp, TripSpeed, GovernorRadius, BufferSpeed, LeverTravel, WedgeTravel, volts,
   });

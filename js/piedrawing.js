@@ -8,8 +8,8 @@
 const PieDrawing = (() => {
   const { disc, lathe, plate, hull, tube, coil, Shape } = Shapes;
   const { Paint, letters, prism } = Look;
-  const { Piece, turnY, lay, upright, across, deep, block, round, sweep, flow, screw, slot, hex, light } = Pieces;
-  const { Cast, Molded, Browned, Polished, Lever, Engraved, Red, Rail, Dark } = Pieces.Paints;
+  const { Piece, TapeWheel, turnY, lay, upright, across, deep, block, round, sweep, flow, screw, slot, hex, light } = Pieces;
+  const { Cast, Molded, Browned, Polished, Lever, Engraved, Red, Rail, Dark, Frame: FramePaint } = Pieces.Paints;
   const { cos, sin, PI, abs, sqrt, sinh, cosh, hypot } = Math;
   const { Inch } = Traction, { Turn, Tracks, Fingers, Brushes, Press, Ramp, Slope } = PieSelector;
   const Degree = PI / 180;
@@ -34,7 +34,6 @@ const PieDrawing = (() => {
 
   // ---- Paints. ----
 
-  const FramePaint = { color: [0.03, 0.032, 0.037], rough: 0.36, phantom: true };
   const PanelBlack = { color: [0.02, 0.021, 0.023], rough: 0.34, phantom: true };
   const PlateMetal = { color: [0.72, 0.725, 0.74], metal: 1, rough: 0.34 };
   const Collar = { color: [0.27, 0.275, 0.285], metal: 0.85, rough: 0.5 };
@@ -45,7 +44,6 @@ const PieDrawing = (() => {
   const Foil = { color: [0.62, 0.61, 0.57], metal: 0.4, rough: 0.42 };
   const Braids = [[0.36, 0.1, 0.08], [0.13, 0.13, 0.135], [0.3, 0.33, 0.28], [0.42, 0.35, 0.22]].map((color) => ({ color, rough: 0.85 }));
   const Braid = { color: [0.06, 0.053, 0.048], rough: 0.8, phantom: true };
-  const Tape = { color: [0.5, 0.51, 0.53], metal: 1, rough: 0.32 };
 
   // A chain hanging loose between two points: where it is at so many places
   // along it, [across, up].
@@ -61,6 +59,7 @@ const PieDrawing = (() => {
   }
 
   return class PieDrawing {
+    static Title = 'pie plate selector';
     static Wheel = Wheel;
     static Axle = Axle;
 
@@ -110,31 +109,8 @@ const PieDrawing = (() => {
 
     // The tape, its wheel, the axle and gears, and the chain.
     buildDrive() {
-      const { r, x, teeth } = Wheel, w = (this.wheel = new Piece(this.root));
-      const rim = (r0, r1, x0, x1) => lathe([[r0, x0], [r1, x0], [r1, x1], [r0, x1], [r0, x0]], 72).alongX();
-      w.put(FramePaint, rim(r - 0.75, r - 0.02, -0.5, 0.5), rim(r - 0.55, r + 0.16, -0.62, -0.5), rim(r - 0.55, r + 0.16, 0.5, 0.62), across(1.15, -0.9, 0.9, 0, 0, { bevel: 0.08 }));
-      w.put(Paint.Bright, rim(r + 0.1, r + 0.18, -0.6, -0.52), rim(r + 0.1, r + 0.18, 0.52, 0.6), across(0.5, -1.1, 1.1));
-      for (let k = 0; k < 5; ++k) {
-        const a = (2 * PI * k) / 5, c = cos(a), s = sin(a), f = ([q, y, z]) => [q, y * c - z * s, y * s + z * c];
-        // An outline [out, wide], stood up along y.
-        w.put(FramePaint, plate(hull([[0.6, 0, 0.7], [r - 0.6, 0, 0.42]], 20), -0.28, 0.28, { bevel: 0.08 }).alongX().map(f, f));
-      }
-      for (let k = 0; k < teeth; ++k) {
-        const a = (2 * PI * k) / teeth, c = cos(a), s = sin(a), f = ([q, y, z]) => [q, y * c - z * s, y * s + z * c];
-        w.put(Paint.Bright, disc(0.1, 0, 0.16, { segments: 10, bevel: 0.05 }).alongY().move(0, r - 0.02).map(f, f));
-      }
-      // The tape goes over it, up on the car's side and down on the other.
-      const t = new Piece(this.root);
-      const over = Array.from({ length: 49 }, (_, k) => (PI * k) / 48), face = new Shape();
-      for (const [rr, out] of [[r + 0.05, 1], [r + 0.015, -1]]) {
-        let last = null;
-        for (const a of over) { const here = [-0.42, 0.42].map((q) => face.vertex(q, rr * sin(a), rr * cos(a), 0, out * sin(a), out * cos(a))); if (last) face.quad(last[0], last[1], here[1], here[0]); last = here; }
-      }
-      t.put(Tape, face.move(x, Axle, 0), block(x - 0.42, 0, r + 0.015, x + 0.42, Axle, r + 0.05, 0.005), block(x - 0.42, 0, -r - 0.05, x + 0.42, Axle, -r - 0.015, 0.005));
-      const holes = new Shape();
-      for (let k = 0; k < Math.floor(Axle) - 1; ++k) holes.add(disc(0.11, -0.004, 0.004, { segments: 12 }).move(0, k + 0.5));
-      this.tape = [1, -1].map((side) => new Piece(this.fine).put(Dark, new Shape().add(holes)));
-
+      const { x } = Wheel;
+      this.wheel = new TapeWheel(this.root, this.fine, Wheel.r, Wheel.teeth, [x, Axle, 0]);
       const axle = (this.axle = new Piece(this.root));
       axle.put(Polished, across(0.45, x, -0.55));
       // Two bevel gears alike, with their points where the axles would meet.
@@ -351,10 +327,9 @@ const PieDrawing = (() => {
       this.shaft.stand(0, 0, 0, turn);
       this.gear.stand(0, Axle, 0, turn);
       this.axle.roll(0, Axle, 0, turn);
-      this.wheel.roll(Wheel.x, Axle, 0, turn);
+      this.wheel.pose(turn, s.x);
       this.plates.forEach((p, j) => p.stand(0, this.at[j], 0, s.facing(j) - s.angle));
-      const past = s.x / Inch, mod = (a, b) => ((a % b) + b) % b;
-      this.tape.forEach((t, k) => t.at(Wheel.x, mod(k ? -past : past, 1), k ? -Wheel.r - 0.05 : Wheel.r + 0.05));
+      const mod = (a, b) => ((a % b) + b) % b;
       this.chain.forEach((c, k) => c.at(Chain[0], mod(k ? s.height / Inch : -s.height / Inch, 1) - 0.5, Chain[1 + k]));
       this.crosshead.at(0, y);
       this.ring.at(0, s.ring.up / Inch);
@@ -378,6 +353,9 @@ const PieDrawing = (() => {
 
     // From its own inches to where that is in the building.
     beyond(x, y, z) { const c = cos(this.turn), s = sin(this.turn), [ox, oy, oz] = this.stands; return [ox + (x * c + z * s) * Inch, oy + y * Inch, oz + (z * c - x * s) * Inch]; }
+
+    // Where its name goes.
+    get crown() { return this.beyond(5, this.top + 1, 5.6); }
 
     // Its places to be seen from: the whole of it, and close to the ring, which
     // goes up and down with it.

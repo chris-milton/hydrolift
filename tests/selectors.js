@@ -1,8 +1,8 @@
 'use strict';
 
-// The pie plate and the screw drive selectors: what each does of its own, what
+// The strip carriage and the pie plate selectors: what each does of its own, what
 // is drawn of it, and that neither can be left stuck. That the elevator runs
-// with them as it does with the stepper, the traction and floor tests see to.
+// with either, the traction and floor tests see to.
 function SelectorTests({ test, check }) {
   const T = Traction, { Inch, Fpm, Pound } = T, { PI } = Math, eye = [3, 16, 4], inches = (v) => v / Inch;
   const near = (a, b, within, what) => check(Math.abs(a - b) <= within, `${what}: ${a.toFixed(4)}, not ${b.toFixed(4)}`);
@@ -89,62 +89,199 @@ function SelectorTests({ test, check }) {
     }
   });
 
-  // ---- The screw drive. ----
+  // ---- The strip carriage. ----
 
-  test('Screw drive: a floor for each notching vane, in about a quarter of a second, and never two', () => {
-    const lift = made('screw'), s = lift.selector;
-    let steps = 0, slowest = 0, began = 0;
-    for (const full of [100, 300]) {
+  const D = StripSelector, allowed = (l) => (l.selector.tapped(l.contacts, l.works.settings) * T.RatedSpeed) / Fpm;
+
+  test('Strip carriage: a floor wanted is found at the same distance at any speed, and only that way', () => {
+    let least = 9, most = 0;
+    for (const full of [100, 200, 300]) {
+      const lift = made('strip', 8, 900), s = lift.selector;
       lift.adjust('full', full);
-      for (const to of [7, 6, 2, 3, 0]) {
-        const from = s.floor;
-        let n = 0, moving = false;
+      for (const to of [7, 2, 4, 3, 0]) {
+        const way = Math.sign(to - lift.near), from = lift.near;
+        let found = 0;
         go2(lift, to, (l) => {
-          if (s.still === moving) { moving = !moving; if (moving) { ++n; began = l.works.time; } else slowest = Math.max(slowest, l.works.time - began); }
-          check(!(l.contacts.SNU && l.contacts.SND), 'both its contactors are in');
-          if (s.still) check(s.over(s.floor) > ScrewSelector.Stop, `it stands off floor ${s.floor + 1}`);
+          const n = l.floors.filter((_, k) => l.contacts[`${k + 1}F`]).length;
+          check(n < 3, `${n} floor relays in at ${l.h.toFixed(2)} m`);
+          near(s.x, l.h, 1e-9, 'its carriage');
+          if (l.contacts.ST && !found) found = way * (l.floors[to] - l.h);
         });
-        check(s.floor === to && n === Math.abs(to - from), `${n} steps from ${from + 1} to ${to + 1}, and at ${s.floor + 1}`);
-        steps += n;
+        check(found, `never found floor ${to + 1} from ${from + 1}`);
+        least = Math.min(least, found); most = Math.max(most, found);
       }
     }
-    check(slowest < 0.4, `${slowest.toFixed(2)} s for one`);
-    return `${steps} steps, ${slowest.toFixed(2)} s at most`;
+    check(least > D.Find - D.Finding && most <= D.Find + D.Finding + 1e-6, `from ${inches(least).toFixed(1)} to ${inches(most).toFixed(1)} in. out`);
+    return `${inches(least).toFixed(0)} to ${inches(most).toFixed(0)} in. out, from 100 to 300 fpm`;
   });
 
-  test('Screw drive: a sticking switch puts it out of step, and a terminal landing puts it right', () => {
-    const lift = made('screw', 6);
-    lift.configure({ pawl: true });
-    let wrong = 0, seen = false, right = 0;
-    for (const to of [5, 2, 3, 1, 4, 0, 3, 5]) {
-      lift.press(`car${to + 1}`);
-      until(lift, `floor ${to + 1} to be answered`, (l) => !l.contacts[`${to + 1}C`] && !l.pressed[`car${to + 1}`] && l.control.state === 'open' && still(l), 150);
-      lift.advance(1);
-      if (lift.near !== to) ++wrong;
-      if (lift.faults.includes('selector out of step')) seen = true;
-      if (lift.near === 0 || lift.near === 5) { check(lift.selector.floor === lift.near, 'not driven home'); ++right; }
-      until(lift, 'the doors to shut', shut);
+  test('Strip carriage: the field has whichever asks for less, the strip or the accelerating relays, so a slower car slows later', () => {
+    const told = [];
+    for (const full of [100, 200, 300]) {
+      const lift = made('strip', 8, 1125);
+      lift.adjust('full', full);
+      for (const to of [7, 0]) {
+        const way = Math.sign(to - lift.near);
+        let began = 0, was = '', since = 0;
+        go2(lift, to, (l) => {
+          const { ST, RN, SL } = l.contacts, now = `${ST}${RN}${SL}${l.controller.notch}${allowed(l).toFixed(1)}`;
+          since = now === was ? since + 1 : 0;
+          was = now;
+          if (SL && !began) began = way * (l.floors[to] - l.h);
+          // The relay is a moment in going over, and does so for a few volts.
+          if (ST && RN && since > 40) near(Math.abs(l.field) / Fpm, Math.max(l.works.adjusted.level, Math.min(l.asked, allowed(l))), 7.3, `the field at ${full} fpm, ${inches(way * (l.floors[to] - l.h)).toFixed(0)} in. out`);
+        });
+        near(inches(began), inches(D.starts(full * Fpm, 1)), 8, `where it begins to slow from ${full} fpm, inches`);
+        if (way > 0) told.push(`${Math.round(inches(began))} in.`);
+      }
     }
-    check(wrong && seen && right, `wrong ${wrong} times, ${seen ? '' : 'un'}noticed, ${right} times put right`);
-    lift.clearFaults();
-    lift.advance(0.3);
-    check(!lift.faults.length && lift.selector.floor === lift.near, lift.faults.join());
-    for (const to of [2, 4]) go2(lift, to);
-    return `${wrong} wrong landings`;
+    return `${told.join(', ')} out, at 100, 200 and 300 fpm`;
   });
 
-  test('Screw drive: with its motor dead it runs to the end and waits, and mended it is driven home', () => {
-    for (const [call, end] of [[3, 5], [1, 5]]) {
-      const lift = made('screw', 6);
-      lift.configure({ screw: true });
-      lift.press(`car${call + 1}`);
-      until(lift, 'the top', (l) => l.near === end && still(l), 120);
-      lift.advance(3);
-      check(lift.selector.floor === 0 && !lift.contacts.RN && Math.abs(lift.h - lift.top) < 0.5 * Inch, `it is at ${lift.h} m`);
-      lift.configure({ screw: false });
-      lift.advance(3);
-      check(lift.selector.floor === end || lift.contacts.RN, 'not driven home');
-      go2(lift, call);
+  test('Strip carriage: its strip goes by a step at a time, each with less, and never with volts enough between two for an arc', () => {
+    const lift = made('strip', 8), s = lift.selector;
+    lift.adjust('full', 300);
+    let steps = 0;
+    for (const to of [7, 2, 0]) {
+      const way = Math.sign(to - lift.near);
+      let was = -2;
+      go2(lift, to, (l) => {
+        if (!l.contacts.ST || !l.contacts.RN) return;
+        const { floor, step: at } = s.under(way);
+        check(floor === to, `it is on the strip to floor ${floor + 1}`);
+        check(at === was || at === was + 1 || was === -2, `from step ${was} to ${at}`);
+        steps += at !== was;
+        was = at;
+      });
+      check(was === D.Steps - 1, `it got only to step ${was}`);
+    }
+    // A string of 60 ohms across 125 volts, tapped so that each step has its share
+    // with the field's 60 ohms drawing on it: between two as they stand, and as a
+    // wiper leaves the one with the field's current going on through the other.
+    const Volts = 125, Ohms = 60, Field = 60, taps = Array.from({ length: D.Steps }, (_, k) => {
+      let low = 0, high = 1;
+      for (let n = 0; n < 50; ++n) { const q = (low + high) / 2; if ((q * Field) / (Field + Ohms * q * (1 - q)) < D.allows(k)) low = q; else high = q; }
+      return high;
+    });
+    let most = 0;
+    for (let k = 0; k + 1 < taps.length; ++k) {
+      const [a, b] = [taps[k], taps[k + 1]], amps = (D.allows(k) * Volts) / Field, at = (q) => Volts * q - amps * Ohms * Math.min(q, b) * (1 - Math.max(q, b));
+      check(a > b, `step ${k + 2} is no lower than ${k + 1}`);
+      most = Math.max(most, Volts * (a - b), at(a) - at(b));
+    }
+    check(most < 11, `${most.toFixed(1)} V between two`);
+    return `${most.toFixed(1)} V at the most, over ${steps} steps`;
+  });
+
+  for (const [floors, load] of [[4, 0], [5, 1125], [8, 2500]])
+    test(`Strip carriage: it slows alike and stops level at every speed, ${floors} floors with ${load} lb`, () => {
+      const hard = [], into = [];
+      for (const full of [100, 200, 300]) for (const set of [0.7, 1, 1.4]) {
+        const lift = made('strip', floors, load);
+        lift.adjust('full', full);
+        lift.adjust('slow', set);
+        for (const to of [floors - 1, 1, 2, 0]) {
+          go2(lift, to);
+          const t = lift.last, told = `${(t.loss / T.Foot).toFixed(1)} ft/s², ${(t.levelAt / Fpm).toFixed(0)} fpm into the leveling zone, at ${full} fpm with the wipers at ${set}`;
+          if (set === 1) { hard.push(t.loss / T.Foot); into.push(t.levelAt / Fpm); check(t.loss < 3.5 * T.Foot && t.levelAt < 55 * Fpm, told); }
+          check(t.loss < 5 * T.Foot && t.levelAt < 115 * Fpm, told);
+        }
+        // As it comes it stops right the first time, whatever it carries.
+        check(!lift.faults.length && lift.relevels <= (set === 1 ? 0 : 4), `${lift.faults}, ${lift.relevels} releveled, at ${full} fpm with the wipers at ${set}`);
+      }
+      return `at most ${Math.max(...hard).toFixed(1)} ft/s², ${Math.min(...into).toFixed(0)} to ${Math.max(...into).toFixed(0)} fpm into the leveling zone`;
+    });
+
+  test('Strip carriage: a floor called for before its contact comes is stopped at, and after that passed and come back to', () => {
+    for (const full of [100, 200, 300]) {
+      const taken = [];
+      for (const short of [116, 98]) {
+        const lift = made('strip', 6, 900);
+        lift.adjust('full', full);
+        lift.press('car6');
+        until(lift, 'it to come near', (l) => l.h > l.floors[3] - short * Inch);
+        lift.press('car4');
+        until(lift, 'a floor', (l) => l.near >= 3 && l.control.state === 'open' && still(l), 60);
+        taken.push(lift.near === 3);
+        check(lift.trip.loss < 3.5 * T.Foot, `${(lift.trip.loss / T.Foot).toFixed(1)} ft/s²`);
+        if (lift.near !== 3) { check(lift.near === 5, `it stopped at floor ${lift.near + 1}`); until(lift, 'floor 4 after all', open(3), 90); }
+      }
+      check(taken[0] && !taken[1], `at ${full} fpm: ${taken}`);
+    }
+  });
+
+  test('Strip carriage: stopped between floors, by the stop switch, a power failure or by hand, it still knows where it is', () => {
+    for (const [load, how] of [[0, 'stop'], [2500, 'stop'], [0, 'power'], [1500, 'hand']]) {
+      const lift = made('strip', 5, load), s = lift.selector;
+      if (how === 'hand') { lift.set('mode', 'inspection'); lift.hold('up', true); lift.advance(9); lift.hold('up', false); lift.advance(1); lift.set('mode', 'auto'); }
+      else {
+        lift.press('car4');
+        until(lift, 'it to be on its way', (l) => l.h > 1.55 * T.Pitch);
+        const [name, off, on] = how === 'stop' ? ['carStop', true, false] : ['power', false, true];
+        lift.set(name, off);
+        lift.advance(4);
+        lift.set(name, on);
+      }
+      near(s.x, lift.h, 1e-9, 'its carriage');
+      lift.press('car2');
+      until(lift, `the second floor, ${how}`, (l) => open(1)(l) && !l.pressed.car2, 120);
+      check(Math.abs(lift.h - lift.floors[1]) < 0.45 * Inch && !lift.faults.length, `${how}: ${lift.h} m, ${lift.faults}`);
+      for (const to of [2, 4, 0]) go2(lift, to);
+    }
+  });
+
+  test('Strip carriage: whatever fails of it the car still stops at a floor, and mended is right again', () => {
+    for (const wrong of ['tape', 'jumped', 'tap']) for (const when of ['before', 'under way', 'slowing']) {
+      const lift = made('strip', 6, 700), fail = () => lift.configure({ [wrong]: true });
+      lift.adjust('full', 300);
+      if (when === 'before') fail();
+      lift.press('car5');
+      if (when !== 'before') { until(lift, 'it to be on its way', (l) => (when === 'slowing' ? l.contacts.ST : l.h > 5)); fail(); }
+      if (wrong === 'tape') {
+        // Its switch opens the safety string.
+        lift.advance(8);
+        check(!lift.contacts.SAF && Math.abs(lift.v) < 1e-3 && lift.faults.includes('selector tape parted'), `${when}: ${lift.status[0]}`);
+      } else {
+        until(lift, `a floor, ${wrong} ${when}`, (l) => l.contacts.LV && still(l) && l.near > 0, 120);
+        check(Math.abs(lift.h - lift.floors[lift.near]) < 0.5 * Inch && lift.contacts.SAF, `${wrong} ${when}: ${lift.h}`);
+      }
+      lift.clearFaults();
+      lift.advance(1);
+      check(!lift.faults.length, `${wrong}: ${lift.faults}`);
+      for (const to of [1, 5]) { lift.press(`car${to + 1}`); until(lift, `floor ${to + 1}, mended after ${wrong}`, (l) => open(to)(l) && !l.pressed[`car${to + 1}`], 150); }
+      check(Math.abs(lift.h - lift.floors[5]) < 0.45 * Inch, `${wrong}, mended: ${inches(lift.h - lift.floors[5])} in. off`);
+    }
+  });
+
+  test('Strip carriage: were it to say nothing at all, or full speed all the way, the switches in the hoistway stop the car at either end', () => {
+    const off = [];
+    for (const load of [0, 1125, 2500]) for (const full of [false, true]) for (const way of [1, -1]) {
+      const lift = made('strip', 6, load), last = lift.floors.length - 1, end = way > 0 ? last : 0, { read, tapped } = D.prototype;
+      lift.adjust('full', 300);
+      if (way < 0) go2(lift, last);
+      lift.press(way > 0 ? 'car6' : 'car1');
+      until(lift, 'it to be on its way', (l) => Math.abs(l.v) > 280 * Fpm);
+      if (!full) lift.selector.read = function (l) { return { ...read.call(this, l), stopUp: this.floors.map(() => false), stopDown: this.floors.map(() => false) }; };
+      else lift.selector.tapped = () => 1;
+      until(lift, 'it to stop', (l) => Math.abs(l.v) < 0.002 && !l.contacts.U && !l.contacts.D, 60);
+      off.push(way * inches(lift.h - lift.floors[end]));
+      check(lift.near === end && lift.contacts.SAF && Math.abs(off[off.length - 1]) < 2, `${off[off.length - 1].toFixed(1)} in. past it`);
+      Object.assign(lift.selector, { read, tapped });
+    }
+    return `within ${Math.max(...off.map(Math.abs)).toFixed(1)} in.`;
+  });
+
+  test('Each selector has its own leveling speed as it is installed, and one set by hand goes with the car to the other', () => {
+    for (const [from, to] of [['strip', 'pie'], ['pie', 'strip']]) {
+      const was = made(from, 4), now = made(to, 4), { level } = now.factory;
+      check(level !== was.factory.level && now.works.adjusted.level === level, `${to} starts at ${now.works.adjusted.level}`);
+      now.setLike(was);
+      check(now.works.adjusted.level === level, `${to} after ${from}: ${now.works.adjusted.level}`);
+      was.adjust('level', 20);
+      now.setLike(was);
+      check(now.works.adjusted.level === 20, 'one set by hand is lost');
+      now.restore();
+      check(now.works.adjusted.level === level, 'it is not put back');
     }
   });
 
@@ -152,9 +289,9 @@ function SelectorTests({ test, check }) {
 
   // The relays that go by the selector, each held in or out by hand while it
   // runs, and then let go: nothing locks the car out for good.
-  const Own = { stepper: ['UV', 'DV', 'SV', 'SL', 'NX', 'HR'], pie: ['RM', 'RR', 'RP', 'S2', 'S3', 'HR'], screw: ['UV', 'DV', 'SNU', 'SND', 'NX', 'HR'] };
-  for (const selector of ['stepper', 'pie', 'screw'])
-    test(`${{ stepper: 'Stepper', pie: 'Pie plate', screw: 'Screw drive' }[selector]}: none of its relays held in or out leaves it stuck once it is let go`, () => {
+  const Own = { strip: ['SL', '1A', '3A', 'HR'], pie: ['RM', 'RR', 'RP', 'S2', 'S3', 'HR'] };
+  for (const selector of ['strip', 'pie'])
+    test(`${{ strip: 'Strip carriage', pie: 'Pie plate' }[selector]}: none of its relays held in or out leaves it stuck once it is let go`, () => {
       const names = [...Own[selector], 'ST', 'HM', '3F'];
       check(names.every((name) => new TractionController(5, selector).relays.some((r) => r.name === name)), 'a relay it does not have');
       for (const name of names) for (const how of ['in', 'out']) {
@@ -199,9 +336,9 @@ function SelectorTests({ test, check }) {
     });
     return points;
   };
-  const drawn = (selector, floors = 8, kind = 'center') => { const lift = made(selector, floors, 0, kind), building = new TractionBuilding(Entrance[kind], lift), { room } = building; building.pose(lift, { eye: [2, building.roomFloor + 1, 3] }); return { lift, building, room, drawing: room.pie || room.screwDrive, s: lift.selector }; };
+  const drawn = (selector, floors = 8, kind = 'center') => { const lift = made(selector, floors, 0, kind), building = new TractionBuilding(Entrance[kind], lift), { room } = building; building.pose(lift, { eye: [2, building.roomFloor + 1, 3] }); return { lift, building, room, drawing: room.selector, s: lift.selector }; };
   // The drawing alone, stood at the origin.
-  const alone = (selector, floors = 8) => { const s = new { pie: PieSelector, screw: ScrewSelector }[selector](T.heights(floors)), Drawing = { pie: PieDrawing, screw: ScrewDrawing }[selector], root = new Part(); return { s, root, drawing: new Drawing(root, s, [0, 0, 0], 0) }; };
+  const alone = (selector, floors = 8) => { const s = new { pie: PieSelector, strip: StripSelector }[selector](T.heights(floors)), Drawing = { pie: PieDrawing, strip: StripDrawing }[selector], root = new Part(); return { s, root, drawing: new Drawing(root, s, [0, 0, 0], 0) }; };
 
   test('Pie plate, drawn: a finger that is closed has its shoe on the plate', () => {
     const { s, root, drawing } = alone('pie');
@@ -288,9 +425,9 @@ function SelectorTests({ test, check }) {
     }
   });
 
-  test('Pie plate, drawn: its tape runs from the car over its wheel, round the one in the pit and back to the car', () => {
-    const { lift, building, room, drawing } = drawn('pie'), t = building.selectorTape, wheel = placeOf(building.root, drawing.wheel);
-    near(wheel[12], t.x, 1e-6, 'the wheel, across'); near(wheel[14], t.z, 1e-6, 'the wheel, deep'); near(PieDrawing.Wheel.r * Inch * 2 * PI, PieSelector.Turn, 1e-9, 'a turn of it');
+  for (const [selector, title, Drawing] of [['strip', 'Strip carriage', StripDrawing], ['pie', 'Pie plate', PieDrawing]]) test(`${title}, drawn: its tape runs from the car over its wheel, round the one in the pit and back to the car`, () => {
+    const { lift, building, room, drawing } = drawn(selector), t = building.selectorTape, wheel = placeOf(building.root, drawing.wheel.wheel || drawing.wheel);
+    near(wheel[12], t.x, 1e-6, 'the wheel, across'); near(wheel[14], t.z, 1e-6, 'the wheel, deep'); near(Drawing.Wheel.r * Inch * 2 * PI, lift.selector.constructor.Turn, 1e-9, 'a turn of it');
     for (const h of [0, 5, lift.top]) {
       lift.works.hang(h);
       lift.near = lift.nearest(h);
@@ -305,8 +442,10 @@ function SelectorTests({ test, check }) {
       const g = building.governor;
       check(Math.abs(g.z - (t.z + t.r)) > 0.1 && t.z + t.r < building.middle[1] - 0.13 && t.x + 0.02 < building.right && t.x - 0.02 > building.cab.x1, 'it runs into something');
     }
-    check(!building.vanes.length && !building.unit && !lift.selector.vane, 'there are vanes in the hoistway');
-    check(room.pie && !room.stepperAt && !room.screwDrive, 'there is another selector');
+    check(!building.unit === (selector === 'pie'), 'the leveling vanes are not the strips’ alone');
+    check(room.selector instanceof Drawing, 'it is another selector');
+    // Parted, there is none of it to see.
+    if (selector === 'strip') { lift.configure({ tape: true }); building.pose(lift, { eye }); check(![t.still, t.up, t.down, drawing.wheel.tape].some((part) => part.visible), 'the tape is still there'); }
   });
 
   // The room each separate piece of a part and what is on it takes up.
@@ -334,10 +473,107 @@ function SelectorTests({ test, check }) {
     return all;
   };
 
-  test('Pie plate, drawn: nothing in the machine room runs into it or its wheel, with any doors', () => {
+  // Those of only one paint, on one part of it.
+  const painted = (root, part, paint) => { const only = new Part(part); part.shapes.forEach((shape, material) => { if (paint(material)) only.shapes.set(material, shape); }); const all = boxes(root, only).map(({ low, high }) => ({ low: low.map(inches), high: high.map(inches) })); part.children.splice(part.children.indexOf(only), 1); return all; };
+  const paintOf = (part, wanted) => (m) => [...part.shapes.keys()].indexOf(m) === wanted;
+
+  test('Strip carriage, drawn: its wipers are on what the relays are told, wherever the car is and they are moved', () => {
+    const steps = [];
+    for (const floors of [4, 5, 8]) {
+      const { s, root, drawing } = alone('strip', floors);
+      drawing.pose(s, true, [0, 1, 1]);
+      // The contacts, by where they are across, and the rails, which run all the way.
+      const copper = [...drawing.f.shapes.keys()].findIndex((m) => m.metal === 1 && m.color[0] === 0.86), all = painted(root, drawing.f, paintOf(drawing.f, copper)), rails = all.filter((b) => b.high[1] - b.low[1] > 40), contacts = all.filter((b) => !rails.includes(b));
+      check(rails.length === 5 && all.every((b) => Math.abs(b.high[2] - StripDrawing.Proud) < 1e-3), `${rails.length} rails`);
+      const over_ = (list, [x], y) => list.filter((b) => b.low[0] < x && b.high[0] > x && (y === undefined || (b.low[1] <= y && b.high[1] >= y)));
+      const lanes = [0, 1, 2, 3, 4].map((n) => { const x = [-5.26, -2.81, -0.36, 2.81, 5.26][n], list = over_(contacts, [x]).sort((a, b) => a.low[1] - b.low[1]); return n > 2 ? list.reverse() : list; });
+      check(lanes.map((l) => l.length).join() === [floors - 1, 25 * (floors - 1), floors, 25 * (floors - 1), floors - 1].join(), `there are ${lanes.map((l) => l.length)}`);
+      const gaps = lanes[1].slice(1, 25).map((b, i, l) => (i ? b.low[1] - l[i - 1].high[1] : 0.1 * inches(D.Segment) / s.scale)), step = inches(D.Segment) / s.scale;
+      check(gaps.every((g) => Math.abs(g / step - 0.1) < 0.02), `gaps of ${gaps.map((g) => (g / step).toFixed(2))}`);
+      steps.push(step);
+      let met = 0;
+      for (const slid of [-0.3, 0, 0.4]) for (let x = -0.3; x < s.floors[floors - 1] + 0.3; x += 0.0837) {
+        s.x = x;
+        s.slid = slid * D.Slide;
+        drawing.pose(s, true, [0, 1, 1]);
+        const tips = drawing.slides.flatMap((p) => painted(root, p, (m) => m.metal === 1 && m.color[0] === 0.8)).sort((a, b) => a.low[0] - b.low[0]);
+        check(tips.length === 10 && tips.every((t) => Math.abs(t.low[2] - StripDrawing.Proud) < 1e-3), 'the tips do not touch');
+        const told = [s.floors.findIndex((_, k) => k > 0 && s.finds(k, 1)), s.under(1), s.floors.findIndex((_, k) => s.here(k)), s.under(-1), s.floors.findIndex((_, k) => k < floors - 1 && s.finds(k, -1))];
+        for (let n = 0; n < 5; ++n) {
+          const pair = tips.slice(2 * n, 2 * n + 2).map((t) => [0, 1].map((k) => (t.low[k] + t.high[k]) / 2)), of = pair.map((at) => [over_(rails, at, at[1]).length, over_(contacts, at)[0]]), y = pair[0][1];
+          check(of.filter(([rail]) => rail === 1).length === 1 && of.filter(([rail, c]) => !rail && c).length === 1, `wiper ${n + 1} does not join its lane to its rail`);
+          const lane = lanes[n], on = lane.findIndex((b) => b.low[1] <= y && b.high[1] >= y);
+          // Between two, or at an edge, there is no telling.
+          if (lane.some((b) => Math.min(Math.abs(b.low[1] - y), Math.abs(b.high[1] - y)) < 0.055 * step)) continue;
+          const t = told[n], want = n % 2 === 0 ? (t < 0 ? -1 : n === 0 ? t - 1 : n === 4 ? floors - 2 - t : t) : !t ? -1 : 25 * (n === 1 ? t.floor - 1 : floors - 2 - t.floor) + t.step + 1;
+          check(on === want && drawing.wipers[n].lamp.glow > 0 === want >= 0, `wiper ${n + 1} is on ${on}, not ${want}, at ${x.toFixed(2)} m of ${floors} floors`);
+          met += on >= 0;
+        }
+      }
+      check(met > 300, `only ${met}`);
+    }
+    return `steps of ${steps.map((v) => v.toFixed(2)).join(', ')} in. with 4, 5 and 8 floors`;
+  });
+
+  test('Strip carriage, drawn: the tape’s wheel, the gears, the sprockets and the chains all go together, and the carriage up with the car', () => {
+    for (const floors of [4, 6, 8]) {
+      const { s, root, drawing } = alone('strip', floors), mod = (v, n = 1) => v - n * Math.round(v / n), was = {}, { gears } = drawing;
+      const turned = (m) => Math.atan2(m[6], m[5]);
+      gears.slice(1).forEach((g, i) => { const [a, b] = [gears[i], g], d = Math.hypot(a.place[0] - b.place[0], a.place[1] - b.place[1]); near(d, (a.teeth + b.teeth) / 16, 1e-9, 'how far apart two gears are'); });
+      check(gears[2].teeth === 16 * s.slower && gears[1].teeth >= 12, `${gears.map((g) => g.teeth)} teeth`);
+      for (const x of [0, 0.004, 0.31, 2.7, 9.9]) {
+        s.x = x;
+        drawing.pose(s, true, [0, 1, 1]);
+        // How far round from the top each one's nearest tooth is to the line between
+        // two of them, in teeth.
+        const tooth = (g, way) => { const tips = over(root, g, 9).filter(([X, y, z]) => X > -5.95 && X < -5.3 && Math.hypot(y - g.place[0], z - g.place[1]) > g.teeth / 16 + 0.11).map(([, y, z]) => (PieSelector.wrap(Math.atan2(z - g.place[1], y - g.place[0]) - way) * g.teeth) / 2 / PI); const off = tips.filter((t) => Math.abs(t) < 0.75).sort((a, b) => a - b); const groups = []; for (const t of off) { const last = groups[groups.length - 1]; if (last && t - last[last.length - 1] < 0.4) last.push(t); else groups.push([t]); } return groups.map((l) => (l[0] + l[l.length - 1]) / 2).sort((a, b) => Math.abs(a) - Math.abs(b))[0]; };
+        gears.slice(1).forEach((b, i) => { const a = gears[i], way = Math.atan2(b.place[1] - a.place[1], b.place[0] - a.place[0]); near(Math.abs(mod(tooth(a, way) + tooth(b, way + PI))), 0.5, 0.03, `a tooth of gear ${i + 1} and a gap of the next, at ${x} m`); });
+        const front = (part) => Matrix.apply(part.local, [0, 0, 1])[1] - part.local[13], wheel = drawing.wheel.wheel.local, shaft = drawing.shafts[0].local;
+        near(PieSelector.wrap(turned(wheel) - turned(gears[0].local)), 0, 1e-9, 'the wheel and the first gear');
+        near(PieSelector.wrap(turned(shaft) - turned(gears[2].local)), 0, 1e-9, 'the last gear and the sprockets');
+        near(PieSelector.wrap(turned(wheel) + (2 * PI * x) / D.Turn), 0, 1e-9, 'the wheel and the tape');
+        near(PieSelector.wrap(turned(shaft) + (2 * PI * x) / D.Turn / s.slower), 0, 1e-9, 'how much slower the sprockets are');
+        near(drawing.carriage.local[13], (drawing.up(0) * Inch) + x / s.scale, 1e-9, 'the carriage');
+        near(drawing.weight.local[13] + drawing.carriage.local[13], drawing.balance * Inch, 1e-9, 'the weight');
+        // A pin of each run where the sprocket's gap is, on its way with the carriage or
+        // against it.
+        for (const run of drawing.runs) near(mod((run.local[13] / Inch - StripDrawing.Drive.y) / 0.5 + run.s * ((turned(shaft) * D.Teeth) / 2 / PI)), 0, 1e-6, 'the chain’s pins and the sprocket’s gaps');
+        if (x === 0.004) { check(front({ local: wheel }) > was.wheel && front({ local: shaft }) > was.shaft, 'the front of the wheel does not go up with the car'); check(drawing.runs.every((run, i) => (run.local[13] - was.runs[i]) * run.s > 0), 'a chain goes the wrong way'); }
+        Object.assign(was, { wheel: front({ local: wheel }), shaft: front({ local: shaft }), runs: drawing.runs.map((run) => run.local[13]) });
+      }
+    }
+  });
+
+  test('Strip carriage, drawn: it goes all the way up and down clear of whatever stands still, with its wipers anywhere', () => {
+    for (const floors of [4, 5, 8]) for (const slid of [-0.3, 0.4]) {
+      const { s, root, drawing } = alone('strip', floors), rise = s.floors[floors - 1], spare = StripDrawing.Over;
+      s.slid = slid * D.Slide;
+      drawing.pose(s, true, [0, 1, 1]);
+      const inch = ({ low, high }) => ({ low: low.map(inches), high: high.map(inches) }), stands = [drawing.f, drawing.fine, ...drawing.gears, ...drawing.shafts, ...drawing.bends].flatMap((part) => boxes(root, part).map(inch)).filter((b) => b.low[0] > -13);
+      // Its bushings are on the rods; and that the wipers touch the contacts is as it
+      // should be.
+      const rods = stands.filter((b) => b.high[1] - b.low[1] > 40 && Math.abs(b.high[0] - b.low[0] - 0.6) < 0.02 && b.low[2] > 0.9);
+      check(rods.length === 2, `${rods.length} rods`);
+      const sweep = (part, up, down, what) => {
+        for (const m of boxes(root, part).map(inch)) for (const b of stands) {
+          if (part === drawing.carriage && rods.includes(b)) continue;
+          const gap = Math.max(...[0, 2].map((k) => Math.max(m.low[k] - b.high[k], b.low[k] - m.high[k])), b.low[1] - m.high[1] - up, m.low[1] - down - b.high[1]);
+          check(gap > -1e-3, `${what} runs ${(-gap).toFixed(2)} in. into a piece at ${b.low.map((v) => v.toFixed(1))} to ${b.high.map((v) => v.toFixed(1))}, with its own at ${m.low.map((v) => v.toFixed(1))} to ${m.high.map((v) => v.toFixed(1))}, ${floors} floors`);
+        }
+      };
+      const up = inches(rise + spare) / s.scale, down = inches(spare) / s.scale;
+      sweep(drawing.carriage, up, down, 'the carriage');
+      sweep(drawing.weight, down, up, 'the weight');
+      // Where its wipers slide on their posts, they stay between the two bars.
+      const [low, high] = [bounds(root, drawing.slides[0]), bounds(root, drawing.slides[2])].reduce(([a, b], { low: l, high: h }) => [Math.min(a, inches(l[1])), Math.max(b, inches(h[1]))], [Infinity, -Infinity]), at = drawing.level;
+      check(low > at - 2.08 && high < at + 1.75, `the wipers are from ${(low - at).toFixed(2)} to ${(high - at).toFixed(2)} in.`);
+    }
+  });
+
+  for (const [selector, title] of [['strip', 'Strip carriage'], ['pie', 'Pie plate']]) test(`${title}, drawn: nothing in the machine room runs into it or its wheel, with any doors`, () => {
     const apart = (a, b) => Math.max(...[0, 1, 2].map((j) => Math.max(a.low[j] - b.high[j], b.low[j] - a.high[j]))), Room = 0.05;
     for (const kind of ['center', 'single', 'two']) for (const floors of [4, 8]) {
-      const { building: { root }, room, drawing } = drawn('pie', floors, kind), whole = bounds(root, drawing.root), it = boxes(root, drawing.root), all = root.children, here = all.indexOf(drawing.root);
+      const { building: { root }, room, drawing } = drawn(selector, floors, kind), whole = bounds(root, drawing.root), it = boxes(root, drawing.root), all = root.children, here = all.indexOf(drawing.root);
       let beside = 0;
       all.forEach((part, k) => {
         // Its conduit, next after it, goes into its leg.
@@ -357,67 +593,15 @@ function SelectorTests({ test, check }) {
 
   test('Both selectors stand clear of the rest of the machine room, with any number of floors', () => {
     const apart = (a, b, by, what) => check([0, 1, 2].some((k) => a.low[k] - b.high[k] > by || b.low[k] - a.high[k] > by), `${what} meet`);
-    for (const floors of [4, 8]) {
-      const { building, room, drawing } = drawn('pie', floors), it = bounds(building.root, drawing.root);
-      for (const [name, part] of [['the governor', room.governorWheel], ['the machine’s handwheel', room.worm], ['the generator set', room.setShaft]]) apart(it, bounds(building.root, part), 0.02, `the pie plate and ${name}`);
+    for (const selector of ['strip', 'pie']) for (const floors of [4, 8]) {
+      const { building, room, drawing } = drawn(selector, floors), it = bounds(building.root, drawing.root);
+      for (const [name, part] of [['the governor', room.governorWheel], ['the machine’s handwheel', room.worm], ['the generator set', room.setShaft]]) apart(it, bounds(building.root, part), 0.02, `the ${drawing.constructor.Title} and ${name}`);
       check(it.high[0] < room.cabinet.left - 0.05 && it.low[2] > room.z1 + 0.1 && it.high[1] < room.floor + TractionRoom.High && it.low[1] > room.floor - 1e-6, `it goes from ${it.low.map((v) => v.toFixed(2))} to ${it.high.map((v) => v.toFixed(2))}`);
-      const other = drawn('screw', floors), { room: r, drawing: d } = other, box = bounds(other.building.root, d.root), relays = Object.entries(r.rack.relays);
-      check(box.low[0] > r.cabinet.left && box.low[2] > r.cabinet.face - 0.01, 'the screw drive is off the panel');
-      for (const [name, { at: [x, y] }] of relays) check(x - 0.06 > box.high[0] || y + 0.085 < box.low[1], `${name} is under the screw drive`);
-      const [, my] = r.meters[0].at;
-      check(box.high[1] < my - 0.088, 'it is over the meters');
-      check(r.rack.relays.SNU && r.rack.relays.SND && relays.every(([, { at }]) => at[1] > r.cabinet.foot + 0.3), 'its contactors');
     }
   });
 
-  test('Screw drive, drawn: the cams just touch the followers they push, and the carriage clears both castings', () => {
-    const { s, root, drawing } = alone('screw');
-    for (let at = 1.5; at <= 3.5; at += 0.05) {
-      s.at = at;
-      drawing.pose(s, true, [0, 0.3, 1], 0);
-      const y = drawing.at[0] + inches(s.height), edge = (v) => { const h = Math.abs(v - y); return h > 1.2 ? 0.44 : Math.min(1.6, 1.76 - h); };
-      for (const side of [1, -1]) drawing.at.forEach((_, j) => {
-        const p = placeOf(root, drawing.banks[side > 0 ? 1 : 0][j].rods), bx = Math.abs(inches(p[12]) + side * ScrewDrawing.Button), by = inches(p[13]);
-        let gap = 9;
-        for (let v = by - 0.4; v <= by + 0.4; v += 0.002) gap = Math.min(gap, Math.hypot(bx - edge(v), v - by) - 0.28);
-        check(gap > -0.004 && (!s.over(j) || gap < 0.004), `the cam is ${gap.toFixed(3)} in off follower ${j + 1} at ${at.toFixed(2)}`);
-      });
-    }
-    for (const floors of [4, 8]) {
-      const { s: one, root: r, drawing: d } = alone('screw', floors);
-      for (const at of [0, one.last]) {
-        one.at = at;
-        d.pose(one, true, [0, 0.3, 1], 0);
-        const { low, high } = bounds(r, d.carriage);
-        check(inches(low[1]) - inches(r.local[13]) > 2.05 && inches(high[1]) < d.high - 0.1, `from ${inches(low[1]).toFixed(1)} to ${inches(high[1]).toFixed(1)} in`);
-      }
-      near(inches(bounds(r).high[1]), ScrewDrawing.tall(floors), 0.1, 'how tall it is');
-    }
-  });
 
-  test('Screw drive: the car’s switches are on just where its longer vanes are drawn', () => {
-    const { lift, building } = drawn('screw', 5);
-    let seen = 0;
-    for (const [full, slow] of [[100, 0.7], [300, 1.4]]) {
-      lift.adjust('full', full);
-      lift.adjust('slow', slow);
-      for (let h = 0; h <= lift.top; h += 0.047) {
-        lift.works.hang(h);
-        lift.near = lift.nearest(h);
-        lift.seen = lift.switches();
-        building.pose(lift, { eye });
-        for (const { name, slow: slower, strips } of building.vanes) {
-          const y = h + building.notching.y, there = strips.some(({ part }) => y > part.local[13] + 1e-6 && y < part.local[13] + part.local[5] - 1e-6);
-          if (!slower) near(strips[0].part.local[5], 24 * Inch, 1e-6, 'a notching vane');
-          check(there === lift.vaned()[name], `${name} at ${inches(h).toFixed(1)} in., set for ${slow} at ${full} fpm`);
-          if (there) ++seen;
-        }
-      }
-    }
-    return `${seen} places on them`;
-  });
-
-  for (const [selector, title] of [['pie', 'pie plate'], ['screw', 'screw drive']])
+  for (const [selector, title] of [['strip', 'strip carriage'], ['pie', 'pie plate']])
     test(`The ${title}’s side of the page, its places and its names say what it is doing`, () => {
       const desk = new TractionDesk('center', 4, selector), { lift } = desk, building = desk.build(Entrance.center), { room } = building;
       check(desk.option === selector && desk.stops === 4, 'not the one asked for');
@@ -431,7 +615,7 @@ function SelectorTests({ test, check }) {
         for (const rows of Object.values(desk.readings)) for (const [name, value, warn] of rows) { check(!/undefined|NaN/.test(value()) && value(), name); if (warn) warn(); }
         for (const [name, note] of Object.entries(desk.notes)) check(note()?.length > 10 && !/undefined/.test(note()), `no ${name} note`);
         for (const a of desk.adjusters) check(!/undefined/.test(a.title), a.id);
-        for (const r of lift.controller.relays) check(!/undefined|NaN/.test(Desk.relayNote(r)) && (selector === 'screw' || !/stepper|vane/i.test(r.title)) && !/stepper/i.test(r.title), `${r.name}: ${r.title}`);
+        for (const r of lift.controller.relays) check(!/undefined|NaN/.test(Desk.relayNote(r)) && (selector !== 'pie' || !/vane/i.test(r.title)) && !/stepper|notch/i.test(r.title), `${r.name}: ${r.title}`);
       };
       words();
       lift.press('car3');

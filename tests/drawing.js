@@ -50,18 +50,22 @@ function DrawingTests({ test, check }) {
 
   for (const [building, lift, which] of each) test(`The terminal switches are worked where the car’s cam meets them${which}`, () => {
     // The cam runs past x of the rail; each switch's roller stands at a height.
-    const { marks } = lift, [foot, top] = building.cam;
-    const at = Object.fromEntries(building.terminals.map((t) => [t.name, t.at[1]])), made = (name, h) => { put(h, building, lift); return building.madeIn(lift.seen, name); };
+    const { marks } = lift, { foot, top } = building.cam, { Lever, Made, Room } = Hoistway.Switch, all = building.rollers;
+    const at = Object.fromEntries(all.map((r) => [r.name, r.high])), made = (name, h) => { put(h, building, lift); return building.madeIn(lift.seen, name); };
     for (const [name, end, where] of [
-      ['at3', top, Rise - marks.UpReach], ['upSlow', top, Rise - marks.UpTerminal], ['upLimit', top, Rise + marks.Limit], ['topFinal', top, Rise + marks.FinalLimit], ['at1', foot, marks.DownReach], ['downSlow', foot, marks.DownTerminal], ['downLimit', foot, -marks.Limit],
-      // The middle floor's by either end, coming up to it and coming down.
-      ['at2', top, H.Pitch - marks.UpReach], ['at2', foot, H.Pitch + marks.DownReach],
+      ['upSlow', top, Rise - marks.UpTerminal], ['upLimit', top, Rise + marks.Limit], ['topFinal', top, Rise + marks.FinalLimit], ['downSlow', foot, marks.DownTerminal], ['downLimit', foot, -marks.Limit],
     ]) {
       near(at[name], end + where, 1e-9, name);
       check(made(name, where - 0.002) !== made(name, where + 0.002), `${name} does not change there`);
     }
-    // A floor's arm is pushed over while the cam is on it, and upright else.
-    for (const [h, on] of [[H.Pitch, true], [1.5 * H.Pitch, false], [Rise, false]]) { put(h, building, lift); check((building.terminals.find((t) => t.name === 'at2').arm.local[1] !== 0) === on, `the second floor’s arm, with the car at ${h}`); }
+    // One line of them, each with room for itself, and each open just while the
+    // cam holds its roller in, however far past the end the car goes.
+    for (const r of all) {
+      near(r.pivot[1] + Lever * Math.cos(Made), r.high, 1e-9, `${r.title} stands`);
+      check(all.every((other) => (other === r || Math.abs(other.high - r.high) > Room) && other.pivot[0] === r.pivot[0] && other.at[2] === r.at[2]), `${r.title} is in another's way`);
+      if (r.opens) for (let h = -0.21; h < Rise + 0.2; h += 0.013) check(made(r.name, h) === !(building.lean(r, h) < Made), `${r.title} at ${h}`);
+    }
+    return `${all.length} switches`;
   });
 
   test('The plunger bears on the car, and its stop ring meets the head at the end of its run', () => {
@@ -143,16 +147,26 @@ function DrawingTests({ test, check }) {
     void Zinc; void StopRed;
   });
 
-  for (const [building, lift, which] of each) test(`Each slowdown vane stands where its switch on the car says, before every landing the car can come to that way${which}`, () => {
-    const { slowVanes, slowing, lamps } = building;
-    check(slowVanes.map((v) => v.title).join() === 'up slowdown vane, second floor,up slowdown vane, third floor,down slowdown vane, first floor,down slowdown vane, second floor', slowVanes.map((v) => v.title).join());
-    for (const { name, title, from, to } of slowVanes) {
-      check(to - from > 0.2, `${title} is ${to - from} long`);
-      for (const [y, on] of [[from - 0.004, false], [from + 0.004, true], [to - 0.004, true], [to + 0.004, false]]) {
-        put(y - slowing.y, building, lift);
-        check(lift.seen[name] === on && (lamps[`vane-${name}`].glow > 0) === on, `${title}, ${y - from} from its foot`);
+  for (const [building, lift, which] of each) test(`Each landing has two roller switches, and each is made just while the car’s vane holds its roller in${which}`, () => {
+    const { lamps, cam, face } = building, rollers = building.rollers.filter((r) => r.which), { marks } = lift, { Lever, Roller, Free, Pushed, Made, Slope, Steep } = Hoistway.Switch;
+    check(rollers.map((r) => r.name).join() === 'lower1,upper1,lower2,upper2,lower3,upper3', rollers.map((r) => r.name).join());
+    near(cam.top - cam.foot, marks.UpSlowdown + marks.DownSlowdown - (Building.Landing.upper - Building.Landing.lower), 1e-9, 'the cam’s length');
+    for (const r of rollers) {
+      const floor = H.heights(3)[r.floor], low = r.which === 'lower', made = low ? [-marks.UpSlowdown, marks.Vane - marks.UpSlowdown] : [marks.DownSlowdown - marks.Vane, marks.DownSlowdown];
+      for (const [off, on] of [[made[0] - 0.002, false], [made[0] + 0.002, true], [0, true], [made[1] - 0.002, true], [made[1] + 0.002, false]]) {
+        put(floor + off, building, lift);
+        check(lift.seen[r.which][r.floor] === on && (lamps[r.name].glow > 0) === on && building.lean(r, lift.h) < Made === on, `${r.title}, ${off} from the floor`);
+      }
+      // The roller, as drawn, all the way by: on the vane or held out by its
+      // spring, and never in the vane.
+      for (let off = made[0] - 0.1; off < made[1] + 0.1; off += 0.0015) {
+        put(floor + off, building, lift);
+        const [x, y] = Matrix.apply(r.arm.local, [0, Lever, 0]), into = Math.min(lift.h + cam.top - y, y - lift.h - cam.foot), lean = building.lean(r, lift.h);
+        const gap = face + Math.max(0, Slope / 2 - into) * Steep - Roller - x;
+        check(gap > -5e-5 && (lean > Free - 1e-9 || gap < 5e-5) && lean > Pushed - 1e-9, `${r.title}: ${gap} m off the vane, ${off} from the floor`);
       }
     }
+    return `the vane is ${(marks.Vane / H.Inch).toFixed(0)} in. long, the rollers ${((rollers[1].high - rollers[0].high) / H.Inch).toFixed(0)} in. apart`;
   });
 
   test('The car’s indicator lights the figure of the floor relay that is in, and no other', () => {

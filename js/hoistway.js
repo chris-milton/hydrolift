@@ -13,9 +13,10 @@ class Hoistway {
   // A building gives what moves its car, which has the floors' heights, where
   // its switches and vanes stand, how deep its pit is and how high its hoistway
   // goes, how far down the ground is drawn, how far its walls stand from the
-  // rails, and the cam that works the terminal switches, by its ends' heights
-  // on the car. One whose controller is a computer has a tape in place of
-  // vanes, and one with a selector that levels the car by itself needs none.
+  // rails, and the cam that works the roller switches, by its ends' heights on
+  // the car and how far behind the rail it goes by. One whose controller is a
+  // computer has a tape in place of vanes, and one with a selector that levels
+  // the car by itself needs none.
   constructor(kind, { works, marks, pit, top, ground, clear, cam, controller, tape = null, floorSelector = null }) {
     const { floors } = works;
     Object.assign(this, { kind, works, floors, marks, pit, top, ground, cam, controller, tape, floorSelector });
@@ -50,8 +51,8 @@ class Hoistway {
     this.buildCar();
     this.buildPanel();
     if (tape) this.taped = new TapeDrawing(this, tape);
-    else if (!floorSelector || floorSelector.vane) this.buildVaneSwitches();
-    this.buildTerminals();
+    else if (!floorSelector?.levels) this.buildVaneSwitches();
+    this.buildTree();
     this.build(behind);
     // How far the light reaches, and from how far off the names of the whole of
     // it are shown.
@@ -300,23 +301,113 @@ class Hoistway {
     }
   }
 
-  // The terminal switches, on the rail's other side, worked by the ends of a
-  // long cam on the car.
-  buildTerminals() {
-    const { box } = Shapes, { GrayPaint, Zinc, Rubber } = Hoistway.Paint, x = this.rails[0], cz = this.middle[1] - 0.2, [foot, top] = this.cam;
-    this.car.put(Zinc, box(x + 0.02, foot, cz - 0.03, x + 0.024, top, cz + 0.03, 0.001), ...[foot + 0.1, top - 0.1].map((h) => box(x + 0.024, h, cz - 0.015, x + 0.12, h + 0.02, cz + 0.015)));
-    // Each is given as its name, where the car is as the cam comes onto it, what
-    // it is called, how far aside it stands, whether it is open until then,
-    // and whether it is the cam's lower end that comes onto it.
-    this.terminals = this.terminalSwitches().map(([name, where, title, aside = 0, { open = false, down = where < this.floors[this.floors.length - 1] / 2 } = {}]) => {
-      const at = (down ? foot : top) + where, lane = cz + aside;
-      const seat = new Part(this.root).at(0, at).put(GrayPaint, box(x - 0.05, -0.02, lane - 0.015, x - 0.018, 0.07, lane + 0.015, 0.002));
-      const arm = new Part(this.root).at(x - 0.02, at, lane - 0.0);
-      arm.put(Zinc, box(0, -0.003, -0.002, 0.045, 0.003, 0.002, 0.0008));
-      arm.put(Rubber, Shapes.disc(0.0085, -0.006, 0.006).move(0.045, 0));
-      seat.put(this.lamp(name, [0.2, 0.9, 0.3]), box(x - 0.019, 0.045, lane - 0.006, x - 0.0165, 0.06, lane + 0.006, 0.0006));
-      return { name, title, down, open, cam: down ? foot : top, at: [x - 0.02, at, lane], seat, arm };
+  // ---- The switches the car's cam works. ----
+
+  // Each has a roller on a lever this long. How far that leans from upright with
+  // its spring holding it out, and with the cam pushing it in, and halfway
+  // between, where its contacts change; how long the slope at either end of the
+  // cam is; and the least there is room for from one switch to the next.
+  static Switch = (() => {
+    const Lever = 0.055, Free = 0.96, Pushed = 0.44, Slope = 0.06, out = Lever * (Math.sin(Free) - Math.sin(Pushed));
+    return { Roller: 0.0095, Lever, Free, Pushed, Made: Math.asin((Math.sin(Free) + Math.sin(Pushed)) / 2), Slope, Steep: out / Slope, Room: 0.088 };
+  })();
+
+  // All of them stand in one line beside the car's rail, a tree of them to a
+  // landing, on a channel that the rail holds: whichever the building has at the
+  // landings, and at the top and bottom ones the slowdown switches, the limits
+  // and the finals. One long cam on the car pushes in the roller of each as it
+  // comes to it.
+  buildTree() {
+    const { box, disc, plate, tube, Shape } = Shapes, { GrayPaint, Zinc, Rubber, Tag } = Hoistway.Paint, { Roller, Lever, Pushed, Made, Slope, Steep } = Hoistway.Switch;
+    const { car, floors, cam: { foot, top, aside } } = this, still = new Part(this.root), x = this.rails[0], z = this.middle[1], lane = z + aside, face = x + 0.02;
+    // The cam, its ends sloped back so that they ease the rollers in, and its arms
+    // from the car's upright.
+    const half = Slope / 2, tip = half + 0.015, away = Steep * (half + tip), thick = 0.004;
+    car.put(Zinc, plate([[0, foot + half], [0, top - half], [away, top + tip], [away + thick, top + tip - 0.0015], [thick, top - half - 0.0015], [thick, foot + half + 0.0015], [away + thick, foot - tip + 0.0015], [away, foot - tip]].map(([u, y]) => [face + u, y]),
+                         lane - 0.022, lane + 0.022, { bevel: 0.0004, crease: 0.1 }));
+    for (const y of [foot + 0.15, ...(top - foot > 1.6 ? [1.35] : []), top - 0.13]) {
+      car.put(GrayPaint, box(x + 0.113, y, z + 0.1, x + 0.137, y + 0.035, z + 0.104, 0.0008), box(x + 0.113, y, z + 0.104, x + 0.118, y + 0.035, lane + 0.018, 0.0008), box(face + thick, y, lane - 0.014, x + 0.113, y + 0.005, lane + 0.018, 0.0008));
+      car.put(Zinc, disc(0.008, z + 0.104, z + 0.11, { segments: 6 }).move(x + 0.128, y + 0.0175));
+    }
+
+    // A switch as it hangs from its shaft: its body, with a cover toward us and
+    // its wires out at the back; and its lever and roller, standing up. Drawn
+    // once, for all of them.
+    const pivot = (this.pivot = face - Roller - Lever * Math.sin(Pushed)), body = () => new Shape().add(box(x - 0.038, -0.062, lane - 0.046, x + 0.001, 0.018, lane - 0.014, 0.0025), tube([[x - 0.02, -0.022, lane - 0.044], [x - 0.02, -0.022, lane - 0.056], [x - 0.02, -0.036, lane - 0.063]], 0.0042, 8));
+    const cover = () => box(x - 0.035, -0.058, lane - 0.0142, x - 0.002, -0.018, lane - 0.0125, 0.0006), lens = () => box(x - 0.025, -0.046, lane - 0.0127, x - 0.012, -0.033, lane - 0.0108, 0.0004);
+    const lever = new Shape().add(plate([[-0.007, -0.007], [0.007, -0.007], [0.0045, Lever + 0.005], [-0.0045, Lever + 0.005]], lane - 0.0095, lane - 0.0065, { bevel: 0.0005 }), disc(0.003, lane - 0.0065, lane + 0.008, { segments: 10 }).move(0, Lever), disc(0.0085, lane - 0.0142, lane - 0.0105, { segments: 20 }), disc(0.004, lane - 0.0105, lane - 0.003, { segments: 12 }));
+    const roller = disc(Roller, lane - 0.0055, lane + 0.0065, { bevel: 0.001 }).move(0, Lever), moved = new Map([[GrayPaint, body()], [Tag, cover()]]);
+    this.lane = lane;
+    this.face = face;
+    this.rollers = this.rollerSwitches().map((s) => {
+      const r = { ...s, arm: new Part(this.root), at: [x - 0.018, 0, lane - 0.012] }, lamp = this.lamp(s.name, Hoistway.ButtonOff);
+      r.arm.shapes.set(Zinc, lever);
+      r.arm.shapes.set(Rubber, roller);
+      if (s.moves) {
+        r.seat = new Part(this.root);
+        r.seat.shapes = new Map(moved);
+        r.seat.put(lamp, lens());
+      }
+      this.stand(r, s.high);
+      if (!s.moves) for (const [paint, shape] of [[GrayPaint, body()], [Tag, cover()], [lamp, lens()]]) still.put(paint, shape.move(0, r.pivot[1]));
+      return r;
     });
+
+    // The channels, as long as there may be switches on them, each held off the
+    // rail's back by brackets that miss the rail's own, and with the wires down
+    // the back of it.
+    floors.forEach((floor, k) => {
+      const at = this.rollers.filter((r) => r.floor === k).flatMap((r) => (r.moves ? [r.high, ...r.moves] : [r.high])).map((high) => high - Lever * Math.cos(Made));
+      if (!at.length) return;
+      const y0 = Math.min(...at) - 0.095, y1 = Math.max(...at) + 0.05;
+      still.put(GrayPaint, box(x - 0.062, y0, lane - 0.052, x - 0.0595, y1, lane - 0.01, 0.0004), ...[-0.052, -0.0125].map((dz) => box(x - 0.0595, y0, lane + dz, x - 0.038, y1, lane + dz + 0.0025, 0.0004)));
+      const ends = [[y0 + 0.02, 1], ...(y1 - y0 > 1.2 ? [[(y0 + y1) / 2, 1]] : []), [y1 - 0.06, -1]].map(([y, way]) => this.clearOfBrackets(y, 0.04, way));
+      for (const y of ends) {
+        still.put(Zinc, box(x - 0.0665, y, z + 0.02, x - 0.062, y + 0.04, lane - 0.008, 0.0006), box(x - 0.0665, y, z + 0.02, x - 0.055, y + 0.04, z + 0.052, 0.0006), box(x - 0.043, y, z + 0.022, x - 0.038, y + 0.04, z + 0.07, 0.0006), box(x - 0.0665, y, z + 0.0565, x - 0.038, y + 0.04, z + 0.07, 0.0006));
+        still.put(Zinc, disc(0.007, x - 0.038, x - 0.032, { segments: 6 }).alongX().move(0, y + 0.02, z + 0.036));
+      }
+      const wx = x - 0.02, wz = lane - 0.066, low = this.clearOfBrackets(y0 - 0.03, 0.01, 1);
+      still.put(GrayPaint, Hoistway.pipe([[wx, Math.max(...at) - 0.03, wz], [wx, low, wz], ...this.wiring([wx, low, wz])], 0.0055, 0.03));
+    });
+  }
+  // The nearest height, up or down from there, that something so tall has clear of
+  // the brackets that hold the rail.
+  clearOfBrackets(y, tall, way) {
+    const from = this.pit + 0.5, over = y - (from + 1.45 * Math.round((y - from) / 1.45));
+    return over > -tall - 0.01 && over < 0.1 ? y - over + (way > 0 ? 0.105 : -tall - 0.015) : y;
+  }
+  // Where their wires go from the foot of a tree: to the wall beside it.
+  wiring([, y, z]) { return [[this.left, y, z]]; }
+
+  // Put where its roller is so high up when it is halfway in.
+  stand(r, high) {
+    const { Lever, Made } = Hoistway.Switch;
+    r.high = high;
+    r.pivot = [this.pivot, high - Lever * Math.cos(Made)];
+    r.at[1] = r.pivot[1] - 0.025;
+    if (r.seat) r.seat.at(0, r.pivot[1]);
+  }
+  // How far over a roller's lever leans with the car this high: as far as its
+  // spring holds it out, or as the cam lets it.
+  lean({ pivot: [x, y] }, h) {
+    const { Roller, Lever, Free, Made, Slope, Steep } = Hoistway.Switch, { face, cam: { foot, top } } = this;
+    let lean = Made;
+    // Leaning, its roller is lower down too, and meets the slope elsewhere.
+    for (let k = 0; k < 8; ++k) {
+      const roller = y + Lever * Math.cos(lean) - h, past = Math.max(foot - roller, roller - top) + Slope / 2;
+      lean = past >= Slope ? Free : Math.min(Free, Math.asin((face + Steep * Math.max(0, past) - Roller - x) / Lever));
+    }
+    return lean;
+  }
+  // Those that slow the car or stop it are made until the cam opens them, and show
+  // red then. Those at the landings are made while it is on them.
+  poseTree({ seen, h }) {
+    for (const r of this.rollers) {
+      const made = !!this.madeIn(seen, r.name), lamp = this.lamps[r.name];
+      r.arm.at(...r.pivot, 0, -this.lean(r, h));
+      Hoistway.light(lamp, made || r.opens, made ? [0.1, 0.8, 0.25] : [0.9, 0.08, 0.05]);
+      lamp.glow *= 0.85;
+    }
   }
 
   // ---- Everything where the elevator has it. ----
@@ -361,12 +452,7 @@ class Hoistway {
     // The switches and lamps.
     const lit = (name, on, glow = 0.9) => { this.lamps[name].glow = on ? glow : 0; };
     const i = lift.seen;
-    for (const t of this.terminals) {
-      const made = this.madeIn(i, t.name);
-      t.arm.at(...t.at, made !== t.open ? 0 : t.down ? -0.75 : 0.75);
-      lit(t.name, made || !t.open, 0.8);
-      this.lamps[t.name].color = made ? [0.1, 0.8, 0.25] : t.open ? Hoistway.ButtonOff : [0.9, 0.08, 0.05];
-    }
+    this.poseTree(lift);
     if (this.taped) this.taped.pose(lift);
     else if (this.unit) { lit('vane-up', i.below); lit('vane-down', i.above); lit('vane-zone', i.doorZone); }
     const supply = controller.live;
@@ -398,8 +484,9 @@ class Hoistway {
   // Those of the switches by the car's rail, for whichever are near what is
   // looked at.
   switchLabels(lift, at) {
-    const { h } = lift, out = [], u = this.unit, i = lift.seen;
-    for (const t of this.terminals) if (Math.abs(t.at[1] - at[1]) < 1.3) out.push({ text: `${t.title}: ${this.madeIn(i, t.name) ? 'made' : 'open'}`, at: t.at, tone: this.madeIn(i, t.name) ? 'made' : t.open ? undefined : 'open' });
+    const { h, seen } = lift, out = [], u = this.unit, { cam: { top }, face, lane } = this;
+    for (const r of this.rollers) if (Math.abs(r.high - at[1]) < 1.6) { const made = this.madeIn(seen, r.name); out.push({ text: `${r.title}: ${made ? 'made' : 'open'}`, at: r.at, tone: made ? 'made' : r.opens ? 'open' : undefined }); }
+    if (Math.abs(h + top - 0.2 - at[1]) < 1.6) out.push({ text: 'cam that works the roller switches', at: [face, h + top - 0.2, lane] });
     if (this.taped) return [...out, ...this.taped.labels(lift, at)];
     if (!u) return out;
     out.push({ text: 'leveling and door zone switches', at: [u.x, h + u.y, u.lanes.zone] });
@@ -431,7 +518,7 @@ class Hoistway {
     if (distance > this.afar) return this.labels(lift);
     const own = this.ownLabels(lift, target, distance, eye);
     if (own) return own;
-    if (x < this.rails[0] + 0.3 && distance < 3) return this.switchLabels(lift, target);
+    if (x < this.rails[0] + 0.3 && distance < 6) return this.switchLabels(lift, target);
     // On the car, the floor it goes by itself; else whichever is looked at.
     const onCar = h > lift.h - 0.3 && h < lift.h + Cab.Height + 0.6;
     const floor = onCar ? lift.near : this.floors.reduce((best, y, k) => (Math.abs(h - y - 1.2) < Math.abs(h - this.floors[best] - 1.2) ? k : best), 0), low = this.floors[floor];
@@ -451,10 +538,20 @@ class Hoistway {
       car: { at: [mx, h + 1.25, 0.5], wide: 1.5, high: 1.75, turn: 0.42, rise: 0.12, rides: true },
       doors: { at: [handing, h + Entrance.Height + 0.02, 0.1], wide: 0.95, high: 0.6, turn: 0.28, rise: 0.1, rides: true },
       top: { at: [mx, h + Cab.Height + 0.25, mz], wide: 1.35, high: 0.75, turn: 0.55, rise: 0.5, rides: true },
-      switches: this.taped ? { at: [this.taped.x + 0.03, h + TapeDrawing.At, this.taped.z], wide: 0.2, high: 0.26, turn: -0.16, rise: 0.06, rides: true } : { at: [this.rails[0] + 0.03, h + 1.72, mz + 0.12], wide: 0.42, high: 0.5, turn: -0.5, rise: 0.12, rides: true },
+      switches: this.switchPlace(lift),
       landing: { at: [0, near + 1.25, -0.2], wide: 1.4, high: 1.5, turn: Math.PI + 0.35, rise: 0.08 },
       pit: { at: [mx, -0.72, mz], wide: 1.25, high: 0.62, turn: 0.4, rise: 0.22 },
     };
+  }
+
+  // The leveling switches or the tape's head; at a landing with roller switches
+  // those as well; or those alone, if they are far below.
+  switchPlace({ h, near }) {
+    const mz = this.middle[1], { taped, unit, floors, cam } = this, by = this.rollers.filter((r) => r.floor === near && Math.abs(h - floors[near]) < 0.6).map((r) => r.high - h);
+    const from = taped ? TapeDrawing.At : unit ? unit.y : (cam.foot + cam.top) / 2, around = taped ? 0.26 : unit ? 0.4 : 0.7;
+    if (!by.length) return { at: taped ? [taped.x + 0.03, h + from, taped.z] : [this.rails[0] + 0.03, h + from - 0.05, mz + 0.12], wide: taped ? 0.2 : 0.42, high: around, turn: taped ? -0.16 : -0.35, rise: 0.08, rides: true };
+    const both = (unit || taped) && from - Math.min(...by) < 1.7, low = Math.min(...by, both ? from - 0.2 : Infinity) - 0.12, high = Math.max(...by, both ? from + 0.2 : -Infinity) + 0.1;
+    return { at: [this.rails[0] + 0.03, h + (low + high) / 2, mz + 0.18], wide: 0.46, high: (high - low) / 2, turn: -0.4, rise: 0.08, rides: true };
   }
 
   static Paint = {
@@ -489,7 +586,6 @@ class Hoistway {
     MachinePaint: { color: [0.05, 0.115, 0.095], rough: 0.4, pattern: 4 },
     CaseClear: { color: [0.05, 0.115, 0.095], rough: 0.4, phantom: true },
     SetPaint: { color: [0.17, 0.18, 0.19], rough: 0.42, pattern: 4 },
-    SlowPaint: { color: [0.42, 0.13, 0.02], rough: 0.5, pattern: 4 },
     Bronze: { color: [0.78, 0.47, 0.18], metal: 1, rough: 0.3 },
     // The computer's boards and displays, the drive, and the tape.
     Board: { color: [0.012, 0.085, 0.045], rough: 0.38 },

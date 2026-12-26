@@ -12,10 +12,9 @@ function FloorTests({ test, check }) {
   const Every = [
     ['Hydraulic', Lift, HydraulicDesk, Hydraulics], ['Hydraulic computer', HydroComputerLift, HydraulicComputerDesk, Hydraulics],
     ['Traction', TractionLift, TractionDesk, Traction], ['Traction computer', TractionComputerLift, TractionComputerDesk, Traction],
-    ...[['Pie plate', 'pie'], ['Screw drive', 'screw']].map(([name, selector]) => [
-      name, class extends TractionLift { constructor(kind, stops) { super(kind, stops, selector); } }, class extends TractionDesk { constructor(kind, stops) { super(kind, stops, selector); } }, Traction,
-    ]),
+    ['Pie plate', class extends TractionLift { constructor(kind, stops) { super(kind, stops, 'pie'); } }, class extends TractionDesk { constructor(kind, stops) { super(kind, stops, 'pie'); } }, Traction],
   ];
+  const near = 0.5 * Inch;  // how near a floor each stops
   const until = (lift, what, so, most = 90) => {
     const from = lift.works.time;
     while (!so(lift)) {
@@ -56,7 +55,7 @@ function FloorTests({ test, check }) {
         stop(0);
         until(lift, 'it to rest', (l) => l.atRest, 120);
         check(!lift.faults.length && !(lift.controller.log || []).length, lift.faults.join() || 'something is logged');
-        check(most < 0.5 * Inch, `${inches(most)} off`);
+        check(most < near, `${inches(most)} off`);
         return `within ${inches(most)}`;
       });
 
@@ -71,7 +70,7 @@ function FloorTests({ test, check }) {
         // Any floor it is sent to then is the one it goes to.
         for (const floor of [Math.max(1, last - 1), last, 0]) {
           lift.press(`car${floor + 1}`);
-          until(lift, `floor ${floor + 1}`, (l) => open(floor)(l) && Math.abs(l.h - l.floors[floor]) < 0.5 * Inch, 150);
+          until(lift, `floor ${floor + 1}`, (l) => open(floor)(l) && Math.abs(l.h - l.floors[floor]) < near, 150);
         }
         lift.press(`car${n}`);
         until(lift, 'it to be on its way again', (l) => l.h > 1);
@@ -149,16 +148,28 @@ function FloorTests({ test, check }) {
     return told.join(', ');
   });
 
-  test('The traction elevator’s stepper is put right at any floor of eight', () => {
-    const lift = new TractionLift('center', 8);
-    lift.configure({ pawl: true });
-    lift.press('car7');
-    lift.advance(45);
-    lift.clearFaults();
-    for (const floor of [5, 7, 1]) {
-      lift.press(`car${floor + 1}`);
-      until(lift, `floor ${floor + 1}`, (l) => open(floor)(l) && Math.abs(l.h - l.floors[floor]) < 0.5 * Inch, 120);
+  for (const kind of Entrance.all) test(`${kind.name} doors open without slamming against their stops, in every elevator`, () => {
+    let hardest = 0, slowest = 0;
+    for (const [name, Kind, , { Stops }] of Every) {
+      const lift = new Kind(kind.key, Stops.least), { travel } = kind;
+      lift.advance(0.5);
+      lift.press('doorOpen');
+      let was = 0, struck = -1;
+      const from = lift.works.time;
+      while (struck < 0) {
+        lift.advance(0.002);
+        const m = lift.car;
+        if (m.car[0] > travel - 0.0005) struck = was;
+        was = Math.abs(m.carV[0]);
+        check(lift.works.time - from < 9, `${name}: they open only ${m.car[0].toFixed(2)} m`);
+      }
+      check(struck < 0.05, `${name}: they are going ${struck.toFixed(2)} m/s as they come to their stops`);
+      hardest = Math.max(hardest, struck);
+      until(lift, 'them to be open', open(0));
+      slowest = Math.max(slowest, lift.sim.measures.openTime);
     }
+    check(slowest > 2 && slowest < 3.5, `they take ${slowest.toFixed(1)} s`);
+    return `at ${hardest.toFixed(3)} m/s, in ${slowest.toFixed(1)} s`;
   });
 
   test('One with other floors is loaded and adjusted like the one it takes the place of, with nothing wrong', () => {
@@ -168,12 +179,12 @@ function FloorTests({ test, check }) {
       was.set('power', false);
       was.set('advance', true);
       if (was.works.turns) was.turn('UA', 1.5);
-      if (was.adjust) was.adjust('full', 200);
+      if (was.adjust) was.adjust('slow', 1.2);
       if (was.change) { was.change('fireFloor', Stops.most); was.change('carDwell', 9); }
       now.setLike(was);
       check(now.works.settings.load === 400 && now.works.load === 400 && now.settings.advance && now.settings.power && !now.faults.length, `${name}: not loaded like it, or something is wrong`);
       if (was.works.turns) check(now.works.turns.UA === 1.5, `${name}: the valve`);
-      if (was.adjust) check(now.works.adjusted.full === 200, `${name}: the speed`);
+      if (was.adjust) check(now.works.adjusted.slow === 1.2, `${name}: the slowdown`);
       if (was.change) check(now.controller.v.carDwell === 9 && now.controller.v.fireFloor === Stops.least, `${name}: the computer`);
       now.press(`car${Stops.least}`);
       until(now, 'the top floor', open(Stops.least - 1), 90);

@@ -11,19 +11,22 @@ const Lift = (() => {
   // Where the vanes and cams in the hoistway stand, from each floor.
   const LevelReach = 9 * Inch, DoorZone = 2.75 * Inch;
   const LevelOn = 0.5 * Inch, LevelOff = 0.3 * Inch;  // off level, and near enough again
-  // How far off each floor's switch is made, coming up to it or down: soon enough
-  // to choose to stop there before the slowdown vane. The slowdown vanes, from
-  // where the car starts to slow, coming up to a landing or down to it, to just
-  // inside the leveling vanes. And the terminal slowdown switches, a little nearer
-  // than the vanes at the top and bottom landings, that slow it there whatever the
-  // relays have. The larger motor brings the car up faster, and it needs longer to
-  // slow; down, it goes no faster than the valve lets it.
-  const SlowEnd = 8 * Inch, Down = { DownReach: 36 * Inch, DownSlowdown: 24 * Inch, DownTerminal: 22 * Inch };
+  // How far off each landing the car starts to slow, coming up to it or down: where
+  // the vane on the car meets the lower of the landing's two roller switches, or the
+  // upper one. And the terminal slowdown switches, a few inches nearer than those at
+  // the top and bottom landings, that slow it there whatever the relays have. The larger
+  // motor brings the car up faster, and it needs longer to slow; down, it goes no
+  // faster than the valve lets it.
+  const Down = { DownSlowdown: 24 * Inch, DownTerminal: 19 * Inch };
   const Slowing = {
-    standard: { UpReach: 36 * Inch, UpSlowdown: 20 * Inch, UpTerminal: 18 * Inch, ...Down },
-    large: { UpReach: 58 * Inch, UpSlowdown: 44 * Inch, UpTerminal: 41 * Inch, ...Down },
+    standard: { UpSlowdown: 20 * Inch, UpTerminal: 16 * Inch, ...Down },
+    large: { UpSlowdown: 44 * Inch, UpTerminal: 40 * Inch, ...Down },
   };
-  const Limit = 2 * Inch, FinalLimit = 5 * Inch;
+  // The vane is long enough to be on both rollers with the car at the floor. Going
+  // up it leaves the lower one this far past it, inside the leveling vanes, so with
+  // only the upper one made the car is above the floor.
+  const Past = 8 * Inch;
+  const Limit = 2 * Inch, FinalLimit = 5.5 * Inch;
   // Hoistway access: down from the top landing until the car's top is at its
   // floor, and up from the bottom one until the car's apron clears the door.
   const AccessDown = 2.1, AccessUp = 1.9;
@@ -37,7 +40,7 @@ const Lift = (() => {
 
   class Lift extends Elevator {
     // Where they all are with either power unit.
-    static marks(size) { return { ...Slowing[size], SlowEnd, Limit, FinalLimit, LevelReach, LevelOff, LevelOn, DoorZone }; }
+    static marks(size) { return { ...Slowing[size], Vane: Slowing[size].UpSlowdown + Past, Limit, FinalLimit, LevelReach, LevelOff, LevelOn, DoorZone }; }
     static settings() { return { ...Settings }; }
 
     // With doors of this kind, so many floors, and a power unit of this size.
@@ -141,10 +144,8 @@ const Lift = (() => {
         interlocks: locked.every(Boolean), gate: this.car.gateSwitch,
         advance: s.advance, doorZone: abs(from) < DoorZone, zone: abs(from) < LevelReach,
         below: this.below, above: this.above,
-        at: floors.map((f) => f - h < m.UpReach && h - f < m.DownReach),  // the floors' switches, on the car's cam
-        // Each landing the car can come up to, or down to, has a slowdown vane
-        // that way.
-        slowUp: floors.some((f, k) => k > 0 && f - h < m.UpSlowdown && f - h > SlowEnd), slowDown: floors.some((f, k) => k < last && h - f < m.DownSlowdown && h - f > SlowEnd),
+        // Each landing's two roller switches, made while the car's vane is on them.
+        lower: floors.map((f) => f - h < m.UpSlowdown && h - f < m.Vane - m.UpSlowdown), upper: floors.map((f) => h - f < m.DownSlowdown && f - h < m.Vane - m.DownSlowdown),
         upSlow: h < top - m.UpTerminal, downSlow: h > m.DownTerminal,
         upLimit: h < top + Limit, downLimit: h > -Limit, pressure: y.line > 40 * H.Psi,
         doorOpen: on('doorOpen'), doorClose: on('doorClose'), cancel: on('cancel') || s.fire2 === 'hold', reset: on('reset'),
@@ -209,8 +210,8 @@ const Lift = (() => {
     // ---- What it is doing, for whoever looks. ----
 
     // What the car's floor indicator shows: whichever floor relay is in, so it
-    // changes as the car comes onto the next floor's switch, and is dark while
-    // none is in.
+    // changes as the car's vane meets the next landing's first switch, and is dark
+    // while none is in.
     indicated(floor) { return this.contacts[`${floor + 1}F`]; }
 
     // Which way the arrows in the car point: the way it is going, or will go on

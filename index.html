@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Elevator Sim</title>
-<meta name="claude:search" content="A 3D physics simulation of two elevators in one page. One is hydraulic, of two to four floors: an in-ground jack and a dry belt-driven power unit of either of two sizes, with a Maxton-style control valve. The other is traction, of four to eight floors: an overhead worm-geared machine, counterweight and ropes, a governor and safeties. Each comes with relay logic you can watch pull in and drop out, the traction one’s with a stepper, a pie plate or a screw drive selector, or with a microprocessor controller, a steel tape selector with magnets and a programmer’s tool; the traction one with a motor-generator set or a digital SCR drive. Ride them, adjust them, load the car, block relays, and try their faults, inspection and fire service.">
+<meta name="claude:search" content="A 3D physics simulation of two elevators in one page. One is hydraulic, of two to four floors: an in-ground jack and a dry belt-driven power unit of either of two sizes, with a Maxton-style control valve. The other is traction, of four to eight floors: an overhead worm-geared machine, counterweight and ropes, a governor and safeties. Each comes with relay logic you can watch pull in and drop out, the traction one’s with a motor-generator set and either a strip carriage selector, made up for this simulation, or a pie plate, or with a microprocessor controller, a steel tape selector with magnets and a programmer’s tool; the traction one then with a digital SCR drive. Ride them, adjust them, load the car, block relays, and try their faults, inspection and fire service.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="A 3D physics simulation of a hydraulic elevator of two to four floors and a geared traction elevator of four to eight, with their machinery, relay or microprocessor controllers and doors working.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%231d2733'/%3E%3Cpath d='M8 4h16v13H8z' fill='%23b9c2cc'/%3E%3Cpath d='M15.4 4h1.2v13h-1.2z' fill='%231d2733'/%3E%3Cpath d='M14 17h4v6h-4z' fill='%23e8edf2'/%3E%3Cpath d='M12 23h8v6h-8z' fill='%23f0a23c'/%3E%3C/svg%3E">
@@ -84,7 +84,7 @@
     <p class="note" data-only="hydraulic relay">A 2,500 lb elevator with floors 12 ft apart. The pump’s delivery, the plunger’s and oil’s figures and the valve’s sequence and adjusters follow their makers’ data; the relay circuit, the car and everything else are this simulation’s own, chosen to behave like the real thing. It is no guide to adjusting a real elevator.</p>
     <p class="note" data-only="hydraulic computer">A 2,500 lb elevator with floors 12 ft apart. The pump’s delivery, the plunger’s and oil’s figures and the valve’s sequence and adjusters follow their makers’ data. The computer is modeled on what a real one’s manual says it does, but its program, like the car and everything else, is this simulation’s own. It is no guide to adjusting a real elevator.</p>
     <p class="note" data-only="traction computer">A 2,500 lb elevator with floors 12 ft apart, at up to 300 fpm. The governor’s speeds, the buffers’ stroke and the runbys follow the elevator code, and the ropes’ figures their makers’. The computer is modeled on what a real one’s manual says it does, but its program, like the drive, the motor, the car and everything else, is this simulation’s own. It is no guide to adjusting a real elevator.</p>
-    <p class="note" data-only="traction relay">A 2,500 lb elevator with floors 12 ft apart, at up to 300 fpm. The governor’s speeds, the buffers’ stroke and the runbys follow the elevator code, and the ropes’ figures their makers’; the motor, the generator, the relay circuit, the car and everything else are this simulation’s own, chosen to behave like the real thing. It is no guide to adjusting a real elevator.</p>
+    <p class="note" data-only="traction relay">A 2,500 lb elevator with floors 12 ft apart, at up to 300 fpm. The governor’s speeds, the buffers’ stroke and the runbys follow the elevator code, and the ropes’ figures their makers’. The motor, the generator, the relay circuit, the car and everything else are this simulation’s own, chosen to behave like the real thing. It is no guide to adjusting a real elevator.</p>
   </div>
 
   <div class="page" role="tabpanel" data-only="hydraulic" id="page-valve" aria-labelledby="tab-valve">
@@ -198,9 +198,8 @@
 <script src="js/elevator.js"></script>
 <script src="js/lift.js"></script>
 <script src="js/traction.js"></script>
-<script src="js/stepper.js"></script>
 <script src="js/pieselector.js"></script>
-<script src="js/screwselector.js"></script>
+<script src="js/stripselector.js"></script>
 <script src="js/tractionrelays.js"></script>
 <script src="js/tractionlift.js"></script>
 <script src="js/tape.js"></script>
@@ -216,7 +215,7 @@
 <script src="js/relayrack.js"></script>
 <script src="js/pieces.js"></script>
 <script src="js/piedrawing.js"></script>
-<script src="js/screwdrawing.js"></script>
+<script src="js/stripdrawing.js"></script>
 <script src="js/displays.js"></script>
 <script src="js/tapedrawing.js"></script>
 <script src="js/computercabinet.js"></script>

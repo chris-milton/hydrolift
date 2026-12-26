@@ -1,10 +1,11 @@
 'use strict';
 
-// What the pie plate's and the screw drive's drawings are made of: parts placed
-// in inches, a few shapes used over and over, and the paints they have in common. Angles round
-// an upright are seen from above, counterclockwise from the right.
+// What the two selectors' drawings are made of: parts placed in inches, a few
+// shapes used over and over, the paints they have in common, and the wheel that
+// the tape from the car turns. Angles round an upright are seen from above,
+// counterclockwise from the right.
 const Pieces = (() => {
-  const { box, disc, plate, circle, Shape } = Shapes;
+  const { box, disc, plate, circle, hull, lathe, Shape } = Shapes;
   const { cos, sin, PI, abs, hypot } = Math;
   const { Inch } = Traction;
 
@@ -18,6 +19,8 @@ const Pieces = (() => {
     Red: { color: [0.62, 0.07, 0.06], rough: 0.5 },
     Rail: { color: [0.62, 0.6, 0.55], metal: 1, rough: 0.42 },
     Dark: { color: [0.004, 0.004, 0.005], rough: 0.9 },
+    Frame: { color: [0.03, 0.032, 0.037], rough: 0.36, phantom: true },
+    Tape: { color: [0.5, 0.51, 0.53], metal: 1, rough: 0.32 },
   };
   const Glow = [1, 0.5, 0.05];
 
@@ -88,5 +91,38 @@ const Pieces = (() => {
     Object.assign(lamp, on ? { color: Glow, metal: 0, glow: 0.85 } : { ...lamp.plain, glow: 0 });
   };
 
-  return { Piece, Paints, turnY, lay, upright, across, deep, block, round, sweep, flow, screw, slot, hex, light };
+  // The tape's wheel, on an axle along x, and the tape that comes up from the car
+  // over it and goes down again. How big it is, how many of its studs go in the
+  // holes of the tape, and where its middle is.
+  class TapeWheel {
+    constructor(root, fine, r, teeth, [x, high, z]) {
+      const { Frame, Tape, Dark } = Paints, w = (this.wheel = new Piece(root));
+      Object.assign(this, { r, x, high, z });
+      const rim = (r0, r1, x0, x1) => lathe([[r0, x0], [r1, x0], [r1, x1], [r0, x1], [r0, x0]], 72).alongX();
+      w.put(Frame, rim(r - 0.75, r - 0.02, -0.5, 0.5), rim(r - 0.55, r + 0.16, -0.62, -0.5), rim(r - 0.55, r + 0.16, 0.5, 0.62), across(1.15, -0.9, 0.9, 0, 0, { bevel: 0.08 }));
+      w.put(Look.Paint.Bright, rim(r + 0.1, r + 0.18, -0.6, -0.52), rim(r + 0.1, r + 0.18, 0.52, 0.6), across(0.5, -1.1, 1.1));
+      const turned = (a) => { const c = cos(a), s = sin(a); return ([q, y, v]) => [q, y * c - v * s, y * s + v * c]; };
+      // An outline [out, wide], stood up along y.
+      for (let k = 0; k < 5; ++k) { const f = turned((2 * PI * k) / 5); w.put(Frame, plate(hull([[0.6, 0, 0.7], [r - 0.6, 0, 0.42]], 20), -0.28, 0.28, { bevel: 0.08 }).alongX().map(f, f)); }
+      for (let k = 0; k < teeth; ++k) { const f = turned((2 * PI * k) / teeth); w.put(Look.Paint.Bright, disc(0.1, 0, 0.16, { segments: 10, bevel: 0.05 }).alongY().move(0, r - 0.02).map(f, f)); }
+      // The tape goes over it, up on the car's side and down on the other.
+      const t = (this.tape = new Piece(root)), over = Array.from({ length: 49 }, (_, k) => (PI * k) / 48), face = new Shape();
+      for (const [rr, out] of [[r + 0.05, 1], [r + 0.015, -1]]) {
+        let last = null;
+        for (const a of over) { const here = [-0.42, 0.42].map((q) => face.vertex(q, rr * sin(a), rr * cos(a), 0, out * sin(a), out * cos(a))); if (last) face.quad(last[0], last[1], here[1], here[0]); last = here; }
+      }
+      t.put(Tape, face.move(x, high, z), block(x - 0.42, 0, z + r + 0.015, x + 0.42, high, z + r + 0.05, 0.005), block(x - 0.42, 0, z - r - 0.05, x + 0.42, high, z - r - 0.015, 0.005));
+      const holes = new Shape();
+      for (let k = 0; k < Math.floor(high) - 1; ++k) holes.add(disc(0.11, -0.004, 0.004, { segments: 12 }).move(0, k + 0.5));
+      this.holes = [1, -1].map((side) => new Piece(fine).put(Dark, new Shape().add(holes)));
+    }
+    // Turned so far, with so much of the tape gone by, in meters.
+    pose(turn, gone) {
+      const { x, high, z, r } = this, past = gone / Inch, mod = (a, b) => ((a % b) + b) % b;
+      this.wheel.roll(x, high, z, turn);
+      this.holes.forEach((t, k) => t.at(x, mod(k ? -past : past, 1), z + (k ? -r - 0.05 : r + 0.05)));
+    }
+  }
+
+  return { Piece, TapeWheel, Paints, turnY, lay, upright, across, deep, block, round, sweep, flow, screw, slot, hex, light };
 })();

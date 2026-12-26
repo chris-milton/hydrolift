@@ -54,18 +54,17 @@ class Noises {
   // Whether it has just begun, and just ended.
   began(name, now) { return !this.last(name, !!now) && !!now; }
 
-  // Every relay, contactor and magnet as it pulls in and drops out. No two of
-  // them sound quite alike. Of the selectors only the stepper is heard: the
-  // others make next to no noise, but for their relays in the controller.
+  // Every relay and contactor as it pulls in and drops out. No two of them sound
+  // quite alike. The selectors make next to no noise, but for their relays in the
+  // controller.
   hearRelays() {
-    const { controller } = this.lift, big = new Set(controller.contactors), magnets = new Set(controller.magnets);
+    const { controller } = this.lift, big = new Set(controller.contactors);
     controller.relays.forEach((r, k) => {
       const was = this.relays.get(r);
       this.relays.set(r, r.in);
       if (was === undefined || was === r.in) return;
       const pitch = 0.88 + 0.26 * ((k * 0.618) % 1);
-      if (magnets.has(r) && this.lift.selector.loud) this.strike(r.in ? 'notch' : 'click', 'stepper', 1, r.in ? 1 : 0.8, r.since);
-      else if (big.has(r) || magnets.has(r)) this.strike(r.in ? 'slam' : 'unslam', 'controller', 1, pitch, r.since);
+      if (big.has(r)) this.strike(r.in ? 'slam' : 'unslam', 'controller', 1, pitch, r.since);
       else this.strike(r.in ? 'click' : 'clack', 'controller', 1, pitch, r.since);
     });
   }

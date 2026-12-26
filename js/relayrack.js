@@ -5,9 +5,8 @@
 // red stop on any that is held by hand. The covers are off.
 class RelayRack {
   // On this face, the small relays and the contactors each where a function of
-  // its place in its row and of the row says. The selector's own go with it,
-  // unless they are drawn there.
-  constructor(root, controller, face, small, big, own = null) {
+  // its place in its row and of the row says.
+  constructor(root, controller, face, small, big) {
     const P = Hoistway.Paint, shapes = RelayRack.shapes(), still = new Part(root);
     this.relays = {};
     this.fine = new Part(root);
@@ -23,7 +22,6 @@ class RelayRack {
     };
     controller.rows.forEach((row, j) => row.forEach((relay, i) => place(relay.name, small(i, j), 'small')));
     controller.contactors.forEach((relay, i) => place(relay.name, big(i), 'big'));
-    if (own) controller.magnets.forEach((relay, i) => place(relay.name, own(i), 'big'));
   }
 
   // From afar the moving parts are too small to see, and are not drawn.
