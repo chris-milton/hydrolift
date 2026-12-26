@@ -23,6 +23,7 @@
   ComputerTests({ test, check });
   FloorTests({ test, check });
   SelectorTests({ test, check });
+  DoorTests({ test, check });
   FrameTests({ test, check });
 
   const failed = results.filter(({ ok }) => !ok).length;

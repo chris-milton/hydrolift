@@ -21,10 +21,10 @@ const TractionLift = (() => {
   // floor, and up from the bottom one until the car's apron clears the door.
   const AccessDown = 2.1, AccessUp = 1.9;
 
-  // How far out the pie plate's three steps of the slowdown begin, as parts of the
-  // distance it is set for.
+  // How far out the pie plate's and the screw drive's three steps of the slowdown
+  // begin, as parts of the distance they are set for.
   const Slowing = [0.96, 0.66, 0.32];
-  const Selectors = Object.fromEntries([PieSelector, StripSelector].map((one) => [one.key, one]));
+  const Selectors = Object.fromEntries([PieSelector, StripSelector, ScrewSelector].map((one) => [one.key, one]));
   // The one with a computer has none: what tells it where the car is is a tape.
   const None = { key: '', homing: '', state: '', still: true, lost: false, reset() {}, place() {}, step() {}, faults: () => [], indicated: () => false, read: (lift) => lift.vaned() };
 
@@ -43,8 +43,7 @@ const TractionLift = (() => {
     static Waking = 800;  // how many steps its relays have to pull in, at rest, as it starts
     static settings() { return { ...Settings }; }
 
-    // With doors of this kind, so many floors, and one selector or the other, or
-    // none.
+    // With doors of this kind, so many floors, and one of the selectors, or none.
     constructor(kind = 'center', stops = T.Stops.set, selector = 'strip', works = new Traction(stops), controller = new TractionController(stops, selector)) {
       super(works, controller);
       this.selector = selector ? new Selectors[selector](this.floors) : None;
@@ -139,7 +138,7 @@ const TractionLift = (() => {
         [s.wear > 0, 'hoist ropes worn'], [s.grooves > 0, 'sheave grooves worn'], [s.lining > 0, 'oil on the brake'], [s.brakeStuck, 'brake stuck open'], [s.brakeCoil, 'brake coil open'],
         ...this.electrical(s), ...this.selector.faults(s),
         [this.overload, 'motor overload tripped'],
-        [doors.debris, 'grit in the sills'], [doors.stickyLock, 'lock pivots gummed up'],
+        [doors.debris, 'grit in the sills'], [doors.stickyLock, 'lock pivots gummed up'], [this.jammed, 'car door jammed'],
         ...this.controller.forced.map((r) => [true, `${r.name} relay ${r.forced === 'in' ? 'held in' : 'blocked out'}`]),
       ].filter(([wrong]) => wrong).map(([, name]) => name);
     }
@@ -153,9 +152,8 @@ const TractionLift = (() => {
       this.overload = false;
       this.controller.free();
       this.configureDoors({ ...this.car.settings, debris, stickyLock });
-      // The selector put where the car is, if it is anywhere.
-      if (abs(this.h - this.floors[this.near]) < LevelReach) this.selector.place(this.near);
-      this.selector.lost = false;
+      this.freeDoors();
+      this.selector.place(this.near, this);
       this.wake();
     }
 
@@ -236,12 +234,13 @@ const TractionLift = (() => {
     // makes the car slower than leveling before it is at the vanes.
     fed(c, power) {
       const { works: y, controller: { way, motor }, selector } = this, strips = selector.key === 'strip';
-      const wanted = c.SL ? (selector.tapped(c, y.settings) * T.RatedSpeed) / Fpm : this.asked;
+      const wanted = strips && c.SL ? (selector.tapped(c, y.settings) * T.RatedSpeed) / Fpm : this.asked;
       this.field = way * Fpm * (strips && c.ST && c.RN ? max(y.adjusted.level, wanted) : wanted);
       return { set: power ? motor : 'off', speed: this.field, loop: c.P, field: c.FF, brake: c.BK, suicide: !c.U && !c.D };
     }
-    // Whether it has begun to slow for the floor it is to stop at.
-    get slowed() { return this.contacts.ST; }
+    // Whether it has begun to slow for the floor it is to stop at: with the screw
+    // drive, not until it is off the notching vane.
+    get slowed() { const c = this.contacts; return c.ST && !c.UV && !c.DV; }
 
     // What hands are doing at the machine, on its brake's lever or its wheel.
     // They take hold once it is let go. There is a switch there that opens the

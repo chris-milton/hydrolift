@@ -1,6 +1,6 @@
 'use strict';
 
-// What the two selectors' drawings are made of: parts placed in inches, a few
+// What the selectors' drawings are made of: parts placed in inches, a few
 // shapes used over and over, the paints they have in common, and the wheel that
 // the tape from the car turns. Angles round an upright are seen from above,
 // counterclockwise from the right.

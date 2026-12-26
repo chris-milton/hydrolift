@@ -93,7 +93,7 @@ const Lift = (() => {
         ...Object.entries(s.coils).map(([name, open]) => [open, `${name} coil open`]),
         [s.packing > 0, 'packing leaking'], [s.seat > 0, 'down valve leaking'], [s.ground > 0, 'cylinder leaking'],
         [y.lost + y.inCan > 0.05 * H.Gallon, 'oil lost'], [y.airy > 0.005, 'air in the jack'], [c.LO, 'locked out on low oil'], [this.overload, 'motor overload tripped'], [this.past, 'past the final limit'],
-        [doors.debris, 'grit in the sills'], [doors.stickyLock, 'lock pivots gummed up'],
+        [doors.debris, 'grit in the sills'], [doors.stickyLock, 'lock pivots gummed up'], [this.jammed, 'car door jammed'],
         ...this.controller.forced.map((r) => [true, `${r.name} relay ${r.forced === 'in' ? 'held in' : 'blocked out'}`]),
       ].filter(([wrong]) => wrong).map(([, name]) => name);
     }
@@ -109,6 +109,7 @@ const Lift = (() => {
       this.overload = false;
       this.controller.free();
       this.configureDoors({ ...this.car.settings, debris, stickyLock });
+      this.freeDoors();
       if (this.contacts.LO) this.press('reset');
       const { LT } = this.controller.by;
       if (LT) LT.wait = 0;  // the low oil timer, which a run going nowhere had started

@@ -49,7 +49,7 @@ class Desk {
       auto: 'Calls are answered in the order the car comes to them, those up while it goes up and those down on its way back.',
       independent: 'Only car calls are answered. The doors stay open; hold Close until they are shut.',
       inspection: `The car goes only while Up or Down is held at its top, with every door shut${inspecting}`,
-      access1: 'Pry the first floor’s door open, or bring the car there with its doors open, and hold Up: the car moves with the doors open until its apron clears the opening.',
+      access1: 'Open the first floor’s doors with the button, or pry the landing’s open, and hold Up: the car moves with the doors open until its apron clears the opening.',
       [`access${stops}`]: `With the ${Elevator.Names[stops - 1]} floor’s door open, hold Down: the car moves with the doors open until its top is at the floor.`,
     }[this.lift.settings.mode];
   }
@@ -108,8 +108,10 @@ class Desk {
     return [['Power (the disconnect)', 'P', ...this.setting('power')], ['Stop switch, in the car', 'S', ...this.setting('carStop')], ['Stop switch, car top', '', ...this.setting('topStop')], ['Stop switch, pit', '', ...this.setting('pitStop')]];
   }
   clutch() {
-    const m = this.doors;
-    return m.inZone ? (m.clutch.locked ? 'zone lock caught' : 'in the unlocking zone') : 'zone lock set';
+    const { inZone, interlock, clutch, frontForce } = this.doors;
+    if (interlock === 'e5a') return !inZone ? 'vane clear of the blocks' : frontForce > 1 ? 'vane on its opening block' : 'vane between the blocks';
+    if (interlock === 'nxt') return `${clutch.held[0] ? 'spread' : clutch.lever[0] > 0.995 * Nxt.Turn ? 'folded' : 'turning over'}${inZone ? '' : ', car door locked'}`;
+    return inZone ? (clutch.locked ? 'zone lock caught' : 'in the unlocking zone') : 'zone lock set';
   }
   boardingNote() { const { lift, doors: m } = this; return Math.abs(lift.boarding) > 1 ? (m.car[0] > 0.6 * m.entrance.travel ? 'Loading…' : 'The load changes when the doors are open.') : ''; }
   fireNote() {
@@ -155,7 +157,7 @@ class Desk {
   ];
   static Viewing = [
     ['Backspace', 'Clear the faults, and leave the rest as it is'], ['R', 'Reset everything'], ['Space', 'Pause or resume'], ['T', 'Slow motion'], ['F', 'Keep the view with the car, or not'],
-    ['A', 'Part labels on or off'], ['V', 'See through the car door, the cab and the covers, or not'], ['U', 'Cab shown or hidden'], ['Z', 'Walls shown or hidden'], ['D', 'Shadows on or off: off is easier on the graphics card'],
+    ['A', 'Part labels on or off'], ['V', 'See through the doors, the cab and the covers, or not'], ['U', 'Cab shown or hidden'], ['Z', 'Walls shown or hidden'], ['D', 'Shadows on or off: off is easier on the graphics card'],
     ['\\', 'Sound on or off'], ['[ ]', 'Quieter, louder'],
     ['+ −', 'Zoom in, out (or scroll, toward the pointer)'], ['F1, ?', 'Show or hide these keys'],
   ];

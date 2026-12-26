@@ -38,14 +38,14 @@ function TractionDrawingTests({ test, check }) {
   const place = (building, lift, h) => {
     lift.works.hang(h);
     lift.near = lift.nearest(h);
-    lift.selector.place(lift.near);
+    lift.selector.place(lift.near, lift);
     lift.selector.step(0, lift);
     lift.seen = lift.switches();
     building.pose(lift, { eye });
   };
 
-  // With either selector.
-  for (const selector of ['strip', 'pie']) for (const kind of Entrance.all)
+  // With each of the selectors.
+  for (const selector of ['strip', 'pie', 'screw']) for (const kind of Entrance.all)
     test(`The traction elevator stands clear of itself, with ${kind.key} doors and the ${selector}, wherever the car is`, () => {
       const lift = new TractionLift(kind.key, 4, selector), building = new TractionBuilding(kind, lift), { room, governor: g, rails } = building;
       let points = 0;

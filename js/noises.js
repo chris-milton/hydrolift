@@ -97,7 +97,9 @@ class Noises {
   // The operator's motor, the panels on their tracks, the lock, the gate switch
   // and the doors coming up against their stops.
   hearDoors() {
-    const { lift } = this, m = lift.car, turning = lift.sim.power ? Math.abs(lift.control.frequency) : 0;
+    // One with a belt holds the doors by the motor's torque, standing still, and
+    // is heard only while its belt runs.
+    const { lift } = this, m = lift.car, turning = !lift.sim.power ? 0 : m.belt ? Math.abs(m.belt.beltV) / Nxt.PerHertz : Math.abs(lift.control.frequency);
     this.hum('operator', turning > 2.5 ? Math.min(1, 0.35 + turning / 60) : 0, 40 + 11 * turning);
     let rolling = Math.abs(m.carV[0]) + Math.abs(m.carV[1]);
     lift.floors.forEach((_, i) => {

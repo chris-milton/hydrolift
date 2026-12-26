@@ -19,7 +19,7 @@ class HydraulicDesk extends Desk {
     return [
       ['Safety', 'Safety string: the stop switches and the top final limit', 'green', () => c().SAF],
       ['Locks', 'Hoistway door interlocks, every landing', 'green', () => c().IL],
-      ['Gate', 'Car gate switch', 'green', () => c().CG],
+      ['Gate', 'Car gate switch, or the contact of the car door’s interlock', 'green', () => c().CG],
       ['Zone', 'Door zone', 'blue', () => c().DZ],
       ['Pump', 'The pump motor’s line contactor', 'amber', () => c().M],
       ['Up', 'An up solenoid', 'amber', () => c().U || c().US],

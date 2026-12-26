@@ -12,7 +12,9 @@ function FloorTests({ test, check }) {
   const Every = [
     ['Hydraulic', Lift, HydraulicDesk, Hydraulics], ['Hydraulic computer', HydroComputerLift, HydraulicComputerDesk, Hydraulics],
     ['Traction', TractionLift, TractionDesk, Traction], ['Traction computer', TractionComputerLift, TractionComputerDesk, Traction],
-    ['Pie plate', class extends TractionLift { constructor(kind, stops) { super(kind, stops, 'pie'); } }, class extends TractionDesk { constructor(kind, stops) { super(kind, stops, 'pie'); } }, Traction],
+    ...[['Pie plate', 'pie'], ['Screw drive', 'screw']].map(([name, selector]) => [
+      name, class extends TractionLift { constructor(kind, stops) { super(kind, stops, selector); } }, class extends TractionDesk { constructor(kind, stops) { super(kind, stops, selector); } }, Traction,
+    ]),
   ];
   const near = 0.5 * Inch;  // how near a floor each stops
   const until = (lift, what, so, most = 90) => {
@@ -23,7 +25,7 @@ function FloorTests({ test, check }) {
     }
   };
   const open = (floor) => (l) => l.near === floor && l.control.state === 'open' && Math.abs(l.v) < 0.002;
-  const hang = (lift, h) => { if (lift.works.hang) lift.works.hang(h); else lift.works.h = h; lift.near = lift.nearest(h); if (lift.selector) { lift.selector.place(lift.near); lift.selector.step(0, lift); } if (lift.tape) lift.tape.reset(); lift.seen = lift.switches(0); };
+  const hang = (lift, h) => { if (lift.works.hang) lift.works.hang(h); else lift.works.h = h; lift.near = lift.nearest(h); if (lift.selector) { lift.selector.place(lift.near, lift); lift.selector.step(0, lift); } if (lift.tape) lift.tape.reset(); lift.seen = lift.switches(0); };
 
   for (const [name, Kind, Side, { Stops }] of Every)
     for (let n = Stops.least; n <= Stops.most; ++n) {

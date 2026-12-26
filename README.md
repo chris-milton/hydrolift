@@ -7,7 +7,7 @@ Physics simulations of two elevators, in three dimensions, in one web page:
 
 Each comes with either of two controllers:
 
-- **Relays,** every one of them working. The traction elevator then has a motor-generator set, and one of two selectors to keep track of the car: a strip carriage, designed for this simulation, or a pie plate.
+- **Relays,** every one of them working. The traction elevator then has a motor-generator set, and one of three selectors to keep track of the car: a strip carriage, designed for this simulation, a pie plate or a screw drive.
 - **A microprocessor,** that finds the car by a steel tape with magnets on it, and has the programmer's tools to set it up with. The traction elevator then has a digital SCR drive in place of the motor-generator set.
 
 All of them have working doors at every landing. The switches at the top of the panel go from one to another, and leave each as it was. **Floors,** under them, puts another elevator with that many in place of the one showing, starting at the first floor, with the same load and adjusted the same way. **Motor,** for the hydraulic one, and **Selector,** for the traction one with relays, do the same with another size or another selector.
@@ -41,6 +41,7 @@ git clone --recurse-submodules https://github.com/chris-milton/hydrolift.git
 | Switches, controller | `N`, `G` |
 | Keep the view with the car | `F` |
 | Part labels | `A` |
+| See through the doors, the car's and the landings', and through the cab and the covers | `V` |
 | Shadows, off for a slower graphics card | `D` |
 | Sound on or off, quieter, louder | `\`, `[`, `]` |
 
@@ -59,7 +60,7 @@ The traction one's own:
 | Let the brake off by hand | hold `/` |
 | Part the hoist ropes, or mend them | `X` |
 | Machine, brake, governor, selector | `W`, `Y`, `Q`, `;` |
-| The strip carriage's wipers or the pie plate's ring, close to | `'` |
+| The strip carriage's wipers, the pie plate's ring or the screw drive's carriage, close to | `'` |
 | Motor-generator set, safeties | `M`, `J` |
 
 With a microprocessor, `;` looks at the hydraulic one's computer. On the traction one `M` looks at the computer, and `;` at the drive.
@@ -73,7 +74,7 @@ With a microprocessor, `;` looks at the hydraulic one's computer. On the tractio
 - **The oil:** a stiff spring in the pipe and the cylinder, thick when cold and thin when warm. It is warmed by its own throttling, and every gallon is accounted for. With the tank low the pump draws air along with it, and the car lurches and bounces on whatever comes through; the air that goes on into the jack leaves it springy until it has come back out or been bled.
 - **The jack:** one 5 1/2 in. plunger, its packing's friction, its stop ring, and the buffers in the pit.
 - **The controller:** 52 relays for three floors, four more or fewer for each floor more or fewer, and three contactors, each with a coil fed through the others' contacts, and its own time to pull in and to drop out. Any of them can be blocked out or held in by hand. Each landing has two roller switches, one over the other, pushed in by a long vane on the car. Coming up, the vane meets the lower one 20 in. below the landing, or 44 in. with the larger motor; coming down it meets the upper one 24 in. above it. At the floor it is on both. Either one pulls in that floor's relay, which stays in until the car comes to another and lights the floor's figure on the indicator in the car. The first one met is also the slowdown signal: if the car is to stop there, it slows from that point. Vanes at each landing, and the inductor switches on the car that pass them, do the fine leveling. At the top and bottom landings a terminal slowdown switch, 4 or 5 in. nearer, slows the car whatever the relays have. All of these, with the limits and the final limits, are roller switches in one line up the hoistway, and the same vane works every one. Calls are answered in the order the car comes to them, up and then down. A car left between floors with nowhere to go goes down to the next one.
-- **The doors:** the car's door and one at every landing, with GAL's operator, clutch and interlocks. Center-opening, single-slide or two-speed. With advance door opening they start as soon as the car is in the door zone, while it levels. A lantern over each says which way the car goes on, white for up and red for down.
+- **The doors:** the car's door and one at every landing. Center-opening, single-slide or two-speed. They come with GAL's MOVFR operator, LWZ-2 clutch and interlocks. The **Doors** page of the panel has two others: Westinghouse's E5A, a long vane fixed to the car door that runs between two blocks on each hoistway door's lock, and GAL's MONXT, a belt-driven operator with a clutch of its own and interlocks on the car door too. With advance door opening they start as soon as the car is in the door zone, while it levels. A lantern over each says which way the car goes on, white for up and red for down.
 - **Operation:** automatic, independent service, inspection from the car's top, hoistway access at the top and bottom landings, and fire service phases I and II.
 - **Safety and faults:** stop switches, terminal limits, a low oil timer, leveling with the doors open, battery lowering, manual lowering and a rupture valve. A burst pipe, leaking packing, a leaking cylinder, a leaking valve seat, dirt in the check valve, loose belts, open solenoid coils, grit and gummed-up locks in the doors. **Clear faults** puts all of it right with the car where it is; **Reset** starts everything over.
 
@@ -82,13 +83,14 @@ With a microprocessor, `;` looks at the hydraulic one's computer. On the tractio
 - **The motor-generator set:** a 30 hp motor, started in star and run in delta, turns a DC generator and its exciter. Steps of resistance in the generator's field set its voltage, and that sets the speed. It shuts down when there is nothing to do.
 - **The machine:** a 25 hp DC motor, a worm and a 49-tooth gear, and a brake set by springs and lifted by a magnet. The load slows the motor, and the generator's series field makes up for it.
 - **The ropes:** five of 1/2 in., over a 30 in. sheave, with a counterweight for the car and 45% of its load. Nothing but friction in the grooves drives them: they stretch, and they slip when the grooves are worn or the stop is too hard. As they wear they stretch more, up to ten times as far, and the car bounces on them as it starts, stops and takes on a load.
-- **The selector,** either of two. Both are turned by the car itself, by a steel tape from it, so they always know where it is, and a car stopped between floors just goes down to the next one.
+- **The selector,** any of three. The first two are turned by the car itself, by a steel tape from it, so they always know where it is, and a car stopped between floors just goes down to the next one.
   - **The strip carriage** is this simulation's own design, out of parts that selectors were made of around 1950. The tape drives a carriage up and down in front of five upright bars, so that it stands where the car is, to scale. Nothing on it runs ahead of the car. A contact 9 ft before each floor finds the calls. From there a strip of 24 contacts leads to the floor, each with the volts for as fast as the car may go so far out, and a relay gives the generator's field whichever is less, those or what the accelerating relays have for it. So a fast car slows at once and a slow one later, with nothing to set for it. [How it works, and how it is built and wired](docs/strip-carriage.md) has a page to itself. Leveling vanes in the hoistway do the last few inches.
   - **The pie plate** needs no vane in the hoistway. A crosshead climbs its shaft as a small copy of the car. Brushes on it, ahead of the car, find the calls and slow it down. A ring of sprung fingers hangs from it on a magnet, which holds it up clear of every floor's plate until the car comes to the one where it is to stop. There the ring drops, and the plate, pushing up some of the fingers and not others, levels the car.
-- **The controller:** 55 relays for four floors, or 59 with the pie plate, four more for each floor over that, and eight contactors. They answer calls in the order the car comes to them, up and then down. Any relay can be blocked out or held in by hand.
+  - **The screw drive** is after Westinghouse's, on the controller itself. It only counts floors. Before each landing, each way, stands a 24 in. vane, and as a switch on the car comes to one, a motor turns a lead screw until its carriage has gone a floor along, in about a quarter of a second. There two cams push over that floor's contacts, which find the calls. The end of that vane and both ends of a second one slow the car, and the leveling vanes do the rest. It can lose count, so standing at the top or bottom landing the car drives it home, and after being run by hand, or stopped between floors with nothing further on to go for, it goes down to the bottom one first. The real one used a tape where this one has vanes.
+- **The controller:** 55 relays for four floors, 59 with the pie plate or 61 with the screw drive, four more for each floor over that, and eight contactors, or ten with the two that run the screw. They answer calls in the order the car comes to them, up and then down. Any relay can be blocked out or held in by hand.
 - **Safety:** a governor whose switch opens and whose jaws then grip its rope, wedges that stop the car on its rails, oil buffers, and terminal slowdowns, limits and final limits, which are roller switches in one line up the hoistway, all worked by one cam on the car. Getting out of it by hand works too: reset the governor, wind the car up off its safeties, and reset the switch under it. A switch at the handwheel opens the safety string while it is in use, so that the controller doesn’t level the car straight back.
-- **Faults:** parted ropes, a stuck brake, open brake, motor and generator fields, an open suicide circuit, a selector tape that parts or jumps on its wheel, an open tap on the strips' resistor, a ring that is stuck up or dropped for good, a dirty finger, worn ropes that let the car bounce, worn grooves and oily brake linings, besides those of the doors.
-- **Adjusting:** the full speed, from 100 to 300 fpm, with the pie plate's brushes and the terminal switches moved to suit it, the two leveling speeds, the acceleration, the slowdown, by the carriage's wipers or the brushes, the series field and the brake, with the last run measured to set them by. *Power after the brake* sets how far the car drifts as its brake lifts, before the motor takes it: up when empty, down when full.
+- **Faults:** parted ropes, a stuck brake, open brake, motor and generator fields, an open suicide circuit, a selector tape that parts or jumps on its wheel, an open tap on the strips' resistor, a ring that is stuck up or dropped for good, a dirty finger, a screw that does not turn or a notching switch that sticks, worn ropes that let the car bounce, worn grooves and oily brake linings, besides those of the doors.
+- **Adjusting:** the full speed, from 100 to 300 fpm, with the pie plate's brushes, the screw drive's vanes and the terminal switches moved to suit it, the two leveling speeds, the acceleration, the slowdown, by the carriage's wipers, the brushes or the vanes, the series field and the brake, with the last run measured to set them by. *Power after the brake* sets how far the car drifts as its brake lifts, before the motor takes it: up when empty, down when full.
 
 The doors, advance opening, load, inspection, hoistway access and fire service are as on the hydraulic one.
 
@@ -120,7 +122,7 @@ The machinery and relays take 1,000 steps a second and the doors 10,000, in SI u
 - **The ropes' weight and strength:** makers' tables for 8 x 19 elevator rope.
 - **The microprocessor controllers:** GAL's manuals for its GALaxy hydraulic and traction controllers, for what is on the tape, what the computer looks at and does in what order, and how the tool is used.
 - **Rules of thumb from the code** (California's Title 8, which goes by ASME A17.1): the runbys, the most a hydraulic car may go over its rated speed downward, the relief's setting, the governor's speeds, the buffers' stroke and the size of the sheave.
-- **The pie plate:** photographs and videos of real ones, for how it goes together and its proportions.
+- **The pie plate and the screw drive:** photographs and videos of real ones, for how each goes together and its proportions.
 - **The strip carriage:** the law of stopping, and the figures worked out from it on [its own page](docs/strip-carriage.md). There is no real one.
 - **This simulation's own:** the valve's inside, the larger power unit, the relay circuits, what each selector's contacts do and at what distances, both computers' programs and the drive's, how they do fire service, the other motors, the generator, machine, brake and safeties, the cars, the rupture valve, every leak and all the rest, chosen to behave like the real thing.
 
@@ -135,7 +137,7 @@ It is no guide to adjusting a real elevator.
 | `js/relays.js` | how a relay works, and the hydraulic controller's circuit |
 | `js/lift.js` | the hydraulic elevator: all of it run together |
 | `js/traction.js` | the traction one's set, machine, brake, ropes, governor, safeties and buffers |
-| `js/stripselector.js`, `js/pieselector.js` | its selectors |
+| `js/stripselector.js`, `js/pieselector.js`, `js/screwselector.js` | its selectors |
 | `js/tractionrelays.js` | its controller's circuit, with each selector |
 | `js/tractionlift.js` | the traction elevator: all of it run together |
 | `js/tape.js` | the steel tape, its magnets and the head that reads them |
@@ -148,7 +150,7 @@ It is no guide to adjusting a real elevator.
 | `js/hoistway.js`, `js/relayrack.js` | the drawing both share: hoistway, car frame, switches and relays |
 | `js/building.js`, `js/machineroom.js` | the hydraulic one's drawing |
 | `js/tractionbuilding.js`, `js/tractionroom.js` | the traction one's drawing |
-| `js/pieces.js`, `js/stripdrawing.js`, `js/piedrawing.js` | the drawing of each selector |
+| `js/pieces.js`, `js/stripdrawing.js`, `js/piedrawing.js`, `js/screwdrawing.js` | the drawing of each selector |
 | `js/displays.js`, `js/computercabinet.js`, `js/tapedrawing.js` | the drawing of the displays, the computer's boards and the drive, and the tape |
 | `js/viewer.js`, `js/viewrenderer.js` | where it is seen from, and how a whole building is drawn quickly |
 | `js/frames.js`, `js/version.js` | when it is drawn, and which build it is |

@@ -16,13 +16,15 @@ class Hoistway {
   // rails, and the cam that works the roller switches, by its ends' heights on
   // the car and how far behind the rail it goes by. One whose controller is a
   // computer has a tape in place of vanes, and one with a selector that levels
-  // the car by itself needs none.
-  constructor(kind, { works, marks, pit, top, ground, clear, cam, controller, tape = null, floorSelector = null }) {
+  // the car by itself needs none. The car's doors say which interlock and
+  // operator all of them have.
+  constructor(kind, { works, car: { interlock, operator }, marks, pit, top, ground, clear, cam, controller, tape = null, floorSelector = null }) {
     const { floors } = works;
     Object.assign(this, { kind, works, floors, marks, pit, top, ground, cam, controller, tape, floorSelector });
     this.root = new Part();
     this.scenes = floors.map((y, floor) => {
-      const scene = new Scene(kind);
+      const scene = new Scene(kind, interlock, operator);
+      Hoistway.clearHatch(scene);
       scene.root.at(0, y);
       this.root.children.push(scene.root);
       // The hall buttons' rings light with them. Where there are two, the
@@ -59,6 +61,17 @@ class Hoistway {
     const { middle, wide, high } = this.frame;
     this.light = { middle: [...middle, 0.6], radius: Math.hypot(wide, high) * 0.98, deep: Math.max(22, 2 * high), whole: 1.3 * high, beyond: Math.max(26, 2 * high + 4) };
     this.afar = 11;
+  }
+
+  // A hoistway door's panels, that they can be shown see-through like the car's.
+  // Their hangers, and the lock on them, stay solid.
+  static clearHatch({ hatch }) {
+    const { Hatch, HatchSteel, HatchEdge, ...P } = Hoistway.Paint;
+    for (const { children: [{ shapes }] } of hatch)
+      for (const [solid, clear] of [[P.DoorPaint, Hatch], [P.Stainless, HatchSteel], [P.Rubber, HatchEdge]]) {
+        shapes.set(clear, shapes.get(solid));
+        shapes.delete(solid);
+      }
   }
 
   // The buttons at a landing.
@@ -556,6 +569,9 @@ class Hoistway {
 
   static Paint = {
     ...Look.Paint,
+    Hatch: { ...Look.Paint.DoorPaint, phantom: true },
+    HatchSteel: { ...Look.Paint.Stainless, phantom: true },
+    HatchEdge: { ...Look.Paint.Rubber, phantom: true },
     Concrete: { color: [0.2, 0.196, 0.186], rough: 0.95, pattern: 4 },
     Earth: { color: [0.062, 0.04, 0.024], rough: 1, pattern: 4 },
     RailSteel: { color: [0.42, 0.42, 0.43], metal: 1, rough: 0.38 },
@@ -586,6 +602,7 @@ class Hoistway {
     MachinePaint: { color: [0.05, 0.115, 0.095], rough: 0.4, pattern: 4 },
     CaseClear: { color: [0.05, 0.115, 0.095], rough: 0.4, phantom: true },
     SetPaint: { color: [0.17, 0.18, 0.19], rough: 0.42, pattern: 4 },
+    SlowPaint: { color: [0.42, 0.13, 0.02], rough: 0.5, pattern: 4 },
     Bronze: { color: [0.78, 0.47, 0.18], metal: 1, rough: 0.3 },
     // The computer's boards and displays, the drive, and the tape.
     Board: { color: [0.012, 0.085, 0.045], rough: 0.38 },

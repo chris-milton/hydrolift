@@ -4,7 +4,7 @@
 // machinery against the code's figures, ordinary trips, and everything that can
 // go wrong, with each of the selectors it has.
 const TractionTests = ({ test: run, check }) => {
-  for (const [selector, title] of [['strip', 'Traction'], ['pie', 'Pie plate']]) {
+  for (const [selector, title] of [['strip', 'Traction'], ['pie', 'Pie plate'], ['screw', 'Screw drive']]) {
     const test = (name, body) => run(name.replace(/^Traction/, title), body);
     // What has nothing to do with the selector is tried with the first alone.
     SelectorRuns({ test, once: selector === 'strip' ? test : () => {}, check, selector });
@@ -15,7 +15,7 @@ const SelectorRuns = ({ test, once, check, selector }) => {
   const inches = (v) => `${(v / Inch).toFixed(2)} in.`, fpm = (v) => `${(v / Fpm).toFixed(0)} fpm`;
 
   // What can be wrong with this selector.
-  const Wrongs = { strip: ['tape', 'jumped', 'tap'], pie: ['magnet', 'stuck', 'finger'] }[selector];
+  const Wrongs = { strip: ['tape', 'jumped', 'tap'], pie: ['magnet', 'stuck', 'finger'], screw: ['screw', 'sticks'] }[selector];
 
   const start = ({ load = 0, kind = 'center', ...settings } = {}) => {
     const lift = new TractionLift(kind, 4, selector);
@@ -311,7 +311,7 @@ const SelectorRuns = ({ test, once, check, selector }) => {
     go(lift, 2);
   });
 
-  for (const [name, make] of [...['strip', 'pie'].map((s) => [s, () => new TractionLift('center', 4, s)]), ['computer', () => new TractionComputerLift('center', 4)]])
+  for (const [name, make] of [...['strip', 'pie', 'screw'].map((s) => [s, () => new TractionLift('center', 4, s)]), ['computer', () => new TractionComputerLift('center', 4)]])
     once(`Traction: the handwheel winds the car either way from a landing in service, and it goes back into service, ${name}`, () => {
       const least = [];
       for (const load of [0, 2500]) for (const way of [1, -1]) {
@@ -338,7 +338,7 @@ const SelectorRuns = ({ test, once, check, selector }) => {
     });
 
   once('Traction: hands take hold of the machine only once it stops', () => {
-    for (const lift of [new TractionLift('center', 4), new TractionLift('center', 4, 'pie'), new TractionComputerLift('center', 4)]) {
+    for (const lift of [new TractionLift('center', 4), new TractionLift('center', 4, 'pie'), new TractionLift('center', 4, 'screw'), new TractionComputerLift('center', 4)]) {
       lift.press('car3');
       until(lift, 'it to be under way', (l) => l.works.v > 0.5);
       for (const what of ['windDown', 'lever']) {
@@ -527,8 +527,9 @@ const SelectorRuns = ({ test, once, check, selector }) => {
     lift.advance(1);
     lift.set('mode', 'auto');
     check(lift.h < Top - 0.2 && lift.h > Top - 2, `inspection left it ${Top - lift.h} m down`);
-    // Neither selector has lost anything, and it goes only to the next floor down.
-    const home = 2;
+    // The screw drive may be wrong by now, and has to go to the bottom. The other
+    // selectors have lost nothing, and it goes only to the next floor down.
+    const home = selector === 'screw' ? 0 : 2;
     const took = until(lift, 'it to home', (l) => l.near === home && inStep(l) && !l.contacts.HR && still(l), 80);
     check(level(lift, home), lift.faults.join(', '));
     return `${took.toFixed(0)} s`;

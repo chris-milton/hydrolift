@@ -14,7 +14,7 @@ const Elevator = (() => {
   const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
   const Step = 1e-3, Fine = 10;  // the doors take ten steps for each of the rest's
   // What belongs to a hoistway door, in a mechanism.
-  const Hatch = ['hatch', 'hatchV', 'u', 'uV', 'grip', 'gripV', 'r', 'rV', 'pry', 'key'];
+  const Hatch = ['hatch', 'hatchV', 'u', 'uV', 'pry', 'key'];
   // A door with no operator near it.
   const Still = { on: false, frequency: 0, torqueLimit: 0 };
   // Center-opening panels go half as far as the others do. At the operator's
@@ -43,7 +43,7 @@ const Elevator = (() => {
       this.controller = controller;
       this.sim = new Simulation();
       this.landings = floors.map(() => new Mechanism());
-      this.idles = this.landings.map((m) => new Control(m));
+      this.idle();
       this.near = 0;
       this.pressed = {};
       this.held = {};
@@ -59,12 +59,17 @@ const Elevator = (() => {
     get acceleration() { return this.works.a; }
     get top() { return this.floors[this.floors.length - 1]; }
 
-    // Other doors, at every landing and on the car.
-    fit(kind) {
-      this.sim.fit(kind);
-      this.landings.forEach((m, i) => { m.fit(kind); this.idles[i].fit(m); });
+    // Other doors, at every landing and on the car, or another interlock on them
+    // or another operator. Whichever isn't given stays as it is.
+    fit(kind, interlock, operator) {
+      this.sim.fit(kind, interlock, operator);
+      const { entrance, coupled, operator: works } = this.car;
+      for (const m of this.landings) m.fit(entrance.key, coupled, works);
+      this.idle();
       this.reset();
     }
+    // The operators' boards at the other landings, which have nothing to do there.
+    idle() { this.idles = this.landings.map((m) => (m.belt ? new BeltControl(m) : new Control(m))); }
 
     // Set up as another was that had more floors or fewer: loaded and adjusted
     // like it, but with nothing wrong.
@@ -85,6 +90,17 @@ const Elevator = (() => {
       this.near = 0;
       this.pressed = {};   // buttons, by how long they are still in
       this.held = {};      // and those a hand is on
+    }
+    // The operator has stalled, pushing at a car door that something holds.
+    // Freed by hand, the doors are shut, for the controls to open again.
+    get jammed() { return this.control.state === 'stalled'; }
+    freeDoors() {
+      if (!this.jammed) return;
+      const { car: m, control } = this, { z } = m;
+      m.reset();
+      control.reset();
+      m.z = m.zTarget = z;
+      this.hands();
     }
     configureDoors(settings) {
       this.sim.mechanism.configure({ ...settings });
@@ -174,10 +190,10 @@ const Elevator = (() => {
       const moved = z !== m.z && abs(z) < 0.45;
       m.z = m.zTarget = z;
       sim.power = power;
-      sim.control.request = this.controller.doors;
       // Doors at rest are left so. Anything done to them has them looked at
       // for a while, since what is let go starts from standing still.
-      if (sim.power !== this.powered) this.stir();
+      if (sim.power !== this.powered || sim.control.request !== this.controller.doors) this.stir();
+      sim.control.request = this.controller.doors;
       this.powered = sim.power;
       this.stirred = max(0, this.stirred - dt);
       const run = this.stirred > 0 || !sim.atRest || moved;

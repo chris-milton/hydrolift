@@ -15,10 +15,10 @@ class Building extends Hoistway {
   // ones so far above it.
   static cam({ UpSlowdown, DownSlowdown }) { return { foot: Building.Landing.upper - DownSlowdown, top: Building.Landing.lower + UpSlowdown, aside: 0.33 }; }
 
-  // For this elevator: its hydraulics, its controller, where its vanes and
-  // switches are, and a tape if it has one.
-  constructor(kind, { works, controller, marks, tape = null, ends = null } = new Lift(kind.key)) {
-    super(kind, { works, marks: { ...marks, ends }, pit: Building.Pit, top: works.rise + Building.Headroom, ground: works.cylinderFoot - 0.35, clear: [0.16, 0.16], cam: Building.cam(marks), controller, tape });
+  // For this elevator: its hydraulics, its doors, its controller, where its vanes
+  // and switches are, and a tape if it has one.
+  constructor(kind, { works, car, controller, marks, tape = null, ends = null } = new Lift(kind.key)) {
+    super(kind, { works, car, marks: { ...marks, ends }, pit: Building.Pit, top: works.rise + Building.Headroom, ground: works.cylinderFoot - 0.35, clear: [0.16, 0.16], cam: Building.cam(marks), controller, tape });
   }
 
   // The tree of roller switches. With relays each landing has two, one over the

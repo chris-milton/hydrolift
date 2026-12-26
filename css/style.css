@@ -52,6 +52,7 @@ h3 { margin: 12px 0 4px; font-size: 14px; font-weight: 650; }
 .pick .group { display: flex; flex: 1; }
 .pick button { flex: 1 1 auto; min-height: 30px; padding: 4px 6px; font-weight: 600; white-space: nowrap; }
 #floors button { flex: 1 1 0; }
+#options button { padding: 4px 1px; font-size: 13px; }
 #status { margin-top: 10px; }
 
 /* The programmer's tools. */

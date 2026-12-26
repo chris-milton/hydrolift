@@ -2,9 +2,10 @@
 
 // The machine room over the hoistway: the geared machine with its brake and
 // its motor on beams over the ropes, the governor to the right of it, and past
-// the hoistway the motor-generator set and the controller. The selector stands by
-// itself, its tape's wheel over the car's side. Like the rest it is cut away
-// toward us, and has no roof.
+// the hoistway the motor-generator set and the controller. A selector that a tape
+// turns stands by itself, the tape's wheel over the car's side, and one with a motor
+// of its own is in the controller. Like the rest it is cut away toward us, and has
+// no roof.
 //
 // The machine is laid out as overhead worm-geared ones are, the worm under the
 // gear and the motor on the end of the worm. Its gears turn as they would mesh,
@@ -53,8 +54,8 @@ class TractionRoom {
       this.buildComputer(x1 - 0.62, controller);
     } else {
       this.buildSet(right + 0.36);
-      this.buildController(x1 - 0.62, controller);
-      this.buildSelector(building.floorSelector, t);
+      this.buildController(x1 - 0.62, controller, building.floorSelector);
+      if (t) this.buildSelector(building.floorSelector, t);
     }
     this.disconnect = Hoistway.disconnect(root, x1 - 1.83, F + 1.52, z1, high);
   }
@@ -248,27 +249,31 @@ class TractionRoom {
 
   // ---- The controller. ----
 
-  buildController(cx, controller) {
+  buildController(cx, controller, selector) {
     const { box, disc, plate, coil } = Shapes, P = Hoistway.Paint, { z1, floor: F, root } = this, still = new Part(root), { PI } = Math;
     const rows = controller.rows.length, half = 0.48, foot = F + 0.12, top = F + 1.084 + 0.137 * rows, face = z1 + 0.16, left = cx - half - 0.46, aside = cx - half - 0.22;
     this.cabinet = { cx, half, foot, top, face, left };
     // A panel standing on a frame of angle, open in front and behind: the
     // relays and contactors at the right of it, and at the left the meters,
-    // the selector's terminals, and the fuses.
+    // the selector's terminals or the screw drive, and the fuses.
     for (const x of [left - 0.012, cx + half + 0.012]) {
       still.put(P.BlackSteel, box(x - 0.02, F, face - 0.045, x + 0.02, top + 0.02, face - 0.005, 0.002), box(x - 0.03, F, z1 + 0.01, x + 0.03, F + 0.012, face + 0.06, 0.002));
       for (const y of [F + 0.7, F + 1.7]) still.put(P.BlackSteel, box(x - 0.015, y, z1, x + 0.015, y + 0.03, face - 0.02));
     }
     still.put(P.PanelWhite, box(left, F + 0.42, face - 0.022, cx + half, top, face, 0.002));
     const first = top - 0.13;
-    const small = (i, j) => [cx + (i - 3.5) * 0.107, first - 0.137 * j], big = (i) => [cx - 0.34 + 0.225 * (i % 4), first - 0.137 * (rows - 1) - 0.165 - 0.175 * (i >> 2)];
+    // The screw drive, as tall as it has floors, and under it the two contactors
+    // that run its motor, after the eight that they all have.
+    const screw = selector.key === 'screw', under = top - 0.232 - ScrewDrawing.tall(this.stops) * Traction.Inch;
+    const small = (i, j) => [cx + (i - 3.5) * 0.107, first - 0.137 * j], big = (i) => (i < 8 ? [cx - 0.34 + 0.225 * (i % 4), first - 0.137 * (rows - 1) - 0.165 - 0.175 * (i >> 2)] : [aside - 0.09 + 0.18 * (i - 8), under - 0.1]);
     this.rack = new RelayRack(root, controller, face, small, big);
     for (let j = 0; j < rows; ++j) still.put(P.GrayPaint, box(cx - half + 0.03, first - 0.075 - 0.137 * j, face, cx + half - 0.03, first - 0.062 - 0.137 * j, face + 0.03, 0.001));
 
-    this.buildTerminals(aside, top - 0.3);
+    if (screw) this.selector = new ScrewDrawing(root, selector, [aside, under, face]);
+    else this.buildTerminals(aside, top - 0.3);
     // Fuses, in their clips.
     for (let k = 0; k < 4; ++k) {
-      const x = aside - 0.135 + 0.09 * k, y = top - 1.12;
+      const x = aside - 0.135 + 0.09 * k, y = screw ? under - 0.36 : top - 1.12;
       still.put(P.Phenolic, box(x - 0.026, y - 0.1, face, x + 0.026, y + 0.1, face + 0.012, 0.002)).put(P.CarrierIvory, disc(0.013, y - 0.05, y + 0.05).alongY().move(x, 0, face + 0.032));
       still.put(P.Copper, ...[-1, 1].flatMap((s) => [disc(0.0135, Math.min(s * 0.05, s * 0.068), Math.max(s * 0.05, s * 0.068)).alongY().move(x, y, face + 0.032), box(x - 0.016, y + s * 0.06 - 0.007, face + 0.012, x + 0.016, y + s * 0.06 + 0.007, face + 0.03, 0.001)]));
     }
@@ -418,7 +423,7 @@ class TractionRoom {
       this.boards.pose(lift, eye);
       this.drive.pose(lift, eye);
     } else {
-      this.selector.pose(lift.selector, controller.live, eye, y.settings);
+      this.selector.pose(lift.selector, controller.live, eye, y.settings, y.time);
       turnX(this.setShaft, ...this.setFrom, -y.setTurn);
       for (const m of this.meters) m.needle.at(m.at[0], m.at[1], 0, m.angle(y[m.reads]));
     }
@@ -479,7 +484,7 @@ class TractionRoom {
       { text: 'governor rope', at: [x + r, gy - 0.25, z] },
     ];
   }
-  // How high the pie plate's ring is, for the view to go with.
+  // How high the selector's ring or carriage is, for the view to go with.
   get selectorLevel() { return (this.selector?.level || 0) * Traction.Inch; }
   setLabels() {
     if (this.boards) return [{ text: 'drive’s transformer', at: this.setMiddle }];
@@ -494,14 +499,15 @@ class TractionRoom {
     ];
     return [{ text: 'loop voltage and current', at: this.metersAt }, { text: 'set’s line contactor', at: at('MG') }, { text: 'up and down contactors', at: at('U') }, { text: 'loop contactor', at: at('P') }, { text: 'brake contactor', at: at('BK') },
             { text: 'safety string relay', at: at('SAF') }, { text: 'accelerating relays', at: at('2A') }, { text: 'car calls', at: at('2C') }, { text: 'hall calls', at: at('2U') }, { text: 'field resistors', at: this.resistorsAt },
-            { text: 'selector’s terminals', at: this.terminalsAt }, this.rack.relays.RM ? { text: 'ring and slowdown relays', at: at('RM') } : { text: 'slowdown relay', at: at('SL') }];
+            ...(this.terminalsAt ? [{ text: 'selector’s terminals', at: this.terminalsAt }, this.rack.relays.RM ? { text: 'ring and slowdown relays', at: at('RM') } : { text: 'slowdown relay', at: at('SL') }]
+              : [{ text: this.selector.constructor.Title, at: this.selector.crown }, { text: 'notching relays', at: at('NX') }, { text: 'screw’s motor contactors', at: at('SND') }])];
   }
 
   // Whichever of them go with what is looked at, from so near.
   labelsAt(lift, [x, h, z], distance, eye) {
     if (distance > 6) return this.labels(lift);
-    const { floor: F, selector } = this;
-    if (selector && distance < (selector.constructor.Named || 3.2) && Math.hypot(x - selector.stands[0], z - selector.stands[2]) < 0.45) return selector.labels(lift, [x, h, z], distance, eye);
+    const { floor: F, selector } = this, { Named = 3.2, Within = 0.45 } = selector?.constructor || {};
+    if (selector && distance < Named && h > selector.stands[1] - 0.06 && Math.hypot(x - selector.stands[0], z - selector.stands[2]) < Within) return selector.labels(lift, [x, h, z], distance, eye);
     if (distance < 4.8 && x > this.cabinet.left - 0.1 && h > F + 0.75) return this.controllerLabels(lift);
     if (distance < 3.6 && x > (this.setFrom || [this.setMiddle[0] - 0.4])[0] - 0.05) return this.setLabels(lift);
     if (distance < 3.6 && Math.abs(x - this.governorAt[0]) < 0.3) return this.governorLabels(lift);

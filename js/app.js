@@ -25,7 +25,6 @@
     };
   })();
   const asked = new URLSearchParams(location.search);
-  const Kinds = Entrance.all.map(({ key }) => key);
   const wanted = (name, from, fallback) => [asked.get(name), kept.get(name)].find((v) => from.includes(v)) || fallback;
 
   // Each elevator with either kind of controller.
@@ -55,11 +54,12 @@
 
   const canvas = $('scene'), overlay = $('labels');
   let renderer, building, camera;
-  // Each elevator has a building for each kind of doors, built when wanted. The
-  // last few are kept, since every one takes up a good deal of memory.
+  // Each elevator has a building for each kind of doors with each interlock,
+  // built when wanted. The last few are kept, since every one takes up a good
+  // deal of memory.
   const buildings = new Map(), Keep = 4;
   const setBuilding = () => {
-    const kind = lift.car.entrance, name = `${desk.id} ${kind.key}`;
+    const { entrance: kind, interlock } = lift.car, name = `${desk.id} ${kind.key} ${interlock}`;
     if (building?.name === name) return;
     building = buildings.get(name) || Object.assign(desk.build(kind), { name });
     buildings.delete(name);
@@ -78,12 +78,17 @@
   } catch (error) {
     broken(error);
   }
-  // Other doors, kept for the next visit.
-  let doors = wanted('doors', Kinds, 'center');
-  const fit = (kind) => {
-    doors = kind;
-    lift.fit(kind);
-    kept.set('doors', kind);
+  // The kind of doors, their interlock and their operator, kept for the next
+  // visit. The MONXT has an interlock of its own, and the one chosen is for when
+  // the MOVFR is back.
+  const doors = { doors: wanted('doors', Entrance.all.map(({ key }) => key), 'center'), interlock: wanted('interlock', Mechanism.Interlocks, 'gal'), operator: wanted('operator', Mechanism.Operators, 'movfr') };
+  const hang = () => {
+    const { entrance, coupled, operator } = lift.car;
+    if (entrance.key !== doors.doors || coupled !== doors.interlock || operator !== doors.operator) lift.fit(doors.doors, doors.interlock, doors.operator);
+  };
+  const fit = (name, key) => {
+    kept.set(name, (doors[name] = key));
+    hang();
   };
 
   // ---- The panel beside it. ----
@@ -336,8 +341,12 @@
     text(() => desk.boardingNote(), $('boarding'));
     for (const [name, note] of Object.entries(desk.notes)) text(note, $(`${name}-note`));
 
-    $('entrance').onchange = (e) => fit(e.target.value);
-    bind(() => lift.car.entrance.key, (v) => { $('entrance').value = v; });
+    for (const [name, fitted] of [['doors', () => lift.car.entrance.key], ['operator', () => lift.car.operator], ['interlock', () => lift.car.interlock]]) {
+      const from = $(name === 'doors' ? 'entrance' : name);
+      from.onchange = () => fit(name, from.value);
+      bind(fitted, (v) => { from.value = v; });
+    }
+    bind(() => !!lift.car.belt, (on) => { $('interlock').disabled = on; });
     $('obstruction').onchange = (e) => desk.obstruct(e.target.value);
     bind(() => lift.car.obstruction, (v) => { $('obstruction').value = v; });
 
@@ -418,7 +427,7 @@
     const same = desk?.key === name && desk.stops === stops;
     lift?.release();
     if (!fits) {
-      const made = (desks[id] = new Side(doors, stops, option));
+      const made = (desks[id] = new Side(doors.doors, stops, option));
       made.lift.onchange = () => { if (desk === made) refresh(); };
       if (was) {
         made.lift.setLike(was.lift);
@@ -429,7 +438,7 @@
     }
     desk = desks[id];
     ({ lift, places } = desk);
-    if (lift.car.entrance.key !== doors) lift.fit(doors);
+    hang();
     if (looked) { kept.set('elevator', name); kept.set('control', control); }
     if (renderer) {
       try {

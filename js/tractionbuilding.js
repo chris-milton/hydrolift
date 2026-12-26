@@ -2,8 +2,9 @@
 
 // The traction elevator's building: a tall hoistway with the counterweight on
 // rails of its own at the left of it, ropes up to the machine room on top, the
-// governor's rope at the right, and by it the tape that turns the selector, and
-// in the pit an oil buffer under the car and another under the counterweight.
+// governor's rope at the right, and by it the tape that turns the selector, or in
+// its place before each landing the vanes that notch the selector and slow the car,
+// and in the pit an oil buffer under the car and another under the counterweight.
 class TractionBuilding extends Hoistway {
   static Pit = -1.45;
   // From the top landing to under the machine room's floor.
@@ -18,11 +19,11 @@ class TractionBuilding extends Hoistway {
   // farther out.
   static Cams = { short: { foot: -0.3, top: 2.25, aside: 0.33 }, long: { foot: -0.5, top: 2.8, aside: 0.33 } };
 
-  // For this elevator: its machinery, its controller, and either its selector or
-  // the tape its computer reads.
+  // For this elevator: its machinery, its doors, its controller, and either its
+  // selector or the tape its computer reads.
   constructor(kind, lift = new TractionLift(kind.key)) {
-    const { works, controller, selector, tape = null } = lift, { Marks, Farthest } = lift.constructor;
-    super(kind, { works, marks: { ...Marks, Farthest: tape ? TractionComputer.Reach : Farthest }, pit: TractionBuilding.Pit, top: works.top + TractionBuilding.Headroom, ground: TractionBuilding.Pit - 1.1, clear: [0.64, 0.34], cam: TractionBuilding.Cams[tape ? 'long' : 'short'], controller, tape, floorSelector: tape ? null : selector });
+    const { works, car, controller, selector, tape = null } = lift, { Marks, Farthest } = lift.constructor;
+    super(kind, { works, car, marks: { ...Marks, Farthest: tape ? TractionComputer.Reach : Farthest }, pit: TractionBuilding.Pit, top: works.top + TractionBuilding.Headroom, ground: TractionBuilding.Pit - 1.1, clear: [0.64, 0.34], cam: TractionBuilding.Cams[tape ? 'long' : 'short'], controller, tape, floorSelector: tape ? null : selector });
   }
 
   // The machine room's floor, and how high the counterweight hangs with the car
@@ -60,7 +61,8 @@ class TractionBuilding extends Hoistway {
     this.buildCounterweight();
     this.buildHitch(mx, mz);
     this.buildSafeties(mz);
-    if (this.floorSelector) this.selectorTape = { x: cab.x1 + 0.15, z: mz - 0.35, r: Traction.Inch * PieDrawing.Wheel.r };
+    if (this.floorSelector?.vanes) this.buildVanes();
+    else if (this.floorSelector) this.selectorTape = { x: cab.x1 + 0.15, z: mz - 0.35, r: Traction.Inch * PieDrawing.Wheel.r };
     this.buildPit(mx, mz);
     this.room = new TractionRoom(this, behind);
     this.buildLines();
@@ -149,6 +151,53 @@ class TractionBuilding extends Hoistway {
     this.plankAt = [cab.x1 - 0.12, -0.3, g.z];
     car.put(P.Tag, box(cab.x1 - 0.16, -0.335, g.z - 0.02, cab.x1 - 0.08, -0.265, g.z + 0.02, 0.003));
     car.put(this.lamp('plank', [0.1, 0.8, 0.25]), disc(0.007, g.z + 0.019, g.z + 0.023, { segments: 14 }).move(cab.x1 - 0.12, -0.28));
+  }
+
+  // ---- The vanes that count the floors. ----
+
+  // Another set of switches on the car, past its cam from the leveling ones, for
+  // four more lanes of vanes: a notching vane before each landing that the car can
+  // come to from below, and one before each from above, and after each of those a
+  // slowdown vane. They are held by a channel that the rail's brackets hold, and can
+  // be moved along it, to where the adjuster has them.
+  buildVanes() {
+    const { box, disc } = Shapes, P = Hoistway.Paint, x = this.rails[0], z = this.middle[1], y = 2.0, { floors, car, pit } = this, still = (this.post = new Part(this.root)), last = floors.length - 1;
+    this.notching = { x: x + 0.075, y, lanes: { notchUp: z + 0.4, notchDown: z + 0.44, slowUp: z + 0.48, slowDown: z + 0.52 } };
+    car.put(P.GrayPaint, box(x + 0.07, y - 0.07, z + 0.375, x + 0.11, y + 0.07, z + 0.545, 0.003), box(x + 0.113, y - 0.062, z + 0.104, x + 0.118, y - 0.03, z + 0.54, 0.0008), box(x + 0.113, y - 0.062, z + 0.1, x + 0.137, y - 0.03, z + 0.104, 0.0008));
+    car.put(P.Zinc, disc(0.007, z + 0.104, z + 0.11, { segments: 6 }).move(x + 0.128, y - 0.046), ...[0.4, 0.52].map((dz) => disc(0.007, x + 0.11, x + 0.122, { segments: 6 }).alongX().move(0, y - 0.046, z + dz)));
+    // The channel, from the bracket under the lowest of them to the one over the
+    // highest.
+    const Every = 1.45, from = pit + 0.5, post = z + 0.46, low = from + Every * Math.floor((floors[1] - 1.6 - from) / Every), high = from + Every * Math.ceil((floors[last] + 1.9 - from) / Every);
+    still.put(P.GrayPaint, box(x - 0.2, low - 0.03, post - 0.021, x - 0.197, high + 0.12, post + 0.021, 0.0005), ...[-0.021, 0.0185].map((dz) => box(x - 0.197, low - 0.03, post + dz, x - 0.16, high + 0.12, post + dz + 0.0025, 0.0005)));
+    for (let h = low; h < high + 0.1; h += Every) still.put(P.Zinc, disc(0.008, x - 0.197, x - 0.19, { segments: 6 }).alongX().move(0, h + 0.045, post));
+    this.vanes = Object.entries(this.notching.lanes).map(([name, lane]) => {
+      car.put(P.GrayPaint, box(x + 0.01, y - 0.018, lane - 0.018, x + 0.075, y + 0.018, lane - 0.014), box(x + 0.01, y - 0.018, lane - 0.0075, x + 0.075, y + 0.018, lane - 0.0035));
+      car.put(this.lamp(`vane-${name}`, [1, 0.4, 0.1]), box(x + 0.108, y - 0.012, lane - 0.012, x + 0.114, y + 0.012, lane + 0.004, 0.001));
+      const way = name.endsWith('Up') ? 1 : -1, slow = name.startsWith('slow'), to = floors.filter((_, k) => k !== (way > 0 ? 0 : last));
+      // An arm at each end of them: a bar across the channel, and a strap from it to
+      // the vane's edge.
+      const arm = (floor) => [box(x - 0.16, floor - 0.015, Math.min(lane - 0.0095, post - 0.024), x - 0.156, floor + 0.015, Math.max(lane - 0.006, post + 0.024), 0.0006), box(x - 0.156, floor - 0.013, lane - 0.0095, x - 0.03, floor + 0.013, lane - 0.0065, 0.0006)];
+      const arms = [0, 1].map(() => new Part(this.root).put(P.Zinc, ...to.flatMap(arm)));
+      // The notching vanes are all as long as each other, and stay so. The others'
+      // length goes by the adjuster: they are drawn a unit long, to be stretched.
+      const vane = (y0, y1) => box(x - 0.045, y0, lane - 0.012, x + 0.045, y1, lane - 0.0095, slow ? 0 : 0.0006), strips = slow ? to.map((floor) => ({ floor, part: new Part(this.root).put(P.SlowPaint, vane(0, 1)) })) : [];
+      if (!slow) arms[0].put(P.VanePaint, ...to.map((floor) => vane(floor - 0.03, floor - 0.03 + ScrewSelector.Vane)));
+      return { name, lane, way, slow, to, strips, arms };
+    });
+  }
+  // The places above or below a landing where a lane's vanes start and end,
+  // nearest the ground first.
+  vaneAt({ way, slow }, lift) {
+    const at = ScrewSelector.vanes(lift.works.slowdown)[slow ? 'slow' : 'notch'].map((off) => this.notching.y - way * off);
+    return at.sort((a, b) => a - b);
+  }
+  poseVanes(lift) {
+    for (const lane of this.vanes) {
+      const [from, to] = this.vaneAt(lane, lift);
+      for (const { floor, part } of lane.strips) part.local = [1, 0, 0, 0, 0, to - from, 0, 0, 0, 0, 1, 0, 0, floor + from, 0, 1];
+      lane.arms.forEach((arm, k) => arm.at(0, k ? to - 0.03 : from + 0.03));
+      this.lamps[`vane-${lane.name}`].glow = lift.seen[lane.name] ? 0.9 : 0;
+    }
   }
 
   // ---- The pit. ----
@@ -274,6 +323,7 @@ class TractionBuilding extends Hoistway {
     }
     this.tension.wheel.at(...this.tension.at, -y.governorTurn);
     if (this.selectorTape) this.poseSelectorTape(h, !y.settings.tape);
+    if (this.vanes) this.poseVanes(lift);
   }
 
   // ---- Names, and the places to look from. ----
@@ -324,6 +374,17 @@ class TractionBuilding extends Hoistway {
     ];
   }
 
+  switchLabels(lift, at) {
+    const out = super.switchLabels(lift, at);
+    if (!this.vanes) return out;
+    const u = this.notching;
+    out.push({ text: 'notching and slowdown switches', at: [u.x + 0.035, lift.h + u.y + 0.06, u.lanes.slowUp] });
+    for (const lane of this.vanes) {
+      const [from, to] = this.vaneAt(lane, lift), way = lane.way > 0 ? 'up' : 'down', kind = lane.slow ? 'slowdown' : 'notching', middle = (from + to) / 2, on = lift.seen[lane.name];
+      for (const floor of lane.to) if (Math.abs(floor + middle - at[1]) < 1.3) out.push({ text: `${Elevator.Names[this.floors.indexOf(floor)]} floor’s ${kind} vane, going ${way}`, at: [this.rails[0] - 0.02, floor + middle, lane.lane], tone: on && Math.abs(lift.h + u.y - floor - middle) <= (to - from) / 2 + 0.01 ? 'made' : undefined });
+    }
+    return out;
+  }
   topLabels(lift) {
     const [mx, mz] = this.middle;
     const t = this.selectorTape;

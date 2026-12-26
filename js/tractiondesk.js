@@ -12,6 +12,7 @@ class TractionDesk extends Desk {
     name: 'Selector', ask: 'selector', of: [
       ['strip', 'Strip carriage', 'A selector in the machine room with a carriage that a tape from the car drives up and down a panel, over a strip of contacts to each floor that slows the car by how far it has to go. The car starts at the first floor'],
       ['pie', 'Pie plate', 'A pie plate selector in the machine room, turned by a tape from the car, with a ring of fingers that comes down to level it. The car starts at the first floor'],
+      ['screw', 'Screw drive', 'A screw drive in the controller, run on a floor at a time by its own motor as vanes in the hoistway go by. The car starts at the first floor'],
     ],
   };
 
@@ -24,7 +25,7 @@ class TractionDesk extends Desk {
     return [
       ['Safety', 'Safety string: stop switches, final limits, governor, safeties and overload', 'green', () => c().SAF],
       ['Locks', 'Hoistway door interlocks, every landing', 'green', () => c().IL],
-      ['Gate', 'Car gate switch', 'green', () => c().CG],
+      ['Gate', 'Car gate switch, or the contact of the car door’s interlock', 'green', () => c().CG],
       ['Zone', 'Door zone', 'blue', () => c().DZ],
       ['Set', 'The motor-generator set, up to speed', 'amber', () => c().GR],
       ['Brake', 'The brake, lifted', 'amber', () => this.lift.works.brakeLifted],
@@ -83,6 +84,7 @@ class TractionDesk extends Desk {
     return {
       strip: [['Selector’s tape parted', 'tape'], ['Tape jumped on its wheel', 'jumped'], ['Slowdown resistor’s tap open', 'tap']],
       pie: [['Ring’s magnet open', 'magnet'], ['Ring stuck up', 'stuck'], ['Up leveling finger dirty', 'finger']],
+      screw: [['Selector’s motor open', 'screw'], ['Notching switch sticks', 'sticks']],
     }[this.lift.selector.key] || [];
   }
 
@@ -101,10 +103,12 @@ class TractionDesk extends Desk {
     full: 'the generator’s field with every accelerating relay in. The terminal switches are moved to suit between runs, and it goes no faster until they are', level: 'the generator’s field from 9 in. out to 3', land: 'the generator’s field for the last 3 in.', accel: 'how long each dashpot holds its relay back',
     series: 'makes up for what a load takes off the speed: too strong and a heavy car runs away with it', spring: 'how hard the brake holds, and how suddenly', soft: 'how slowly the magnet lets the shoes down', wait: 'how long after the shoes are off the motor has its power. Until then the car drifts the way its load takes it, up with it empty and down with it full. Below nothing, the motor pulls before they are off. Rolling off an end landing cuts it short',
   };
-  // Where the slowdown starts is set on the selector, and what it is there.
+  // Where the slowdown starts is set on the selector, or by the vanes, and what it
+  // is there.
   static Slow = {
     strip: { name: 'Slowdown wipers', title: 'how far ahead they are clamped on the carriage, and so where the slowdown starts and how fast the car still is at the leveling vanes. They are moved between runs. The slower its full speed, the nearer the floor it starts, with nothing to move for that' },
     pie: { name: 'Slowdown brushes', title: 'how far ahead of the car the selector’s brushes find the calls, and so where the slowdown starts. They are moved between runs, and for its full speed too' },
+    screw: { name: 'Slowdown vanes', title: 'how far before each landing the notching vane ends and the slowdown starts. They are moved between runs, and for its full speed too' },
   };
   get adjusters() {
     const { lift } = this, { number } = Desk, { Inch, Fpm } = Traction, y = lift.works, strips = lift.selector.key === 'strip';
@@ -123,6 +127,7 @@ class TractionDesk extends Desk {
   static Looks = {
     strip: [['selector', 'Selector', ';'], ['carriage', 'Carriage', '\'']],
     pie: [['selector', 'Selector', ';'], ['ring', 'Ring', '\'']],
+    screw: [['selector', 'Selector', ';'], ['carriage', 'Carriage', '\'']],
   };
   views = [
     ['whole', 'Whole', '0'], ['car', 'Car', '5'], ['doors', 'Operator', '6'], ['top', 'Car top', '7'], ['switches', 'Switches', 'N'], ['landing', 'Landing', '8'], ['pit', 'Pit', '9'], ['safeties', 'Safeties', 'J'],
@@ -141,7 +146,7 @@ class TractionDesk extends Desk {
   get held() { return { ...this.commonHeld(), ',': () => 'windDown', '.': () => 'windUp', '/': () => 'lever' }; }
 
   get notes() {
-    const { Inch, Fpm, Foot } = Traction, { lift } = this, y = lift.works, strips = lift.selector.key === 'strip';
+    const { Inch, Fpm, Foot } = Traction, { lift } = this, y = lift.works, moved = { strip: ' wipers', screw: ' vanes' }[lift.selector.key] || '';
     return {
       mode: () => this.modeNote(', and slowly.'),
       trip: () => {
@@ -149,8 +154,8 @@ class TractionDesk extends Desk {
         if (!t || t.hand || t.short) return 'Run the car and its ride is measured here, as one would to adjust it.';
         if (!t.reached) return 'It stopped short of a floor.';
         if (t.slipped > 0.01) return 'The ropes slid in the sheave’s grooves: a gentler start or stop would spare them.';
-        if (t.levelAt > 75 * Fpm) return `It was still quick ${strips ? 'at the leveling vanes: set the slowdown wipers' : 'as the ring came down to level it: set the slowdown'} sooner.`;
-        if (t.loss > 7 * Foot) return `It slowed hard: set the slowdown${strips ? ' wipers' : ''} sooner, or the brake softer.`;
+        if (t.levelAt > 75 * Fpm) return `It was still quick ${moved ? 'at the leveling vanes' : 'as the ring came down to level it'}: set the slowdown${moved} sooner.`;
+        if (t.loss > 7 * Foot) return `It slowed hard: set the slowdown${moved} sooner, or the brake softer.`;
         if (Math.abs(t.stop) > 0.5 * Inch) return 'It stopped off level: a slower landing speed, or the brake set harder, stops it closer.';
         return 'Riders notice little under 4 or 5 ft/s². The usual aim is to stop within ¼ to ½ in. of the floor.';
       },

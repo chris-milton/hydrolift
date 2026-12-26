@@ -98,8 +98,8 @@ const Traction = (() => {
   // ---- What is set on it. ----
 
   // How far out from a landing it slows down, as so long at its full speed.
-  // The terminal switches are moved to suit that, and the selector's brushes if
-  // it has them.
+  // The terminal switches are moved to suit that, and the selector's brushes or
+  // the vanes that slow the car, whichever it has.
   const SlowdownTime = 1.3;
   // The adjusters: where they start, how far they go, and what is said of
   // either end. The slowdown's is a share of what it should be.
@@ -136,10 +136,12 @@ const Traction = (() => {
         brakeCoil: false,   // its coil is open
         motorField: false, generatorField: false, suicide: false,  // circuits open
         // What can be wrong with the selector, by which it is: the pie plate's ring's
-        // magnet open, the ring hung up, a finger that makes no contact; and the
-        // strip carriage's tape parted, or jumped on its wheel, or a tap off its resistor.
+        // magnet open, the ring hung up, a finger that makes no contact; the strip
+        // carriage's tape parted, or jumped on its wheel, or a tap off its resistor;
+        // and the screw drive's motor open, or its notching switch sticking.
         magnet: false, stuck: false, finger: false,
         tape: false, jumped: false, tap: false,
+        screw: false, sticks: false,
       };
     }
     static adjustment() { return Object.fromEntries(Object.entries(this.Adjusters).map(([k, a]) => [k, a.set])); }
