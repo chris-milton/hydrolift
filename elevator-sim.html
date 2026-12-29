@@ -4602,7 +4602,14 @@ class Cab {
     return !kind.side ? [-1.02, 1.02] : kind.panels > 1 ? [-0.72, 1.02] : [-0.72, 1.55];
   }
 
-  constructor(car, kind, front) {
+  // How near the front comes to the car door's panels, and how thick the
+  // transom's lip is, which goes under their hangers.
+  static Clear = 0.0065;
+  static Lip = 0.008;
+
+  // The front stands at that depth, and the backs of the panels at theirs: from
+  // one x to another, how deep.
+  constructor(car, kind, front, panels) {
     const { box, disc, discAt, tube, plate, roundRect, Shape } = Shapes;
     const { Stainless, CarStainless, CarBracket, CarZinc, GrayPaint, Laminate, Carpet, Insulator, WhitePlastic, DialInk, Bright } = Look.Paint;
     const H = Entrance.Half, Hd = Entrance.Height, Hi = Cab.Height, depth = 1.36;
@@ -4623,6 +4630,13 @@ class Cab {
 
     // The front: a return to either side of the opening, and the transom.
     this.front.put(CarStainless, box(x0 - 0.03, 0, z0, -H, Hi, z1, 0.0015), box(H, 0, z0, x1 + 0.03, Hi, z1, 0.0015), box(-H, Hd, z0, H, Hi, z1, 0.0015));
+    // What closes the space between it and the panels: a lip back from the
+    // transom, and a leg from each return, but where side-opening doors have
+    // their strike.
+    const { Clear, Lip } = Cab, inner = z1 - 0.004;
+    for (const [a, b, back] of panels) this.front.put(CarStainless, box(a, Hd, back + Clear, b, Hd + Lip, inner));
+    const [, , back] = panels[panels.length - 1];
+    for (const way of kind.side ? [1] : [-1, 1]) this.front.put(CarStainless, box(way * H, 0, back + Clear, way * (H + 0.02), Hd + Lip, inner));
 
     // The car operating panel, on the return to the right: an indicator, the
     // floors' buttons, and below them the doors' and the alarm.
@@ -4741,7 +4755,8 @@ const Scene = (() => {
   const { cos, sin, PI, asin, min, max, abs } = Math;
   const clamp = (v, lo, hi) => min(max(v, lo), hi);
 
-  const Hd = Entrance.Height, H = Entrance.Half, R = M.RollerRadius;
+  // The panels go as far over the opening as they do past its jambs.
+  const Hd = Entrance.Height, H = Entrance.Half, R = M.RollerRadius, Top = Hd + Entrance.Lap;
 
   // ---- Where things stand, across and up. ----
 
@@ -4789,6 +4804,8 @@ const Scene = (() => {
   // that relates them. One run of it is clipped to the fast panel, and the
   // other held to the header here.
   const SlowBehind = 0.054, SlowLap = 0.028;
+  // The car door's hangers, behind its panels, begin over the transom's lip.
+  const HangerFoot = Hd + Cab.Lip + 0.004;
   const Relating = { sheaves: [0.0127, H + 0.0254 + 0.059], y: Hd + 0.07, clip: 0.017, anchor: 43.7 * In };
 
   // ---- How deep they stand. ----
@@ -4797,6 +4814,10 @@ const Scene = (() => {
     roller: [0.0185, 0.0405], vaneTip: 0.0405 - C.Engagement, base: 0.0405 - C.Engagement + C.Reach, baseBack: 0.0865,
     clutchLink: [0.0868, 0.0918], rod: 0.1045, bracket: [0.1085, 0.111], guide: [0.1113, 0.1136], tab: [0.109, 0.118], lockingCam: [0.1145, 0.1197],
     carDoor: [0.125, 0.157], hatchDoor: [-0.032, 0], hatchCable: -0.047,
+    // The landing's frame, to just short of the panels; and on the fast one of
+    // two, the return down its trailing edge, to just short of the slow one's
+    // hangers.
+    frame: -0.04, carReturn: 0.168, hatchReturn: -0.041,
   };
 
   // A hoistway door roller: a rubber tire on a hub, on a stud from the plate.
@@ -4868,11 +4889,14 @@ const Scene = (() => {
       const [w, over] = [H + 0.05, Hd + 0.05];
       walls.put(Plaster, plate([[x0, 0], [-w, 0], [-w, over], [w, over], [w, 0], [x1, 0], [x1, Hd + 0.98], [x0, Hd + 0.98]], -0.262, -0.25));
       // The frame, brushed stainless, its trim proud of the lobby's wall.
-      walls.put(Stainless, box(-H - 0.05, 0, -0.27, -H, Hd + 0.05, -0.048), box(H, 0, -0.27, H + 0.05, Hd + 0.05, -0.048), box(-H, Hd, -0.27, H, Hd + 0.05, -0.048),
+      walls.put(Stainless, box(-H - 0.05, 0, -0.27, -H, Hd + 0.05, Z.frame), box(H, 0, -0.27, H + 0.05, Hd + 0.05, Z.frame), box(-H, Hd, -0.27, H, Hd + 0.05, Z.frame),
                 box(-H - 0.09, 0, -0.276, -H - 0.002, Hd + 0.09, -0.262), box(H + 0.002, 0, -0.276, H + 0.09, Hd + 0.09, -0.262),
                 box(-H - 0.002, Hd + 0.002, -0.276, H + 0.002, Hd + 0.09, -0.262));
-      // A side-opening door shuts against a strike on its jamb.
-      if (this.kind.side) walls.put(Stainless, box(-H - 0.012, 0, -0.05, -H, Hd, back - 0.001));
+      // A side-opening door shuts against a strike on its jamb. The fast panel
+      // of two runs nearer the car, and the head comes out to it as far as the
+      // slow one, and a little way in between them.
+      if (this.kind.side) walls.put(Stainless, box(-H - 0.012, 0, -0.05, -H, Top, back - 0.001));
+      if (this.slow) walls.put(Stainless, box(-H, Hd, -0.05, this.slowAt - 0.003, Hd + 0.05, back + Z.frame), box(this.slowAt - 0.006, Hd, back - 0.051, this.slowAt + 0.022, Top, back + Z.frame));
       // The hall lantern over the door, and the call button beside it, clear of
       // where side-opening doors go.
       const call = this.kind.side ? -0.84 : 0.84;
@@ -4931,9 +4955,10 @@ const Scene = (() => {
         const panel = new Part(this.root), door = new Part(panel).at(0, 0, -back);
         const [z0, z1] = Z.hatchDoor;
         const [a, b] = [along(0.004), along(PW)];
-        door.put(DoorPaint, box(a, 0.006, z0 + 0.002, b, Hd, z1, 0.0015));
-        door.put(Stainless, box(a, 0.006, z0, b, Hd, z0 + 0.002));
-        door.put(Rubber, box(along(0), 0.01, z0 + 0.005, a, Hd - 0.004, z1 - 0.005, 0.0015));
+        door.put(DoorPaint, box(a, 0.006, z0 + 0.002, b, Top, z1, 0.0015));
+        door.put(Stainless, box(a, 0.006, z0, b, Top, z0 + 0.002));
+        door.put(Rubber, box(along(0), 0.01, z0 + 0.005, a, Top, z1 - 0.005, 0.0015));
+        if (slow && !trailing) door.put(Stainless, box(PW - 0.003, 0.01, Z.hatchReturn, PW, Top, z0 + 0.001));
         // A stiffener down the leading edge, and the gibs in the sill.
         door.put(DoorPaint, box(along(0.008), 0.03, z1, along(0.034), Hd - 0.02, z1 + 0.0025));
         for (const y of [0.25, 0.8, 1.35, 1.9]) door.put(Zinc, at(disc(0.0035, 0, 0.002, { segments: 16 }), along(0.021), y, z1 + 0.0025));
@@ -5075,10 +5100,15 @@ const Scene = (() => {
 
       // The strike's side of the light curtain, and the strike.
       if (kind.side) {
-        car.put(CarStainless, box(S - 0.05, 0, 0.12, S - 0.001, Hd, 0.21 + behind, 0.0015));
+        car.put(CarStainless, box(S - 0.05, 0, 0.12, S - 0.001, Top, 0.21 + behind, 0.0015));
         car.put(Insulator, box(S - 0.022, 0.05, 0.105, S - 0.001, 1.95, 0.1195, 0.002));
       }
-      this.cab = new Cab(car, kind, 0.21 + behind);
+      const deep = Z.carDoor[1];
+      this.cab = new Cab(car, kind, 0.21 + behind, slow ? [[-H, this.slowAt - 0.003, deep], [this.slowAt - 0.003, H, deep + behind]] : [[-H, H, deep]]);
+      // Where the lip steps back for the slow panel it is turned up beside that
+      // one's edge, behind where the fast one's hangers go by, and goes a little
+      // way in between the two.
+      if (slow) this.cab.front.put(CarStainless, box(this.slowAt - 0.006, Hd, Z.carDoor[0] + behind, this.slowAt - 0.003, Top, 0.215 + behind), box(this.slowAt - 0.006, Hd, deep + Cab.Clear, this.slowAt + 0.022, Hd + Cab.Lip, this.belt ? 0.1715 : 0.176));
       if (this.belt) return this.buildHungDoor(car, t0, t1);
 
       // The track, and for a slow panel another behind it, hung from the
@@ -5096,7 +5126,7 @@ const Scene = (() => {
         this.putCarPanel(door, along, trailing);
         for (const from of [0.06, PW - 0.06]) {
           const x = along(from), y = CarRail + WheelRadius - 0.004;
-          door.put(CarPaint, hanger(x, Hd - 0.002, y + 0.036, 0.1612, 0.1662, 0.05, 0.036));
+          door.put(CarPaint, hanger(x, HangerFoot, y + 0.036, 0.1612, 0.1662, 0.05, 0.036));
           door.put(Nylon, at(wheel(WheelRadius - 0.004, 0.128, 0.146), x, y));
           door.put(Zinc, bolt(x, y, 0.1662, 0.008), discAt(x, y, 0.006, 0.126, 0.164));
         }
@@ -5106,7 +5136,7 @@ const Scene = (() => {
       if (slow) {
         const z = 0.192, { y, clip, anchor } = Relating, up = y + SheaveRadius, down = y - SheaveRadius;
         putRelating(this.carDoor[1], z, 0.1612 + behind);
-        door.put(CarZinc, box(PW - 0.05, Hd - 0.002, 0.1662, PW + clip + 0.011, up + 0.01, 0.1692), box(PW + clip - 0.011, up - 0.007, 0.1692, PW + clip + 0.011, up + 0.007, z + 0.004));
+        door.put(CarZinc, box(PW - 0.05, HangerFoot, 0.1662, PW + clip + 0.011, up + 0.01, 0.1692), box(PW + clip - 0.011, up - 0.007, 0.1692, PW + clip + 0.011, up + 0.007, z + 0.004));
         rail.put(Zinc, box(S + anchor - 0.004, down - 0.007, 0.1765, S + anchor + 0.004, CarRail - 0.011, 0.1795), box(S + anchor - 0.004, down - 0.007, 0.1795, S + anchor + 0.004, down + 0.007, z + 0.004));
       }
 
@@ -5118,9 +5148,11 @@ const Scene = (() => {
     // curtain's edge.
     putCarPanel(door, along, trailing) {
       const [z0, z1] = Z.carDoor, PW = this.kind.width;
-      door.put(CarStainless, box(along(0.001), 0.008, z0, along(PW), Hd, z1, 0.0015));
-      door.put(Rubber, box(along(0), 0.012, z0 + 0.004, along(0.003), Hd - 0.004, z1 - 0.004));
-      door.put(CarPaint, box(along(0.01), Hd, z0 + 0.004, along(PW - 0.01), Hd + 0.03, z1 + 0.004));
+      door.put(CarStainless, box(along(0.001), 0.008, z0, along(PW), Top, z1, 0.0015));
+      door.put(Rubber, box(along(0), 0.012, z0 + 0.004, along(0.003), Top, z1 - 0.004));
+      if (this.slow && !trailing) door.put(CarStainless, box(PW - 0.003, 0.012, z1 - 0.001, PW, Top, Z.carReturn));
+      // The rail the hangers are bolted to, over the transom's lip.
+      door.put(CarPaint, box(along(0.01), HangerFoot, z0 + 0.004, along(PW - 0.01), Hd + 0.03, z1 + 0.004));
       for (const x of [0.09, PW - 0.09]) door.put(Nylon, box(along(x - 0.03), -0.012, 0.136, along(x + 0.03), 0.012, 0.146));
       if (!trailing) door.put(Insulator, box(along(0.001), 0.05, z0 - 0.02, along(0.022), 1.95, z0 - 0.0005, 0.002));
     }
@@ -5161,7 +5193,7 @@ const Scene = (() => {
         // fast one, and held to the header.
         const z = 0.1675, { y, clip, anchor } = Relating, up = y + SheaveRadius, down = y - SheaveRadius, S = this.strike;
         putRelating(this.carDoor[1], z, face + 0.0522, 0.0062);
-        this.carDoor[0].put(CarZinc, plate([[PW - 0.05, Hd + 0.004], [PW + clip + 0.008, Hd + 0.004], [PW + clip + 0.008, up + 0.01], [PW + clip - 0.008, up + 0.01], [PW + clip - 0.008, down - 0.006], [PW - 0.05, down - 0.006]], 0.1611, 0.1637),
+        this.carDoor[0].put(CarZinc, plate([[PW - 0.05, HangerFoot], [PW + clip + 0.008, HangerFoot], [PW + clip + 0.008, up + 0.01], [PW + clip - 0.008, up + 0.01], [PW + clip - 0.008, down - 0.006], [PW - 0.05, down - 0.006]], 0.1611, 0.1637),
                             box(PW + clip - 0.008, up - 0.007, 0.1637, PW + clip + 0.008, up + 0.007, z + 0.002));
         header.put(Zinc, box(S + anchor - 0.004, down - 0.007, 0.161, S + anchor + 0.004, down + 0.007, z + 0.002));
       }
@@ -16344,7 +16376,7 @@ class TwoSpeedRoom extends TractionRoom {
 
 // Which one this is. bin/build.py counts the builds: each that comes out other
 // than the last is the next one.
-const Version = { number: '1.0', build: 29 };
+const Version = { number: '1.0', build: 34 };
 </script>
 <script>
 'use strict';
