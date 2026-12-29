@@ -100,7 +100,23 @@ class Desk {
       ['Clutch', () => this.clutch()],
     ];
   }
-  loadSlider() { return ['load', 'In the car', 0, 1.25 * this.capacity, 'H', Desk.pounds, () => this.worn.load, (v) => this.lift.configure({ load: v })]; }
+  loadSlider() { return ['load', 'Freight in the car', 0, 1.25 * this.capacity, 'H', Desk.pounds, () => this.worn.load, (v) => this.lift.configure({ load: v })]; }
+  // The people who use it, and what they and the freight come to.
+  trafficSlider() {
+    const { traffic } = this.lift;
+    return ['rate', 'People coming', 0, Traffic.Most, '', (v) => (v < 0.05 ? 'none' : `${Desk.number(v, v < 10 ? 1 : 0)} a minute`), () => traffic.settings.rate, (v) => traffic.set('rate', v < 0.05 ? 0 : v)];
+  }
+  trafficReadings() {
+    const { lift } = this, { traffic } = lift, { number, pounds } = Desk, people = (n) => `${number(n)} ${n === 1 ? 'person' : 'people'}`;
+    return [
+      ['In the car', () => (traffic.riding.length ? `${people(traffic.riding.length)}, ${pounds(traffic.weight)}` : 'nobody')],
+      ['With the freight', () => `${pounds(lift.works.load)}, ${number((100 * lift.works.load) / this.capacity)}% of capacity`, () => lift.works.load > this.capacity],
+      ['Waiting, by floor', () => { const at = lift.floors.map(() => 0); for (const p of traffic.waiting) ++at[p.floor]; return at.some(Boolean) ? at.join(' · ') : 'nobody'; }],
+      ['Carried so far', () => people(traffic.carried)],
+      ['Average wait', () => (traffic.boarded ? `${number(traffic.averageWait)} s` : '—')],
+      ['Took the stairs', () => people(traffic.gaveUp)],
+    ];
+  }
   doorSwitches() {
     return [['Advance door opening', '', ...this.setting('advance')], ['Light curtain', 'E', ...this.setting('lightCurtain')], ['Grit in the hoistway doors’ sills', '', ...this.doorFault('debris')], ['Gummed-up lock pivots', '', ...this.doorFault('stickyLock')]];
   }

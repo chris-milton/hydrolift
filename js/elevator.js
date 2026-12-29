@@ -43,6 +43,7 @@ const Elevator = (() => {
       this.controller = controller;
       this.sim = new Simulation();
       this.landings = floors.map(() => new Mechanism());
+      this.traffic = new Traffic(this);
       this.idle();
       this.near = 0;
       this.pressed = {};
@@ -76,6 +77,7 @@ const Elevator = (() => {
     setLike(other) {
       for (const name of ['advance', 'lightCurtain']) this.settings[name] = other.settings[name];
       this.works.settings.load = other.works.settings.load;
+      this.traffic.settings = { ...other.traffic.settings };
       for (const name of ['turns', 'adjusted']) if (other.works[name]) this.works[name] = { ...other.works[name] };
       this.reset();
     }
@@ -88,6 +90,7 @@ const Elevator = (() => {
         m.z = m.zTarget = 0.3;
       }
       this.near = 0;
+      this.traffic.clear();
       this.pressed = {};   // buttons, by how long they are still in
       this.held = {};      // and those a hand is on
     }
@@ -168,11 +171,15 @@ const Elevator = (() => {
       const m = this.car;
       return m.car[0] > 0.6 * m.entrance.travel && m.hatch[0] > 0.6 * m.entrance.travel && m.inZone;
     }
-    // People and freight come and go only while the doors stand open.
+    // Freight comes and goes only while the doors stand open. People see to
+    // themselves.
     board(dt) {
-      const y = this.works, want = y.settings.load;
+      const y = this.works, want = y.settings.load, { traffic } = this, people = traffic.weight;
+      if (people) y.load -= people;
       if (this.doorway || this.trip.state === 'none' && !this.last && y.v === 0 && y.time < 0.01) y.load += clamp(want - y.load, -110 * dt, 110 * dt);
       this.boarding = want - y.load;
+      traffic.step(dt);
+      if (traffic.weight) y.load += traffic.weight;
     }
 
     // One step of every door, with the operator fed or not.
@@ -235,7 +242,7 @@ const Elevator = (() => {
     frame(seconds) {
       if (!this.running) return;
       this.advance(clamp(seconds, 0, 0.05) * (this.slow ? Elevator.SlowRate : 1));
-      this.quiet = this.atRest ? (this.quiet || 0) + seconds : 0;
+      this.quiet = this.atRest && this.traffic.still ? (this.quiet || 0) + seconds : 0;
       if (this.quiet > 0.5) this.running = false;
     }
   };

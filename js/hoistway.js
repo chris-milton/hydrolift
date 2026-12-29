@@ -55,6 +55,7 @@ class Hoistway {
     if (tape) this.taped = new TapeDrawing(this, tape);
     else if (!floorSelector?.levels) this.buildVaneSwitches();
     this.buildTree();
+    this.people = new People(this.root);
     this.build(behind);
     // How far the light reaches, and from how far off the names of the whole of
     // it are shown.
@@ -449,6 +450,7 @@ class Hoistway {
     this.piers[1].visible = walls && eye[0] < this.right + 0.2;
     this.pitRight.visible = eye[0] < this.right + 0.1;
     this.car.at(0, h);
+    this.people.pose(lift, camera ? (middle, radius) => Hoistway.inView(camera, middle, radius) : undefined);
     this.panel.visible = cab;
     // Seen from low behind the car, it would hide the door operator.
     const over = Math.atan2(eye[1] - h - 2.7, Math.hypot(eye[0] - this.middle[0], eye[2] - this.middle[1])) > 0.3 || eye[2] < this.middle[1];

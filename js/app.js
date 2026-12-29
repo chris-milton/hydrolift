@@ -251,7 +251,7 @@
       bind(() => `${title}: ${on() ? 'on' : 'off'}`, (v) => lamp.setAttribute('aria-label', v));
       $('lamps').append(lamp);
     }
-    for (const [where, rows] of Object.entries(desk.readings))
+    for (const [where, rows] of Object.entries({ ...desk.readings, traffic: desk.trafficReadings() }))
       for (const [label, value, warn] of rows) {
         const dd = text(value, make('dd'));
         if (warn) bind(() => !!warn(), (on) => dd.classList.toggle('warn', on), dd);
@@ -264,7 +264,7 @@
         $(`${where}-switches`).append(make('label', { className: 'switch' }, box, make('span', { textContent: label }), key(hint)));
       }
 
-    for (const [where, rows] of Object.entries(desk.sliders))
+    for (const [where, rows] of Object.entries({ ...desk.sliders, traffic: [desk.trafficSlider()] }))
       for (const [name, label, lo, hi, hint, shown, get, set] of rows)
         $(`${where}-sliders`).append(slider(name, label, lo, hi, (hi - lo) / 40, (hi - lo) / 200, shown, get, set, hint));
     const { adjusters } = desk;
@@ -305,6 +305,15 @@
       $(name).onchange = (e) => lift.set(name, e.target.value);
       bind(() => lift.settings[name], (v) => { $(name).value = v; });
     }
+
+    // The people.
+    const { traffic } = lift;
+    $('pattern').append(...Object.entries(Traffic.Patterns).map(([value, { name }]) => make('option', { value, textContent: name })));
+    $('pattern').onchange = (e) => traffic.set('pattern', e.target.value);
+    bind(() => traffic.settings.pattern, (v) => { $('pattern').value = v; });
+    $('send').onclick = () => traffic.send();
+    $('dismiss').onclick = () => { traffic.dismiss(); };
+    bind(() => traffic.still, (none) => { $('dismiss').disabled = none; });
 
     // Hands on the hoistway doors.
     const hands = lift.floors.map((_, i) => [['key', 'Key'], ['pry', 'Pry']].map(([what, name]) => make('button', { type: 'button', textContent: `${name}, ${Desk.Ordinals[i]}`, ariaLabel: `${name}, ${Desk.Ordinals[i]} floor’s hoistway door` })));
@@ -348,7 +357,7 @@
     }
     bind(() => !!lift.car.belt, (on) => { $('interlock').disabled = on; });
     $('obstruction').onchange = (e) => desk.obstruct(e.target.value);
-    bind(() => lift.car.obstruction, (v) => { $('obstruction').value = v; });
+    bind(() => (lift.car.obstruction === 'person' ? 'none' : lift.car.obstruction), (v) => { $('obstruction').value = v; });
 
     bind(() => lift.paused, (on) => $('pause').setAttribute('aria-pressed', on));
     bind(() => lift.slow, (on) => $('slow').setAttribute('aria-pressed', on));
@@ -670,10 +679,13 @@
 
   // ?elevator=traction&selector=pie&floors=6&load=1500&call=car2&after=12
   // &look=machine starts there and stops, for a link or a screenshot. ?set=mode:inspection,pitStop:1 has
-  // settings of the elevator, and ?with=burst:1 of its machinery.
+  // settings of the elevator, and ?with=burst:1 of its machinery. ?traffic=8&pattern=up has so many
+  // people a minute come.
   const pairs = (name) => (asked.get(name) || '').split(',').filter(Boolean).map((p) => p.split(':')).map(([k, v]) => [k, v === '1' ? true : v === '0' ? false : Number.isNaN(Number(v)) ? v : Number(v)]);
   for (const name of ['labels', 'phantom', 'walls', 'cab', 'shadows']) if (asked.has(name)) show[name] = asked.get(name) !== '0';
   if (asked.has('load')) { desk.load(-Infinity); desk.load(Number(asked.get('load')) * Traction.Pound || 0); lift.reset(); }
+  if (asked.get('pattern') in Traffic.Patterns) lift.traffic.set('pattern', asked.get('pattern'));
+  if (asked.has('traffic')) lift.traffic.set('rate', Math.min(Traffic.Most, Math.max(0, Number(asked.get('traffic')) || 0)));
   desk.ask(asked, pairs);
   for (const name of (asked.get('call') || '').split(',')) if (name in lift.callRelays) lift.press(name);
   if (asked.has('after')) { lift.advance(Math.min(120, Math.max(0, Number(asked.get('after')) || 0))); lift.setPaused(true); }

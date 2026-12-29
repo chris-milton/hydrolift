@@ -71,6 +71,10 @@
 
   <div class="page" role="tabpanel" id="page-run" aria-labelledby="tab-run">
     <section><h2>The ride</h2><dl id="ride-readings"></dl></section>
+    <section><h2>Traffic</h2><div id="traffic-sliders"></div>
+      <select id="pattern" aria-label="Where people go"></select>
+      <div class="row"><button type="button" id="send" title="Someone comes to one of the landings now">One more person</button><button type="button" id="dismiss" title="Everyone gone at once, wherever they are, and no more of them">Nobody</button></div>
+      <dl id="traffic-readings"></dl></section>
     <section><h2>Load</h2><div id="load-sliders"></div><p class="note" id="boarding" aria-live="polite"></p></section>
     <section><h2>Operation</h2>
       <select id="mode" aria-label="Operation"></select>
@@ -208,6 +212,7 @@
 <script src="doors/js/labels.js"></script>
 <script src="js/hydraulics.js"></script>
 <script src="js/relays.js"></script>
+<script src="js/traffic.js"></script>
 <script src="js/elevator.js"></script>
 <script src="js/lift.js"></script>
 <script src="js/traction.js"></script>
@@ -225,6 +230,7 @@
 <script src="js/computerlift.js"></script>
 <script src="js/noises.js"></script>
 <script src="js/sound.js"></script>
+<script src="js/people.js"></script>
 <script src="js/hoistway.js"></script>
 <script src="js/relayrack.js"></script>
 <script src="js/pieces.js"></script>

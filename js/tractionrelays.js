@@ -84,6 +84,7 @@ const TractionController = (() => {
       if (c.F2) return i.fire2 === 'hold' ? c.DO || c.WO : !i.doorClose && (i.doorOpen || c.WO);
       if (c.FS) return c['1F'];
       if (c.IS) return !i.doorClose && (i.doorOpen || c.WO || c.DO || here(c));
+      // Nudging, neither a call nor the light curtain opens them again.
       if (c.NT) return false;
       return !(c.DT || i.doorClose) && (c.DO || i.doorOpen || here(c));
     }
@@ -117,7 +118,7 @@ const TractionController = (() => {
         ['DR', 'Doors proved, or bypassed for hoistway access', (c, i) => i.live && c.SAF && ((c.IL && c.CG) || (c.AC && i.accessOk))],
         ['GR', 'Generator ready: the set up to speed and its exciter built up', (c, i) => i.live && c.Δ && i.ready, { pick: 0.05, drop: 0.05 }],
         ['FP', 'Hoist motor’s field proved', (c, i) => i.live && i.field],
-        ['RN', 'Run', (c, i) => i.live && c.DR && c.GR && !byHand(c) && !c.DO && (c.RN || (!here(c) && inStep(c))) && ((c.UP && i.upLimit) || (c.DN && i.downLimit)) && !(c.ST && c.LZ), { pick: 0.04, drop: 0.03 }],
+        ['RN', 'Run', (c, i) => i.live && c.DR && c.GR && !byHand(c) && !c.DO && (c.RN || ((c.NT || !here(c)) && inStep(c))) && ((c.UP && i.upLimit) || (c.DN && i.downLimit)) && !(c.ST && c.LZ), { pick: 0.04, drop: 0.03 }],
         ['ST', `Stop: the ${pie ? 'brush ahead' : strip ? 'wiper for the way it is going' : 'screw’s carriage, come to a floor,'} has found a call`, (c, i) => i.live && c.SAF && ((c.RN && (stopHere(c, i) || (c.HR && release(c, i)) || ((c.U || c.D) && !clear(c, i, 2))))
           || (c.ST && (c.RN || c.U || c.D || (c.LZ && !c.LV)))), { pick: 0.02 }],
       ],
@@ -145,7 +146,7 @@ const TractionController = (() => {
       [
         ['DO', 'Doors open', (c, i) => i.live && !c.IN && opening(c, i)],
         ['DT', 'Door time', (c, i) => i.live && c.OL && !i.doorOpen && !i.curtain && !here(c), { pick: 4, timer: 'on' }],
-        ['NT', 'Nudging: something has kept the doors open too long', (c, i) => i.live && !c.CL && (c.NT || (c.OL && i.curtain && !c.IS && !c.F2)), { pick: 20, timer: 'on' }],
+        ['NT', 'Nudging: the doors, once open, have been kept from shutting too long', (c, i) => i.live && !c.CL && calls(c) && !c.FS && !c.IS && (c.NT || (!i.doorOpen && (c.OL || c.NI))), Nudging],
         ['OL', 'Door open limit', (c, i) => i.live && i.openLimit],
         ['CL', 'Door close limit', (c, i) => i.live && i.closeLimit],
         ['WO', 'Doors were fully open, on independent or fire service', (c, i) => i.live && (c.IS || c.F2) && (c.OL || (c.WO && !c.CL))],

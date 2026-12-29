@@ -79,6 +79,7 @@ const Lift = (() => {
       this.settings = this.constructor.settings();
       this.hydraulics.settings = Hydraulics.defaults();
       this.hydraulics.turns = Hydraulics.turns();
+      this.traffic.restore();
       for (const r of this.controller.relays) r.forced = '';
       this.configureDoors(Mechanism.defaults());
       this.reset();

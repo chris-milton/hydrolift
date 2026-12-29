@@ -9,8 +9,10 @@
 // built around a valve like the UC4, put together for this simulation from what such
 // controllers do; it is no one maker's drawing.
 class Relay {
-  constructor(name, title, coil, { pick = 0.016, drop = 0.01, timer = '' } = {}) {
-    Object.assign(this, { name, title, coil, pick, drop, timer });
+  // A timer may have a contact that doesn't wait, made as soon as its coil is fed,
+  // and that goes by a name of its own.
+  constructor(name, title, coil, { pick = 0.016, drop = 0.01, timer = '', early = '' } = {}) {
+    Object.assign(this, { name, title, coil, pick, drop, timer, early });
     this.forced = '';  // held 'in' or blocked 'out' by hand
     this.reset();
   }
@@ -67,7 +69,10 @@ class RelayPanel {
     switches.live = this.live = this.supplied(switches);
     const fed = this.relays.map((r) => r.coil(c, switches));
     this.relays.forEach((r, k) => r.step(dt, fed[k]));
-    for (const r of this.relays) c[r.name] = r.in;
+    for (const r of this.relays) {
+      c[r.name] = r.in;
+      if (r.early) c[r.early] = r.fed;
+    }
   }
   supplied(switches) { return switches.power; }
 
@@ -83,6 +88,12 @@ class RelayPanel {
   }
   get forced() { return this.relays.filter((r) => r.forced); }
 }
+
+// Nudging's timer starts with the doors fully open, and keeps itself going, by
+// the contact that doesn't wait, till they are shut: closing part way and
+// opening again doesn't start it over. Then it is slow to let go, which gives the
+// car time to be off before a call there can open them again.
+const Nudging = { pick: 20, drop: 2, timer: 'on', early: 'NI' };
 
 const Controller = (() => {
   // Phase I recalls it to the first floor.
@@ -132,6 +143,7 @@ const Controller = (() => {
       if (c.F2) return i.fire2 === 'hold' ? c.DO || c.WO : !i.doorClose && (i.doorOpen || c.WO);
       if (c.FS) return c['1F'];
       if (c.IS) return !i.doorClose && (i.doorOpen || c.WO || c.DO || here(c));
+      // Nudging, neither a call nor the light curtain opens them again.
       if (c.NT) return false;
       return !(c.DT || i.doorClose) && (c.DO || i.doorOpen || here(c));
     }
@@ -171,7 +183,7 @@ const Controller = (() => {
         ['IL', 'Hoistway door interlocks, every landing', (c, i) => i.live && i.interlocks],
         ['CG', 'Car gate switch', (c, i) => i.live && i.gate],
         ['DR', 'Doors proved, or bypassed for hoistway access', (c, i) => i.live && c.SAF && ((c.IL && c.CG) || (c.AC && i.accessOk))],
-        ['RN', 'Run', (c, i) => i.live && c.DR && !byHand(c) && !c.DO && (c.RN || !here(c)) && (c.UP || c.DN) && !(c.ST && c.LZ), { pick: 0.04, drop: 0.03 }],
+        ['RN', 'Run', (c, i) => i.live && c.DR && !byHand(c) && !c.DO && (c.RN || c.NT || !here(c)) && (c.UP || c.DN) && !(c.ST && c.LZ), { pick: 0.04, drop: 0.03 }],
         ['ST', 'Stop, and slow down for it: at the slowdown switch of a floor with a call, or near the top or bottom one', (c, i) => i.live && c.SAF && ((c.RN && (stopHere(c, i) || (c.HM && !c.DA && above(i)) || (c.UP && !i.upSlow) || (c.DN && !i.downSlow)))
           || (c.ST && (c.RN || c.P || c.DL || (c.LZ && !c.LV)))), { pick: 0.02 }],
         ['AW', 'Between floors: slow to let go, and only while it is still in can the next floor’s switch stop the car', (c, i) => i.live && c.RN && !some((k) => either(i, k)), { drop: 0.06 }],
@@ -203,7 +215,7 @@ const Controller = (() => {
       [
         ['DO', 'Doors open', (c, i) => i.live && !c.IN && opening(c, i)],
         ['DT', 'Door time', (c, i) => i.live && c.OL && !i.doorOpen && !i.curtain && !here(c), { pick: 4, timer: 'on' }],
-        ['NT', 'Nudging: something has kept the doors open too long', (c, i) => i.live && !c.CL && (c.NT || (c.OL && i.curtain && !c.IS && !c.F2)), { pick: 20, timer: 'on' }],
+        ['NT', 'Nudging: the doors, once open, have been kept from shutting too long', (c, i) => i.live && !c.CL && calls(c) && !c.FS && !c.IS && (c.NT || (!i.doorOpen && (c.OL || c.NI))), Nudging],
         ['OL', 'Door open limit', (c, i) => i.live && i.openLimit],
         ['CL', 'Door close limit', (c, i) => i.live && i.closeLimit],
         ['WO', 'Doors were fully open, on independent or fire service', (c, i) => i.live && (c.IS || c.F2) && (c.OL || (c.WO && !c.CL))],

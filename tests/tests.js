@@ -25,6 +25,8 @@
   SelectorTests({ test, check });
   DoorTests({ test, check });
   FrameTests({ test, check });
+  TrafficTests({ test, check });
+  NudgingTests({ test, check });
 
   const failed = results.filter(({ ok }) => !ok).length;
   document.getElementById('summary').textContent = failed ? `${failed} of ${results.length} failed` : `All ${results.length} passed`;

@@ -24,6 +24,16 @@ The doors are those of [elevatordoors-web](https://github.com/chris-milton/eleva
 git clone --recurse-submodules https://github.com/chris-milton/hydrolift.git
 ```
 
+## Traffic
+
+**Traffic,** on the Run page, has people come to use the elevator, up to twenty a minute: between all the floors, mostly up from the first as in the morning, or mostly down to it as in the evening. **One more person** sends someone now, and **Nobody** has them all gone. They work it only as anyone would. Each comes to a landing, presses its button unless it is lit, and waits; lets others out first, gets in if the lantern shows their way and the car isn’t full, presses their floor’s button, and gets out there. In the doorway they stand in the light curtain, and with that off the doors close on them.
+
+No crowd holds the car for good. **Nudging** starts 20 s after the doors are fully open, if by then they haven’t shut, whether it is a hall button, the car’s button for that floor or the light curtain that keeps them. The buzzer sounds, they close slowly, and neither calls nor the curtain open them again; the car then has two seconds to be off before a call there can. The call stays in, for the next time by. The door open button still holds them, as do independent and fire service. With a microprocessor it is **Nudging Time** among the car timers, 20 s to begin with.
+
+The car carries each one’s weight, 175 lb or so, from the moment they step over the sill: it shows in the pressure at the jack or the motor’s current, in how the car settles on its oil or ropes, and in how it levels again. **Freight** is a load of its own beside them. Too long a wait and they take the stairs, as they do with the elevator on inspection, independent or fire service or without power; whoever is in the car then gets out as soon as the doors are open.
+
+`?traffic=8&pattern=up` in the page’s address starts with it.
+
 ## Running it
 
 | | |
@@ -133,6 +143,7 @@ It is no guide to adjusting a real elevator.
 | | |
 |---|---|
 | `js/elevator.js` | what all the elevators share: doors, calls, switches and time |
+| `js/traffic.js` | the people who use any of them: where they go, what they press and what they weigh |
 | `js/hydraulics.js` | the hydraulic one's motor, pump, valve, oil, jack and car |
 | `js/relays.js` | how a relay works, and the hydraulic controller's circuit |
 | `js/lift.js` | the hydraulic elevator: all of it run together |
@@ -148,6 +159,7 @@ It is no guide to adjusting a real elevator.
 | `js/programmer.js` | what the programmer's tools show, and what their buttons do |
 | `js/noises.js`, `js/sound.js` | what there is to hear of either, and what plays it |
 | `js/hoistway.js`, `js/relayrack.js` | the drawing both share: hoistway, car frame, switches and relays |
+| `js/people.js` | the drawing of the people |
 | `js/building.js`, `js/machineroom.js` | the hydraulic one's drawing |
 | `js/tractionbuilding.js`, `js/tractionroom.js` | the traction one's drawing |
 | `js/pieces.js`, `js/stripdrawing.js`, `js/piedrawing.js`, `js/screwdrawing.js` | the drawing of each selector |

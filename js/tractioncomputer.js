@@ -389,7 +389,7 @@ class TractionComputer extends Computer {
 
   // Starts a run, if there is one to make.
   begin(dt, io, may) {
-    const ready = may && io.DCL && !this.opens && !this.here && (this.phase === 'idle' || this.phase === 'drop') && !(this.zone && this.stopping && !this.unfound);
+    const ready = may && io.DCL && !this.opens && (this.nudging || !this.here) && (this.phase === 'idle' || this.phase === 'drop') && !(this.zone && this.stopping && !this.unfound);
     const lost = this.since('lost', ready && this.adrift, dt) >= 2;
     if (!ready) return;
     let way = this.known ? this.heading : lost ? -1 : 0;

@@ -18,6 +18,7 @@
 class Computer extends RelayPanel {
   static Scan = 0.005;
   static Boot = 1.5;
+  static Leave = 2;      // seconds after nudging shut that a call there waits
   static Shown = 60;     // seconds a fault stays on the display once it is over
   static Kept = 50;      // in the log
 
@@ -35,7 +36,7 @@ class Computer extends RelayPanel {
         shortDwell: v('Short Dwell Time', 0, 60, 1, 's', 1, 'How long they stay open once the doorway has been cleared'),
         doorDelay: v('Door Delay Time', 0, 1.5, 0, 's', 1, 'From stopping to opening the doors'),
         doorFail: v('Door Fail Time', 10, 3200, 25, 's', 0, 'How long the doors may take to open or close'),
-        nudge: v('Nudging Time', 20, 3200, 60, 's', 0, 'How long the doorway may be blocked before the doors nudge closed'),
+        nudge: v('Nudging Time', 20, 3200, 20, 's', 0, 'How long the doors, once open, may be kept from shutting before they nudge closed'),
         fault: v('Fault Time', 0.5, 10, 2, 's', 1, 'How long something must be wrong before it counts as a fault'),
         reset: v('Reset Time', 0.5, 10, 5, 's', 1, 'How long it waits after a fault before trying again'),
         park: v('Park Delay Time', 0, 120, 8, 's', 0, 'From the last call to going back to the lobby'),
@@ -386,7 +387,7 @@ class Computer extends RelayPanel {
     if (again) this.fail('Door Close Fault', false);
     const unlocked = this.just('unlocked', io.DCL && !this.shut && !this.opens && !this.hand && this.still, dt, v.fault);
     if (unlocked) this.fail('Gate or Interlock', false);
-    if ((again || unlocked) && io.DZ && this.level) { this.opens = true; this.nudging = false; this.limit = v.shortDwell; }
+    if ((again || unlocked) && io.DZ && this.level) { this.opens = true; this.nudging = false; this.timers.kept = 0; this.limit = v.shortDwell; }
 
     const open = this.opens && (io.DOL || this.unopened), blocked = io.EE || io.DOB;
     if (open && blocked) this.limit = Math.min(this.limit, v.shortDwell);
@@ -394,8 +395,14 @@ class Computer extends RelayPanel {
     this.expired = open && this.dwell >= this.limit;
     if (this.expired && this.sinking && this.pos === 0) this.cycled = true;
     if (!this.sinking) this.cycled = false;
-    const kept = this.since('kept', open && io.EE && service === 'automatic', dt) >= v.nudge;
-    this.nudging = !io.DCL && (this.nudging || kept) && !this.hand;
+    // Kept from shutting too long, by whatever it is, they nudge: neither a call nor
+    // the light curtain opens them again. It counts from when they are open till
+    // they are shut, however often they start to close, and only the door open
+    // button starts it over. Shut, the car has a moment to be off before a call
+    // there can open them again.
+    const kept = this.since('kept', !io.DCL && !io.DOB && service === 'automatic' && (open || this.timers.kept > 0), dt) >= v.nudge;
+    const off = this.since('nudged', this.nudging && io.DCL, dt) >= Computer.Leave;
+    this.nudging = (this.nudging || kept) && !off && !this.hand;
     // Stopped where it was going, and the doors told what to do about it.
     if (this.level) { this.stopping = false; if (this.known) this.missed[this.pos] = 0; }
   }

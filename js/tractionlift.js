@@ -106,6 +106,7 @@ const TractionLift = (() => {
       this.settings = this.constructor.settings();
       this.works.settings = this.works.constructor.defaults();
       this.works.adjusted = this.factory;
+      this.traffic.restore();
       for (const r of this.controller.relays) r.forced = '';
       this.configureDoors(Mechanism.defaults());
       this.reset();

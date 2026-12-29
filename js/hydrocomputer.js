@@ -191,7 +191,7 @@ class HydroComputer extends Computer {
 
   // Starts a run, if there is one to make.
   begin(dt, io, may) {
-    const ready = may && io.DCL && !this.opens && !this.leveling && !this.here && !(this.stopping && !this.adrift);
+    const ready = may && io.DCL && !this.opens && !this.leveling && (this.nudging || !this.here) && !(this.stopping && !this.adrift);
     const lost = this.since('lost', ready && (!this.known || this.adrift), dt) >= 2;
     if (!ready) return;
     // With no notion where it is, it goes down until it reads a floor.
