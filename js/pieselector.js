@@ -118,7 +118,7 @@ const PieSelector = (() => {
     // The car at the first floor, and the ring down on its plate.
     reset() {
       this.x = 0;
-      this.near = this.shown = 0;
+      this.near = 0;
       for (const f of this.fingers) f.bend = 0;
       this.ring.up = Lift;
       this.ring.speed = 0;
@@ -128,7 +128,6 @@ const PieSelector = (() => {
     place() {}
 
     get still() { return abs(this.ring.speed) < 1e-4; }
-    indicated(floor) { return this.shown === floor; }
     get state() {
       const { up } = this.ring, down = this.fingers.some((f) => f.touching);
       return up > 0.8 * Lift ? 'ring up, clear of the plates' : down ? `ring down on the ${Elevator.Names[this.near]} floor’s plate` : 'ring between plates';
@@ -163,8 +162,6 @@ const PieSelector = (() => {
       const far = y.placed.full * Fpm * Finding;
       for (const b of this.brushes) b.off = b.way * ((b.step === undefined ? Release : TractionLift.Slowing[b.step] * y.slowdown + (b.step ? 0 : far)) - Bar);
       this.advance(dt, s.stuck || (c.RM && !s.magnet), s.finger ? 'UL' : '');
-      const seen = this.floors.map((_, k) => k).filter((k) => c[`${k + 1}F`]);
-      this.shown = seen.length > 1 ? seen.find((k) => k !== this.was) ?? this.shown : seen.length ? (this.was = seen[0]) : -1;
     }
 
     // On by so long with the car where it is now, the ring drawn up or not, and

@@ -63,7 +63,7 @@ function SelectorTests({ test, check }) {
   test('Pie plate: no floor’s relay is in with another’s, and one always is', () => {
     const lift = made('pie');
     let none = 0;
-    const one = (l) => { const n = l.floors.filter((_, k) => l.contacts[`${k + 1}F`]).length; none = n ? 0 : none + 1; check(n < 3 && none < 40, `${n} in at ${l.h.toFixed(2)} m`); check(l.floors.filter((_, k) => l.indicated(k)).length === 1, 'the indicator is dark, or shows two'); };
+    const one = (l) => { const n = l.floors.filter((_, k) => l.contacts[`${k + 1}F`]).length; none = n ? 0 : none + 1; check(n < 3 && none < 40, `${n} in at ${l.h.toFixed(2)} m`); check(l.floors.filter((_, k) => l.indicated(k)).length === n, 'the indicator shows other than the relays'); };
     for (const to of [7, 3, 4, 0]) go2(lift, to, one);
   });
 

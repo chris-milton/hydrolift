@@ -73,6 +73,11 @@ const TractionController = (() => {
     const answered = (c, k) => c[`${k}F`] && (c.DO || (c.F2 && c.LV));
     // The terminal switches in the hoistway for the way it is going.
     const clear = (c, i, n) => (c.U ? i.upSlow[n] : i.downSlow[n]);
+    // Off level at either end landing, toward the roof or the pit: by the leveling
+    // relays, with the last terminal switch open, or by the limit switch, as the pie
+    // plate's ring is up and tells nothing. There the motor has its power without
+    // waiting for BT, or the car could roll onto a final limit.
+    const past = (c, i) => (c.LD && !i.upSlow[2]) || (c.LU && !i.downSlow[2]) || !i.upLimit || !i.downLimit;
 
     // What opens the doors, and holds them open.
     function opening(c, i) {
@@ -145,11 +150,17 @@ const TractionController = (() => {
       ],
       [
         ['DO', 'Doors open', (c, i) => i.live && !c.IN && opening(c, i)],
+        // The light curtain has a contact of its own. The door operator is told nothing of
+        // it, only to open.
+        ['RO', 'Reopens the doors: the light curtain was broken as they shut. In till they are fully open and it is clear', (c, i) => i.live && !c.NT && !recalling(c)
+          && ((i.curtain && !c.CL && !c.DO) || (c.RO && !(c.OL && !i.curtain)))],
         ['DT', 'Door time', (c, i) => i.live && c.OL && !i.doorOpen && !i.curtain && !here(c), { pick: 4, timer: 'on' }],
         ['NT', 'Nudging: the doors, once open, have been kept from shutting too long', (c, i) => i.live && !c.CL && calls(c) && !c.FS && !c.IS && (c.NT || (!i.doorOpen && (c.OL || c.NI))), Nudging],
         ['OL', 'Door open limit', (c, i) => i.live && i.openLimit],
         ['CL', 'Door close limit', (c, i) => i.live && i.closeLimit],
-        ['WO', 'Doors were fully open, on independent or fire service', (c, i) => i.live && (c.IS || c.F2) && (c.OL || (c.WO && !c.CL))],
+        // Only with the link that has the brake lifted before the motor has its power.
+        ['BT', 'Brake timer: gives the motor its power so long after the brake is off', (c, i) => i.live && i.brakeFirst && c.BK && i.lifted, { pick: 0.1, timer: 'on' }],
+        ['BF', 'Lets the brake go again, if the motor should have had its power and hasn’t', (c, i) => i.live && c.BT, { pick: 0.1, timer: 'on' }],
       ],
       [
         ['IN', 'Inspection, from the car’s top', (c, i) => i.live && i.inspection],
@@ -157,6 +168,7 @@ const TractionController = (() => {
         ['IS', 'Independent service', (c, i) => i.live && i.independent && !c.FS && !byHand(c)],
         ['FS', 'Fire service, phase I', (c, i) => i.live && (i.fire === 'on' || (c.FS && i.fire !== 'reset'))],
         ['F2', 'Fire service, phase II', (c, i) => i.live && c.FS && i.fire2 !== 'off' && (c.F2 || (c.OL && c['1F']))],
+        ['WO', 'Doors were fully open, on independent or fire service', (c, i) => i.live && (c.IS || c.F2) && (c.OL || (c.WO && !c.CL))],
         ['MT', 'Keeps the set running a while after the last call', (c, i) => i.live
           && (c.UA || c.DA || c.UP || c.DN || c.RN || c.U || c.D || c.HM || c.HR || c.DO || !c.CL || byHand(c) || (c.LZ && (c.LU || c.LD)) || here(c)), { drop: 45, timer: 'off' }],
         ['YT', 'Star to delta timer, for the set', (c, i) => i.live && c.MG, { pick: 2.6, timer: 'on' }],
@@ -199,8 +211,8 @@ const TractionController = (() => {
         && ((c.RN && c.DR && c.UP) || (c.LU && levels(c)) || (byHand(c) && c.DR && i.handUp)), { pick: 0.05, drop: 0.03 }],
       ['D', 'Down: the generator’s field the other way', (c, i) => i.live && !c.U && i.downLimit && fit(c)
         && ((c.RN && c.DR && c.DN) || (c.LD && levels(c)) || (byHand(c) && c.DR && i.handDown)), { pick: 0.055, drop: 0.03 }],
-      ['P', 'Closes the loop from the generator to the motor', (c, i) => i.live && c.SAF && c.FP && (((c.U || c.D) && !i.waiting) || (c.P && !c.PT)), { pick: 0.03, drop: 0.02 }],
-      ['BK', 'Brake', (c, i) => i.live && c.SAF && (c.P || i.brakeFirst) && (c.U || c.D), { pick: 0.03, drop: 0.02 }],
+      ['P', 'Closes the loop from the generator to the motor', (c, i) => i.live && c.SAF && c.FP && (((c.U || c.D) && (!i.brakeFirst || c.BT || past(c, i))) || (c.P && !c.PT)), { pick: 0.03, drop: 0.02 }],
+      ['BK', 'Brake', (c, i) => i.live && c.SAF && (c.P || (i.brakeFirst && !c.BF)) && (c.U || c.D), { pick: 0.03, drop: 0.02 }],
     ];
 
     // The screw's own, that run its motor. Each holds in from when a vane calls
@@ -229,6 +241,7 @@ const TractionController = (() => {
       by.BK.pick = 0.03 + Math.max(0, -wait);
       for (const name of ['1A', '2A', '3A']) by[name].pick = accel;
       by['1A'].pick += Math.max(0, wait);
+      by.BT.pick = Math.max(0.01, wait);
     }
 
     // What they do outside the cabinet: what the set's motor is on.
@@ -236,6 +249,8 @@ const TractionController = (() => {
     get way() { const c = this.contacts; return c.U ? 1 : c.D ? -1 : 0; }
     // The field step: 0 to 3, or -1 for leveling and -2 for the last of it.
     get notch() { const c = this.contacts, runs = c.RN || c.IN || c.AC; return c.LN && !runs ? -2 : c['3A'] ? 3 : c['2A'] ? 2 : c['1A'] ? 1 : runs ? 0 : -1; }
-    get doors() { const c = this.contacts; return c.DO ? 'open' : c.NT || recalling(c) ? 'nudge' : 'close'; }
+    // They see to the light curtain, and not the door operator's board.
+    reopens = true;
+    get doors() { const c = this.contacts; return c.DO || c.RO ? 'open' : c.NT || recalling(c) ? 'nudge' : 'close'; }
   };
 })();

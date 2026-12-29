@@ -14,17 +14,28 @@
 class TractionRoom {
   static High = 2.75;
   static Deflector = 10 * Traction.Inch;  // its radius
-  // The gear's and the worm's pitch radii, and how far the worm's threads go
-  // along in a turn: two of the gear's 49 teeth.
+  static Bed = 1.42;  // how far its bedplate goes under the motor
+  // How far it goes past the hoistway's right side, for what stands there.
+  static Beyond = 1.95;
+  // The gear's teeth and the worm's threads, and their pitch radii.
   static Teeth = 49;
+  static Threads = 2;
   static GearRadius = 0.275;
   static WormRadius = 0.045;
-  static Lead = (4 * Math.PI * TractionRoom.GearRadius) / TractionRoom.Teeth;
+  // How far the worm's threads go along in a turn.
+  static get Lead() { return (2 * Math.PI * this.GearRadius * this.Threads) / this.Teeth; }
+  // What the machine, its brake's arms and the governor are painted.
+  static Machine = 'MachinePaint';
+  static Arms = 'StopRed';
+  static Governor = 'MachinePaint';
+  // What they are called: the motor from across the room and close to, and the gear.
+  static Motor = ['hoist motor, 25 hp', 'DC hoist motor'];
+  static Gear = ['worm gear, 49 teeth', 'worm, two threads'];
 
   constructor(building, behind) {
     const P = Hoistway.Paint, { box } = Shapes, { root, left, right, back, governor: g } = building, [mx, mz] = building.middle;
     const F = (this.floor = building.roomFloor), z0 = -0.25 - behind, z1 = -0.078 - behind, high = F + TractionRoom.High;
-    Object.assign(this, { root, mx, mz, z1, x0: left - 0.2, x1: right + 1.95, stops: building.floors.length });
+    Object.assign(this, { root, mx, mz, z1, x0: left - 0.2, x1: right + this.constructor.Beyond, stops: building.floors.length });
     const { x0, x1 } = this;
     this.layRopes(building);
 
@@ -53,11 +64,17 @@ class TractionRoom {
       this.buildTransformer(right + 1.02);
       this.buildComputer(x1 - 0.62, controller);
     } else {
-      this.buildSet(right + 0.36);
-      this.buildController(x1 - 0.62, controller, building.floorSelector);
+      this.buildSupply(right, controller, building.floorSelector);
       if (t) this.buildSelector(building.floorSelector, t);
     }
-    this.disconnect = Hoistway.disconnect(root, x1 - 1.83, F + 1.52, z1, high);
+    this.disconnect = Hoistway.disconnect(root, this.disconnectX, F + 1.52, z1, high);
+  }
+  get disconnectX() { return this.x1 - 1.83; }
+
+  // What feeds the motor, and the controller.
+  buildSupply(right, controller, selector) {
+    this.buildSet(right + 0.36);
+    this.buildController(this.x1 - 0.62, controller, selector);
   }
 
   // The way of the ropes: up from the car onto the sheave, over as much of it
@@ -108,8 +125,8 @@ class TractionRoom {
   // ---- The machine. ----
 
   buildMachine(tape) {
-    const { box, disc, plate, hull, circle, tube, rect } = Shapes, P = Hoistway.Paint, { cos, sin, PI } = Math, { root, mz, floor: F, deflector: d } = this;
-    const [x, y] = this.sheaveAt, R = TractionRoom.GearRadius, down = R + TractionRoom.WormRadius, zg = 0.22, still = new Part(root);
+    const { box, disc, plate, circle, tube, rect } = Shapes, G = this.constructor, P = Hoistway.Paint, Paint = P[G.Machine], { cos, sin, PI } = Math, { root, mz, floor: F, deflector: d } = this;
+    const [x, y] = this.sheaveAt, R = G.GearRadius, down = R + G.WormRadius, zg = 0.22, still = new Part(root);
     this.wormAt = [x, y - down, mz + zg];
     // Three beams on piers, and the bedplate on the front two. The one behind,
     // which bears only the sheave, ends short of a selector's wheel.
@@ -119,20 +136,42 @@ class TractionRoom {
       for (const px of [x0 + 0.1, x1 - 0.12]) still.put(P.Concrete, box(px - 0.1, F, z - 0.09, px + 0.1, low, z + 0.09, 0.004));
     }
     const bed = (this.bed = top + 0.025);
-    still.put(P.MachinePaint, box(x - 0.34, top, mz + 0.08, x + 1.42, bed, mz + 0.46, 0.003));
+    still.put(Paint, box(x - 0.34, top, mz + 0.08, x + G.Bed, bed, mz + 0.46, 0.003));
 
     // The sheave with the gear on its shaft, and the bearing behind.
-    const sheave = (this.sheave = new Part(root)), G = TractionRoom;
-    sheave.put(P.MachinePaint, ...this.grooved(Traction.SheaveRadius, 6)).put(P.Bright, disc(0.04, -0.3, 0.36));
+    const sheave = (this.sheave = new Part(root));
+    sheave.put(Paint, ...this.grooved(Traction.SheaveRadius, 6)).put(P.Bright, disc(0.04, -0.3, 0.36));
     sheave.put(P.Tag, box(0.86 * Traction.SheaveRadius, -0.012, 0.0605, Traction.SheaveRadius + 0.002, 0.012, 0.0622, 0.0003));
     const tooth = (2 * PI) / G.Teeth, teeth = [];
     for (let k = 0; k < G.Teeth; ++k) for (const [a, r] of [[-0.3, -0.013], [-0.14, 0.012], [0.14, 0.012], [0.3, -0.013]]) { const at = -PI / 2 + (k + 0.5 + a) * tooth; teeth.push([(R + r) * cos(at), (R + r) * sin(at)]); }
     sheave.put(P.Bronze, plate(teeth, zg - 0.035, zg + 0.035, { holes: [circle(0, 0, 0.215, 48)], bevel: 0.002 }));
     sheave.put(P.Casting, plate(circle(0, 0, 0.216, 48), zg - 0.014, zg + 0.014, { holes: [0, 1, 2, 3, 4].map((k) => circle(0.135 * cos(1.2566 * k), 0.135 * sin(1.2566 * k), 0.052, 20)) }), disc(0.07, zg - 0.05, zg + 0.05));
     sheave.put(P.WhitePlastic, box(0.225, -0.006, zg + 0.035, 0.258, 0.006, zg + 0.0362, 0.0003));
-    still.put(P.MachinePaint, plate([[-0.17, top - y], [0.17, top - y], [0.08, 0.02], [-0.08, 0.02]], mz - 0.25, mz - 0.16, { bevel: 0.004 }).move(x, y), disc(0.085, mz - 0.255, mz - 0.155, { bevel: 0.004 }).move(x, y));
+    this.buildCase(still, top, down, zg);
 
-    // The gear's case, which is oil-tight round the gear and the worm.
+    // The worm's shaft, turned by the motor through the brake's drum: all of
+    // it about x, from the middle of the worm.
+    const worm = (this.worm = new Part(root)), r = G.WormRadius;
+    const thread = (from) => tube(Array.from({ length: 73 }, (_, k) => { const at = -0.1 + (0.2 * k) / 72, a = (2 * PI * at) / G.Lead + from; return [at, r * cos(a), r * sin(a)]; }), 0.0085, 8);
+    worm.put(P.Bright, disc(0.026, -0.31, 1.4).alongX(), disc(0.036, -0.115, 0.115).alongX(), ...Array.from({ length: G.Threads }, (_, k) => thread((2 * PI * k) / G.Threads)));
+    worm.put(P.Bright, disc(0.15, 0.5, 0.6, { bore: 0.134, segments: 56 }).alongX()).put(P.Casting, disc(0.136, 0.54, 0.56, { segments: 48 }).alongX(), disc(0.055, 0.45, 0.64).alongX());
+    worm.put(P.Tag, box(0.505, 0.1495, -0.012, 0.595, 0.1508, 0.012, 0.0003));
+    this.buildMotor(new Part(root).at(...this.wormAt), worm, still);
+    // The handwheel on its far end.
+    const ring = Array.from({ length: 41 }, (_, k) => [1.37, 0.15 * cos((k * PI) / 20), 0.15 * sin((k * PI) / 20)]);
+    worm.put(P.StopRed, tube(ring, 0.011, 10), ...[0, 1, 2].map((k) => plate(rect(-0.15, -0.008, 0.15, 0.008), 1.364, 1.376).turnZ((k * PI) / 3).alongX()), disc(0.035, 1.35, 1.4).alongX());
+    worm.put(P.WhitePlastic, box(1.358, 0.135, -0.014, 1.3835, 0.1635, 0.014, 0.002));
+
+    // The deflector sheave, hung from the beams.
+    this.deflectorWheel = new Part(root).put(Paint, ...this.grooved(d.r, 5)).put(P.Bright, disc(0.03, -0.215, 0.16)).put(P.Tag, box(0.86 * d.r, -0.01, 0.0605, d.r + 0.002, 0.01, 0.0622, 0.0003));
+    for (const z of [mz - 0.206, mz + 0.134]) still.put(P.GrayPaint, box(d.x - 0.06, Math.min(d.y - 0.07, low), z - 0.012, d.x + 0.06, Math.max(d.y + 0.07, top - 0.02), z + 0.012, 0.002), disc(0.055, z - 0.025, z + 0.025).move(d.x, d.y));
+  }
+
+  // The sheave's bearing behind, and the gear's case, which is oil-tight round the gear
+  // and the worm: from the bearing's middle, over the beams' top.
+  buildCase(still, top, down, zg) {
+    const { box, disc, plate, hull } = Shapes, P = Hoistway.Paint, { root, mz, bed } = this, [x, y] = this.sheaveAt;
+    still.put(P.MachinePaint, plate([[-0.17, top - y], [0.17, top - y], [0.08, 0.02], [-0.08, 0.02]], mz - 0.25, mz - 0.16, { bevel: 0.004 }).move(x, y), disc(0.085, mz - 0.255, mz - 0.155, { bevel: 0.004 }).move(x, y));
     const shell = (grow) => hull([[0, 0, 0.31 + grow], [-0.14, -down, 0.075 + grow], [0.14, -down, 0.075 + grow]], 40), clear = new Part(root).at(x, y, mz);
     clear.put(P.CaseClear, plate(shell(0.012), 0.1, 0.112), plate(shell(0.012), 0.328, 0.34), plate(shell(0.012), 0.112, 0.328, { holes: [shell(0)] }), disc(0.085, 0.34, 0.375, { bevel: 0.006 }), disc(0.085, 0.07, 0.1, { bevel: 0.006 }));
     for (const s of [-1, 1]) {
@@ -140,26 +179,16 @@ class TractionRoom {
       clear.put(P.CarZinc, ...[0.14, 0.3].map((z) => disc(0.012, 0.014, 0.026, { segments: 6 }).alongY().move(s * 0.375, 0, z)));
     }
     still.put(P.MachinePaint, box(x - 0.2, bed, mz + 0.12, x + 0.2, y - down - 0.075, mz + 0.32, 0.004));
+  }
 
-    // The worm's shaft, turned by the motor through the brake's drum: all of
-    // it about x, from the middle of the worm.
-    const worm = (this.worm = new Part(root)), r = G.WormRadius, frame = new Part(root).at(...this.wormAt);
-    const thread = (from) => tube(Array.from({ length: 73 }, (_, k) => { const at = -0.1 + (0.2 * k) / 72, a = (2 * PI * at) / G.Lead + from; return [at, r * cos(a), r * sin(a)]; }), 0.0085, 8);
-    worm.put(P.Bright, disc(0.026, -0.31, 1.4).alongX(), disc(0.036, -0.115, 0.115).alongX(), thread(0), thread(PI));
-    worm.put(P.Bright, disc(0.15, 0.5, 0.6, { bore: 0.134, segments: 56 }).alongX()).put(P.Casting, disc(0.136, 0.54, 0.56, { segments: 48 }).alongX(), disc(0.055, 0.45, 0.64).alongX(), disc(0.085, 0.645, 0.665).alongX());
-    worm.put(P.Tag, box(0.505, 0.1495, -0.012, 0.595, 0.1508, 0.012, 0.0003));
+  // The motor on its feet, coupled to the worm's shaft.
+  buildMotor(frame, worm, still) {
+    const { box, disc } = Shapes, P = Hoistway.Paint, { mz, bed } = this, [x] = this.sheaveAt, zg = this.wormAt[2] - mz;
+    worm.put(P.Casting, disc(0.085, 0.645, 0.665).alongX());
     this.dcMachine(frame, worm, 0.72, 0.2, 0.36, 0.18, P.MachinePaint);
     for (const at of [0.76, 1.0]) for (const s of [-1, 1]) still.put(P.MachinePaint, box(x + at, bed, mz + zg + s * 0.13 - 0.045, x + at + 0.09, this.wormAt[1] - 0.13, mz + zg + s * 0.13 + 0.045, 0.004));
     frame.put(P.GrayPaint, box(0.82, -0.05, 0.19, 0.98, 0.07, 0.25, 0.004));
     frame.put(P.Zinc, box(0.84, 0.09, 0.183, 0.92, 0.13, 0.1865, 0.0004));
-    // The handwheel on its far end.
-    const ring = Array.from({ length: 41 }, (_, k) => [1.37, 0.15 * cos((k * PI) / 20), 0.15 * sin((k * PI) / 20)]);
-    worm.put(P.StopRed, tube(ring, 0.011, 10), ...[0, 1, 2].map((k) => plate(rect(-0.15, -0.008, 0.15, 0.008), 1.364, 1.376).turnZ((k * PI) / 3).alongX()), disc(0.035, 1.35, 1.4).alongX());
-    worm.put(P.WhitePlastic, box(1.358, 0.135, -0.014, 1.3835, 0.1635, 0.014, 0.002));
-
-    // The deflector sheave, hung from the beams.
-    this.deflectorWheel = new Part(root).put(P.MachinePaint, ...this.grooved(d.r, 5)).put(P.Bright, disc(0.03, -0.215, 0.16)).put(P.Tag, box(0.86 * d.r, -0.01, 0.0605, d.r + 0.002, 0.01, 0.0622, 0.0003));
-    for (const z of [mz - 0.206, mz + 0.134]) still.put(P.GrayPaint, box(d.x - 0.06, Math.min(d.y - 0.07, low), z - 0.012, d.x + 0.06, Math.max(d.y + 0.07, top - 0.02), z + 0.012, 0.002), disc(0.055, z - 0.025, z + 0.025).move(d.x, d.y));
   }
 
   // ---- The brake. ----
@@ -174,31 +203,37 @@ class TractionRoom {
       const arm = new Part(root), side = (shape) => (s > 0 ? shape : shape.map(([a, b, c]) => [a, b, -c], ([a, b, c]) => [a, b, -c])), out = (o) => o.map(([a, b]) => [a - pin[0], b - pin[1]]);
       const flip = (shape) => { if (s < 0) for (let k = 0; k < shape.faces.length; k += 3) [shape.faces[k + 1], shape.faces[k + 2]] = [shape.faces[k + 2], shape.faces[k + 1]]; return side(shape); };
       const slab = (o, x0, x1) => flip(plate(out(o), x0, x1, { bevel: 0.001 }).alongX());
-      arm.put(P.StopRed, slab(hull([[pin[0], pin[1], 0.02], [-0.02, 0.196, 0.018], [0.02, 0.196, 0.018]]), 0.535, 0.565), slab(hull([[0, 0.196, 0.02], [0.32, 0.17, 0.016]]), 0.535, 0.565));
+      arm.put(P[this.constructor.Arms], slab(hull([[pin[0], pin[1], 0.02], [-0.02, 0.196, 0.018], [0.02, 0.196, 0.018]]), 0.535, 0.565), slab(hull([[0, 0.196, 0.02], [0.32, 0.17, 0.016]]), 0.535, 0.565));
       arm.put(P.GrayCast, slab(Look.sector(0.162, 0.182, PI / 2 - 0.62, PI / 2 + 0.62, 20), 0.505, 0.595));
       arm.put(P.Lining, slab(Look.sector(0.1515, 0.162, PI / 2 - 0.6, PI / 2 + 0.6, 20), 0.505, 0.595));
       still.put(P.Zinc, disc(0.011, 0.51, 0.59).alongX().move(0, pin[0], s * pin[1]));
-      for (const at of [0.512, 0.574]) still.put(P.MachinePaint, box(at, bed - y, s * pin[1] - 0.03, at + 0.014, pin[0] + 0.02, s * pin[1] + 0.03, 0.002));
+      for (const at of [0.512, 0.574]) still.put(P[this.constructor.Machine], box(at, bed - y, s * pin[1] - 0.03, at + 0.014, pin[0] + 0.02, s * pin[1] + 0.03, 0.002));
       const spring = new Part(root).put(P.Tag, coil(0.021, 0.0042, 1, 7)), nut = new Part(root).put(P.Zinc, disc(0.022, -0.006, 0.006, { segments: 6 }), disc(0.026, -0.009, -0.006));
       return { arm, s, spring, nut, at: [x, y + pin[0], z + s * pin[1]] };
     });
     this.rodAt = [x + 0.55, y + 0.3, z];
     still.put(P.Bright, disc(0.008, -0.33, 0.33).move(0.55, 0.3));
-    // The magnet: its coil between two poles, plungers out to the arms, and a
-    // lamp for when it is fed.
-    still.put(P.CoilWrap, disc(0.05, -0.066, 0.066).move(0.55, 0.222)).put(P.BlackSteel, ...[-1, 1].map((s) => disc(0.056, s * 0.075 - 0.01, s * 0.075 + 0.01).move(0.55, 0.222)));
-    still.put(P.MachinePaint, box(0.625, bed - y, -0.085, 0.64, 0.24, -0.06, 0.002), box(0.625, bed - y, 0.06, 0.64, 0.24, 0.085, 0.002), box(0.595, 0.21, -0.085, 0.64, 0.234, 0.085, 0.002));
-    this.plungers = new Part(root).put(P.Bright, ...[-1, 1].map((s) => disc(0.012, Math.min(s * 0.08, s * 0.15), Math.max(s * 0.08, s * 0.15))));
     this.brakeLamp = Look.lamp([1, 0.45, 0.08]);
+    this.buildMagnet(still, bed - y);
+  }
+  // The magnet: its coil between two poles, plungers out to the arms, and a
+  // lamp for when it is fed. The bed is so far under the shaft.
+  buildMagnet(still, low) {
+    const { box, disc } = Shapes, P = Hoistway.Paint;
+    still.put(P.CoilWrap, disc(0.05, -0.066, 0.066).move(0.55, 0.222)).put(P.BlackSteel, ...[-1, 1].map((s) => disc(0.056, s * 0.075 - 0.01, s * 0.075 + 0.01).move(0.55, 0.222)));
+    still.put(P.MachinePaint, box(0.625, low, -0.085, 0.64, 0.24, -0.06, 0.002), box(0.625, low, 0.06, 0.64, 0.24, 0.085, 0.002), box(0.595, 0.21, -0.085, 0.64, 0.234, 0.085, 0.002));
+    this.plungers = new Part(this.root).put(P.Bright, ...[-1, 1].map((s) => disc(0.012, Math.min(s * 0.08, s * 0.15), Math.max(s * 0.08, s * 0.15))));
     still.put(this.brakeLamp, disc(0.009, 0, 0.006).alongY().move(0.55, 0.271, 0));
   }
+  // With the arms turned so far about their pins.
+  poseMagnet() { const [x, , z] = this.rodAt; this.plungers.at(x, this.wormAt[1] + 0.222, z); }
 
   // ---- The governor. ----
 
   buildGovernor({ x, z, r }) {
-    const { box, disc, lathe, plate, hull } = Shapes, P = Hoistway.Paint, { PI } = Math, { root, floor: F } = this, still = new Part(root), y = F + 0.4;
+    const { box, disc, lathe, plate, hull } = Shapes, P = Hoistway.Paint, Paint = P[this.constructor.Governor], { PI } = Math, { root, floor: F } = this, still = new Part(root), y = F + 0.4;
     this.governorAt = [x, y, z];
-    still.put(P.MachinePaint, box(x - r + 0.03, F, z - 0.1, x + r - 0.03, F + 0.02, z + 0.07, 0.003), plate([[-0.12, F + 0.02 - y], [0.12, F + 0.02 - y], [0.045, 0.04], [-0.045, 0.04]], z - 0.062, z - 0.046, { bevel: 0.002 }).move(x, y), disc(0.05, z - 0.07, z - 0.02).move(x, y));
+    still.put(Paint, box(x - r + 0.03, F, z - 0.1, x + r - 0.03, F + 0.02, z + 0.07, 0.003), plate([[-0.12, F + 0.02 - y], [0.12, F + 0.02 - y], [0.045, 0.04], [-0.045, 0.04]], z - 0.062, z - 0.046, { bevel: 0.002 }).move(x, y), disc(0.05, z - 0.07, z - 0.02).move(x, y));
     const wheel = (this.governorWheel = new Part(root));
     wheel.put(P.Casting, lathe([[0.78 * r, -0.013], [r + 0.012, -0.013], [r + 0.012, -0.009], [r - 0.004, -0.003], [r - 0.004, 0.003], [r + 0.012, 0.009], [r + 0.012, 0.013], [0.78 * r, 0.013], [0.78 * r, -0.013]], 48, 0.3), disc(0.8 * r, -0.006, 0.004));
     wheel.put(P.Bright, disc(0.016, -0.03, 0.045)).put(P.Tag, box(0.8 * r, -0.006, 0.013, r + 0.01, 0.006, 0.0142, 0.0002));
@@ -218,7 +253,7 @@ class TractionRoom {
     this.jawAt = [jx + 0.0415, jy + 0.06, z];
     still.put(P.Zinc, disc(0.008, z - 0.055, z + 0.024).move(this.jawAt[0], this.jawAt[1]));
     const sy = y + r + 0.045;
-    still.put(P.Tag, box(x - 0.045, sy, z - 0.045, x + 0.045, sy + 0.06, z + 0.012, 0.003)).put(P.MachinePaint, box(x - 0.02, y + 0.03, z - 0.062, x + 0.02, sy + 0.05, z - 0.046, 0.002));
+    still.put(P.Tag, box(x - 0.045, sy, z - 0.045, x + 0.045, sy + 0.06, z + 0.012, 0.003)).put(Paint, box(x - 0.02, y + 0.03, z - 0.062, x + 0.02, sy + 0.05, z - 0.046, 0.002));
     this.governorLamp = Look.lamp([0.1, 0.8, 0.25]);
     still.put(this.governorLamp, disc(0.008, z + 0.012, z + 0.016, { segments: 16 }).move(x + 0.024, sy + 0.032));
     this.governorArm = new Part(root).put(P.Zinc, box(-0.004, -0.028, -0.004, 0.004, 0.002, 0.004, 0.001), disc(0.006, -0.006, 0.006).move(0, -0.026));
@@ -408,10 +443,10 @@ class TractionRoom {
       spring.local = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, side * (to - from), 0, rx, ry, rz + side * from, 1];
       nut.at(rx, ry, rz + side * (to + 0.008));
     }
-    this.plungers.at(rx, this.wormAt[1] + 0.222, rz);
+    this.poseMagnet(off);
     this.brakeLamp.glow = y.brakeCurrent;
 
-    const g = this.governorAt, out = Math.min(1.25, (y.v / Traction.TripSpeed) ** 2);
+    const g = this.governorAt, out = Math.min(1.25, (y.v / y.make.trip) ** 2);
     this.governorWheel.at(...g, -y.governorTurn);
     for (const { part, px, py } of this.weights) part.at(px, py, 0, -0.42 * out);
     this.jaw.at(...this.jawAt, y.jaws ? 0 : 0.75);
@@ -424,7 +459,7 @@ class TractionRoom {
       this.drive.pose(lift, eye);
     } else {
       this.selector.pose(lift.selector, controller.live, eye, y.settings, y.time);
-      turnX(this.setShaft, ...this.setFrom, -y.setTurn);
+      if (this.setShaft) turnX(this.setShaft, ...this.setFrom, -y.setTurn);
       for (const m of this.meters) m.needle.at(m.at[0], m.at[1], 0, m.angle(y[m.reads]));
     }
     const { cx, face } = this.cabinet;
@@ -444,15 +479,15 @@ class TractionRoom {
     add('deflector sheave', [this.deflector.x, this.deflector.y + 0.1, z + 0.06]);
     add('worm gear', [x + 0.1, y + 0.2, z + 0.34]);
     add('brake', [this.rodAt[0], this.rodAt[1], z + 0.35]);
-    add('hoist motor, 25 hp', this.machineAt);
+    add(this.constructor.Motor[0], this.machineAt);
     add(lift.works.governorOpen ? 'governor: tripped' : 'governor', [gx, gy + 0.1, gz + 0.02], lift.works.governorOpen ? 'open' : undefined);
     if (this.boards) {
       add(lift.drive.fault ? `SCR drive: ${lift.drive.fault.toLowerCase()}` : 'SCR drive', this.drive.at, lift.drive.fault ? 'open' : undefined);
       add('drive’s transformer', this.setMiddle);
       add('encoder', this.encoderAt);
     } else {
-      add(this.selector.constructor.Title, this.selector.crown);
-      add('motor-generator set', this.setAt);
+      add(this.selectorName, this.selector.crown);
+      if (this.setMiddle) add('motor-generator set', this.setAt);
     }
     add('controller', this.controllerAt);
     add(lift.settings.power ? 'disconnect: on' : 'disconnect: off', this.disconnect.at, lift.settings.power ? undefined : 'open');
@@ -463,18 +498,19 @@ class TractionRoom {
     add(y.sliding ? 'driving sheave: ropes slipping' : 'driving sheave', [x - 0.24, sy + 0.24, z + 0.06], y.sliding ? 'open' : undefined);
     if (!y.settings.ropes) add('hoist ropes', [x + Traction.SheaveRadius, sy - 0.3, z + 0.04]);
     add('deflector sheave', [this.deflector.x, this.deflector.y + 0.1, z + 0.06]);
-    add('worm gear, 49 teeth', [x + 0.12, sy + 0.2, wz + 0.04]);
-    add('worm, two threads', [x - 0.05, wy, wz + 0.05]);
+    add(this.constructor.Gear[0], [x + 0.12, sy + 0.2, wz + 0.04]);
+    add(this.constructor.Gear[1], [x - 0.05, wy, wz + 0.05]);
     add(y.shoes > 0.7 ? 'brake: lifted' : 'brake: set', [x + 0.55, wy + 0.02, wz + 0.19], y.shoes > 0.7 ? 'made' : undefined);
     add('brake drum', [x + 0.52, wy + 0.149, wz + 0.02]);
     add('brake spring', [x + 0.55, wy + 0.3, wz + 0.25]);
-    add(y.settings.brakeCoil ? 'brake magnet: coil open' : 'brake magnet', [x + 0.55, wy + 0.27, wz], y.settings.brakeCoil ? 'open' : undefined);
-    add('DC hoist motor', [x + 0.88, wy + 0.2, wz]);
-    add('commutator', [x + 1.17, wy + 0.03, wz + 0.1]);
+    add(y.settings.brakeCoil ? 'brake magnet: coil open' : 'brake magnet', [x + 0.55, wy + this.magnetHigh, wz], y.settings.brakeCoil ? 'open' : undefined);
+    add(this.constructor.Motor[1], [x + 0.88, wy + 0.2, wz]);
+    if (this.constructor === TractionRoom) add('commutator', [x + 1.17, wy + 0.03, wz + 0.1]);
     add('handwheel', [x + 1.37, wy + 0.12, wz + 0.09]);
     if (this.encoderAt) add(lift.settings.encoder ? 'encoder: not read' : 'encoder', this.encoderAt, lift.settings.encoder ? 'open' : undefined);
     return out;
   }
+  get magnetHigh() { return 0.27; }
   governorLabels(lift) {
     const y = lift.works, [x, gy, z] = this.governorAt, r = Traction.GovernorRadius;
     return [
@@ -484,6 +520,7 @@ class TractionRoom {
       { text: 'governor rope', at: [x + r, gy - 0.25, z] },
     ];
   }
+  get selectorName() { return this.selector.constructor.Title; }
   // How high the selector's ring or carriage is, for the view to go with.
   get selectorLevel() { return (this.selector?.level || 0) * Traction.Inch; }
   setLabels() {
@@ -500,7 +537,7 @@ class TractionRoom {
     return [{ text: 'loop voltage and current', at: this.metersAt }, { text: 'set’s line contactor', at: at('MG') }, { text: 'up and down contactors', at: at('U') }, { text: 'loop contactor', at: at('P') }, { text: 'brake contactor', at: at('BK') },
             { text: 'safety string relay', at: at('SAF') }, { text: 'accelerating relays', at: at('2A') }, { text: 'car calls', at: at('2C') }, { text: 'hall calls', at: at('2U') }, { text: 'field resistors', at: this.resistorsAt },
             ...(this.terminalsAt ? [{ text: 'selector’s terminals', at: this.terminalsAt }, this.rack.relays.RM ? { text: 'ring and slowdown relays', at: at('RM') } : { text: 'slowdown relay', at: at('SL') }]
-              : [{ text: this.selector.constructor.Title, at: this.selector.crown }, { text: 'notching relays', at: at('NX') }, { text: 'screw’s motor contactors', at: at('SND') }])];
+              : [{ text: this.selectorName, at: this.selector.crown }, { text: 'notching relays', at: at('NX') }, { text: 'screw’s motor contactors', at: at('SND') }])];
   }
 
   // Whichever of them go with what is looked at, from so near.
@@ -509,7 +546,7 @@ class TractionRoom {
     const { floor: F, selector } = this, { Named = 3.2, Within = 0.45 } = selector?.constructor || {};
     if (selector && distance < Named && h > selector.stands[1] - 0.06 && Math.hypot(x - selector.stands[0], z - selector.stands[2]) < Within) return selector.labels(lift, [x, h, z], distance, eye);
     if (distance < 4.8 && x > this.cabinet.left - 0.1 && h > F + 0.75) return this.controllerLabels(lift);
-    if (distance < 3.6 && x > (this.setFrom || [this.setMiddle[0] - 0.4])[0] - 0.05) return this.setLabels(lift);
+    if (distance < 3.6 && this.setMiddle && x > (this.setFrom || [this.setMiddle[0] - 0.4])[0] - 0.05) return this.setLabels(lift);
     if (distance < 3.6 && Math.abs(x - this.governorAt[0]) < 0.3) return this.governorLabels(lift);
     return distance < 3.6 ? this.machineLabels(lift) : this.labels(lift);
   }
@@ -526,7 +563,7 @@ class TractionRoom {
         drive: { at: [drive.middle[0], drive.middle[1], drive.middle[2]], wide: 0.28, high: 0.44, turn: 0.14, rise: 0.06 },
       } : selector.places()),
       controller: { at: [(c.left + c.cx + c.half) / 2, (c.top + F + 0.46) / 2, c.face], wide: 0.78, high: (c.top - F - 0.34) / 2, turn: 0.1, rise: 0.05 },
-      ...(boards ? {} : { set: { at: [m[0], m[1], m[2]], wide: 0.95, high: 0.45, turn: 0.35, rise: 0.22 } }),
+      ...(boards || !m ? {} : { set: { at: [m[0], m[1], m[2]], wide: 0.95, high: 0.45, turn: 0.35, rise: 0.22 } }),
     };
   }
 }

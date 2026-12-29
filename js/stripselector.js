@@ -89,12 +89,11 @@ const StripSelector = (() => {
     }
     // The car at the first floor.
     reset() {
-      this.x = this.near = this.shown = this.was = 0;
+      this.x = this.near = 0;
       this.slid = 0;  // how far ahead its wipers are moved from where they were set
     }
     place() {}
 
-    indicated(floor) { return this.shown === floor; }
     get state() {
       const { floors, x } = this, { Names } = Elevator, at = floors.findIndex((f) => abs(f - x) < Here);
       if (at >= 0) return `carriage at the ${Names[at]} floor`;
@@ -144,12 +143,10 @@ const StripSelector = (() => {
     }
 
     step(dt, lift) {
-      const { works: y, contacts: c } = lift, s = y.settings;
+      const { works: y } = lift, s = y.settings;
       if (!s.tape) this.x = lift.h - (s.jumped ? Jump : 0);
       this.near = lift.near;
       this.slid = (y.placed.slow - 1) * Slide;
-      const seen = this.floors.map((_, k) => k).filter((k) => c[`${k + 1}F`]);
-      this.shown = seen.length > 1 ? seen.find((k) => k !== this.was) ?? this.shown : seen.length ? (this.was = seen[0]) : -1;
     }
   };
 })();

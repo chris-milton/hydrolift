@@ -45,9 +45,9 @@ function TractionDrawingTests({ test, check }) {
   };
 
   // With each of the selectors.
-  for (const selector of ['strip', 'pie', 'screw']) for (const kind of Entrance.all)
+  for (const selector of ['strip', 'pie', 'screw', 'two-speed motor']) for (const kind of Entrance.all)
     test(`The traction elevator stands clear of itself, with ${kind.key} doors and the ${selector}, wherever the car is`, () => {
-      const lift = new TractionLift(kind.key, 4, selector), building = new TractionBuilding(kind, lift), { room, governor: g, rails } = building;
+      const ac = selector === 'two-speed motor', lift = ac ? new TwoSpeedLift(kind.key) : new TractionLift(kind.key, 4, selector), building = new TractionBuilding(kind, lift), { room, governor: g, rails } = building;
       let points = 0;
       for (const h of [-0.15, 0, 1.8, Floors[1], 6.2, Floors[2], Top, Top + 0.15]) {
         place(building, lift, h);
@@ -56,7 +56,7 @@ function TractionDrawingTests({ test, check }) {
           check(at.every(Number.isFinite), 'a part is nowhere');
           for (const shape of part.shapes.values()) { points += shape.points.length / 3; if (h === 0) check(shape.points.every(Number.isFinite) && shape.normals.every(Number.isFinite), 'a shape is not all there'); }
         });
-        for (const labels of [building.labels(lift), building.pitLabels(lift), building.topLabels(lift), building.safetyLabels(lift), building.switchLabels(lift, [0, h + 1.5, 0]), room.labels(lift), room.machineLabels(lift), room.governorLabels(lift), room.controllerLabels(lift), room.setLabels(lift), room.labelsAt(lift, building.places(lift).selector.at, 1, eye)])
+        for (const labels of [building.labels(lift), building.pitLabels(lift), building.topLabels(lift), building.safetyLabels(lift), building.switchLabels(lift, [0, h + 1.5, 0]), room.labels(lift), room.machineLabels(lift), room.governorLabels(lift), room.controllerLabels(lift), ac ? room.motorLabels() : room.setLabels(lift), room.labelsAt(lift, building.places(lift).selector.at, 1, eye)])
           for (const { text, at } of labels) check(text && at.every(Number.isFinite), `the label ${text} is nowhere`);
         for (const { at } of Object.values(building.places(lift))) check(at.every(Number.isFinite), 'a place is nowhere');
         check(building.scenes.filter((s) => s.car.visible).length === 1, 'not one car');
@@ -68,7 +68,7 @@ function TractionDrawingTests({ test, check }) {
       apart(worm, wheel, 0.01, 'the handwheel and the governor');
       check(room.cabinet.left > room.disconnect.at[0] + 0.02, 'the disconnect is behind the controller');
       check(deflector.low[1] > building.top, 'the deflector sheave hangs under the slab');
-      check(bounds(room.setShaft).high[0] < room.x1 && room.cabinet.cx + room.cabinet.half < room.x1, 'the room is too small');
+      check((ac || bounds(room.setShaft).high[0] < room.x1) && room.cabinet.cx + room.cabinet.half < room.x1, 'the room is too small');
       // Beside the car.
       for (const { x, r, z } of [g]) check(x - r > building.cab.x1 + 0.05 && x + r < building.right - 0.02 && Math.abs(z - building.middle[1]) > 0.1, 'a rope runs through something');
       check(rails[1] < building.right, 'no room for the rail');
@@ -77,7 +77,7 @@ function TractionDrawingTests({ test, check }) {
 
   const lift = new TractionLift(), building = new TractionBuilding(Entrance.center, lift), { room } = building, mz = building.middle[1];
   const put = (h) => place(building, lift, h);
-  const other = new TractionLift('center', 4, 'pie'), theirs = new TractionBuilding(Entrance.center, other);
+  const other = new TractionLift('center', 4, 'pie'), theirs = new TractionBuilding(Entrance.center, other), ac = new TwoSpeedLift(), its = new TractionBuilding(Entrance.center, ac);
 
   test('The ropes run tangent over both sheaves, from the car to the counterweight, as long as they are simulated', () => {
     const { path, deflector: d, sheaveAt: [sx, sy] } = room;
@@ -124,18 +124,22 @@ function TractionDrawingTests({ test, check }) {
       count += tree(building, lift, put, `at ${full} fpm`);
     }
     lift.adjust('full', T.Adjusters.full.set);
+    // The two-speed elevator's too, that has the one slowdown switch at each end.
+    for (const full of [150, 100, 175]) { ac.adjust('full', full); place(its, ac, 0); count += tree(its, ac, (h) => place(its, ac, h), `with the two-speed motor, at ${full} fpm`); }
+    ac.adjust('full', TwoSpeed.Adjusters.full.set);
     return `${count} switches`;
   });
 
-  test('The worm’s threads stay in the gear’s teeth as they turn', () => {
+  for (const [which, Room, lift, building] of [['', TractionRoom, new TractionLift()], [' of the two-speed motor’s machine', TwoSpeedRoom, ac, its]].map(([which, Room, lift, b]) => [which, Room, lift, b || new TractionBuilding(Entrance.center, lift)])) test(`The worm’s threads${which} stay in the gear’s teeth as they turn`, () => {
     // In the plane of the gear, on the line between them: where the worm has a
     // thread, the gear has a gap.
-    const { Lead, Teeth, GearRadius } = TractionRoom, pitch = (2 * PI * GearRadius) / Teeth;
-    near(Lead * T.Ratio, 2 * PI * GearRadius, 1e-9, 'what a turn of the gear takes');
+    const { Lead, Teeth, GearRadius } = Room, pitch = (2 * PI * GearRadius) / Teeth, { room } = building, Ratio = lift.works.make.ratio;
+    check(room instanceof Room, 'another room');
+    near(Lead * Ratio, 2 * PI * GearRadius, 1e-9, 'what a turn of the gear takes');
     const off = (v) => Math.abs(v - pitch * Math.round(v / pitch));
     for (const turn of [0, 0.7, 3, 11.3, 100.1]) {
       lift.works.wormTurn = turn;
-      lift.works.sheaveTurn = turn / T.Ratio;
+      lift.works.sheaveTurn = turn / Ratio;
       building.pose(lift, { eye });
       // A thread's crest at the top of the worm, from its own turning.
       const { local } = room.worm, about = Math.atan2(local[6], local[5]), thread = (-about / (2 * PI)) * Lead;
@@ -145,8 +149,8 @@ function TractionDrawingTests({ test, check }) {
     lift.works.wormTurn = lift.works.sheaveTurn = 0;
   });
 
-  test('The brake’s shoes bear on the drum when set, and stand clear of it when lifted', () => {
-    const y = lift.works, [, wy, wz] = room.wormAt, reach = () => {
+  for (const [which, lift, building] of [['', new TractionLift()], [' of the two-speed motor’s machine', ac, its]].map(([which, lift, b]) => [which, lift, b || new TractionBuilding(Entrance.center, lift)])) test(`The brake’s shoes${which} bear on the drum when set, and stand clear of it when lifted`, () => {
+    const y = lift.works, { room } = building, [, wy, wz] = room.wormAt, reach = () => {
       let least = Infinity;
       for (const { arm } of room.arms) every(arm, (p, at) => { const points = p.shapes.get(P.Lining)?.points || []; for (let i = 0; i < points.length; i += 3) { const v = Matrix.apply(at, [points[i], points[i + 1], points[i + 2]]); least = Math.min(least, Math.hypot(v[1] - wy, v[2] - wz)); } });
       return least - 0.15;
@@ -176,7 +180,7 @@ function TractionDrawingTests({ test, check }) {
     lift.reset();
   });
 
-  test('Every relay there is stands on the traction elevator’s controller', () => [[lift, room], [other, theirs.room]].map(([lift, room]) => {
+  test('Every relay there is stands on the traction elevator’s controller', () => [[lift, room], [other, theirs.room], ...[4, 5, 6, 7, 8].map((n) => { const lift = new TwoSpeedLift('center', n); return [lift, new TractionBuilding(Entrance.center, lift).room]; })].map(([lift, room]) => {
     const { controller } = lift, racked = [...controller.rows.flat(), ...controller.contactors];
     check(racked.every(Boolean), 'one is left out');
     for (const { name } of racked) check(room.rack.relays[name], `no relay ${name}`);
@@ -185,6 +189,22 @@ function TractionDrawingTests({ test, check }) {
     for (const { at: [x, y] } of Object.values(room.rack.relays)) check(x - left > 0.03 && x < cx + half - 0.03 && y > foot && y < top, 'one is off the panel');
     return `${controller.relays.length}`;
   }).join(', '));
+
+  test('With the two-speed motor, the leveling vanes are drawn as long as its switches find them, wherever the car is to be let go', () => {
+    const { VanePaint } = P, { Marks } = TwoSpeedLift, lift = new TwoSpeedLift(), building = new TractionBuilding(Entrance.center, lift);
+    for (const stop of [1, 0.5, 1.3]) {
+      lift.adjust('stop', stop);
+      for (const [name, way, k] of [['below', -1, 0], ['above', 1, 1]]) {
+        // Out from the floor to where its switch comes on.
+        let off = 0;
+        for (lift.below = lift.above = false; off < 0.3; off += 0.0002) { place(building, lift, Floors[1] + way * off); if (lift.seen[name]) break; }
+        const { low, high } = bounds(building.levelEnds[k], VanePaint), end = way > 0 ? low[1] : -high[1], [first] = building.floors;
+        const drawn = way > 0 ? end - first - building.unit.y : end + building.floors.at(-1) + building.unit.y;
+        near(drawn, lift.level.off, 0.002, `the end of the vane ${name}, at ${stop}`);
+        check(off - drawn > 0 && off - drawn < 0.25 * Inch && drawn < Marks.LevelReach, `its switch comes on ${(off / Inch).toFixed(2)} in. off, and the vane ends at ${(drawn / Inch).toFixed(2)}`);
+      }
+    }
+  });
 
   test('Every button on it lights with its own call, and no other', () => {
     const { ButtonLit } = Hoistway, drawn = { doorOpen: building.lamps.doorOpen, doorClose: building.lamps.doorClose };
@@ -276,7 +296,7 @@ function TractionDrawingTests({ test, check }) {
     return `as few as ${(100 * least).toFixed(0)}% of ${all.length}`;
   });
 
-  for (const D of [HydraulicDesk, TractionDesk, HydraulicComputerDesk, TractionComputerDesk])
+  for (const D of [HydraulicDesk, TractionDesk, HydraulicComputerDesk, TractionComputerDesk, TwoSpeedDesk])
     test(`The ${D.key} elevator’s side${D.name.includes('Computer') ? ', with a computer,' : ''} of the page says something of everything, and no key does two things`, () => {
       const desk = new D('center'), { lift } = desk, taken = ['backspace', 'r', ' ', 't', 'f', 'a', 'v', 'u', 'z', 'd', '+', '=', '-', '?', 'f1'];
       const read = () => {

@@ -23,7 +23,7 @@ class TractionBuilding extends Hoistway {
   // selector or the tape its computer reads.
   constructor(kind, lift = new TractionLift(kind.key)) {
     const { works, car, controller, selector, tape = null } = lift, { Marks, Farthest } = lift.constructor;
-    super(kind, { works, car, marks: { ...Marks, Farthest: tape ? TractionComputer.Reach : Farthest }, pit: TractionBuilding.Pit, top: works.top + TractionBuilding.Headroom, ground: TractionBuilding.Pit - 1.1, clear: [0.64, 0.34], cam: TractionBuilding.Cams[tape ? 'long' : 'short'], controller, tape, floorSelector: tape ? null : selector });
+    super(kind, { works, car, marks: { ...Marks, Farthest: tape ? TractionComputer.Reach : Farthest, slowdowns: lift.slowdowns.length }, pit: TractionBuilding.Pit, top: works.top + TractionBuilding.Headroom, ground: TractionBuilding.Pit - 1.1, clear: [0.64, 0.34], cam: TractionBuilding.Cams[tape ? 'long' : 'short'], controller, tape, floorSelector: tape ? null : selector });
   }
 
   // The machine room's floor, and how high the counterweight hangs with the car
@@ -35,8 +35,8 @@ class TractionBuilding extends Hoistway {
   // slow the car whatever else is wrong, which go where its speed needs them, and
   // the limits. The first is how far off the slowdown ones may be put.
   rollerSwitches() {
-    const { floors, marks: { Limit, FinalLimit, Farthest: far }, works: { top: rise }, cam: { foot, top }, tape } = this, last = floors.length - 1;
-    const slow = tape ? [['Terminal', 'terminal slowdown', 'T'], ['Emergency', 'emergency slowdown', 'TS']] : ['first', 'second', 'third'].map((which, k) => [k, `slowdown, ${which}`]);
+    const { floors, marks: { Limit, FinalLimit, Farthest: far, slowdowns }, works: { top: rise }, cam: { foot, top }, tape } = this, last = floors.length - 1;
+    const slow = tape ? [['Terminal', 'terminal slowdown', 'T'], ['Emergency', 'emergency slowdown', 'TS']] : slowdowns > 1 ? ['first', 'second', 'third'].map((which, k) => [k, `slowdown, ${which}`]) : [[0, 'terminal slowdown']];
     return [
       ...slow.map(([which, title, code]) => ({ name: `up${which}`, title: `up ${title}${code ? `, U${code}` : ''}`, floor: last, high: rise - 0.5 + top, moves: [rise - far + top], opens: true })),
       { name: 'upLimit', title: 'up limit', floor: last, high: rise + Limit + top, opens: true }, { name: 'topFinal', title: 'top final limit', floor: last, high: rise + FinalLimit + top, opens: true },
@@ -64,7 +64,7 @@ class TractionBuilding extends Hoistway {
     if (this.floorSelector?.vanes) this.buildVanes();
     else if (this.floorSelector) this.selectorTape = { x: cab.x1 + 0.15, z: mz - 0.35, r: Traction.Inch * PieDrawing.Wheel.r };
     this.buildPit(mx, mz);
-    this.room = new TractionRoom(this, behind);
+    this.room = new (this.works instanceof TwoSpeed ? TwoSpeedRoom : TractionRoom)(this, behind);
     this.buildLines();
     if (this.selectorTape) this.buildSelectorTape();
     const low = this.ground, high = this.roomFloor + 2.75, { x0, x1 } = this.room;
@@ -188,7 +188,7 @@ class TractionBuilding extends Hoistway {
   // The places above or below a landing where a lane's vanes start and end,
   // nearest the ground first.
   vaneAt({ way, slow }, lift) {
-    const at = ScrewSelector.vanes(lift.works.slowdown)[slow ? 'slow' : 'notch'].map((off) => this.notching.y - way * off);
+    const at = lift.selector.spans(lift.works.slowdown)[slow ? 'slow' : 'notch'].map((off) => this.notching.y - way * off);
     return at.sort((a, b) => a - b);
   }
   poseVanes(lift) {
@@ -292,6 +292,7 @@ class TractionBuilding extends Hoistway {
       const [, way, which] = r.name.match(/^(up|down)(.+)$/), k = { Terminal: 0, Emergency: 1 }[which] ?? which;
       this.stand(r, way === 'up' ? rise - off[k] + top : off[k] + foot);
     }
+    this.levelEnds?.forEach((part, k) => part.at(0, (k ? 1 : -1) * lift.level.off));
     super.pose(lift, shown);
   }
 
@@ -341,7 +342,8 @@ class TractionBuilding extends Hoistway {
     add('controller', room.controllerAt);
     if (this.taped) add('steel tape', [this.taped.x, top - 4.07, this.taped.z]);
     if (this.selectorTape) add('selector’s tape', [this.selectorTape.x, top - 3.9, this.selectorTape.z + this.selectorTape.r]);
-    add(this.tape ? 'SCR drive' : 'motor-generator set', this.tape ? room.drive.at : room.setAt);
+    if (this.tape) add('SCR drive', room.drive.at);
+    else if (room.setMiddle) add('motor-generator set', room.setAt);
     add('buffers', [this.buffers.car.x, -0.8, mz]);
     add('traveling cable', [this.cable.x, (this.cable.from + h - 0.25 - this.cable.length) / 2, this.cable.z]);
     return out;

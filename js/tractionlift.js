@@ -26,7 +26,7 @@ const TractionLift = (() => {
   const Slowing = [0.96, 0.66, 0.32];
   const Selectors = Object.fromEntries([PieSelector, StripSelector, ScrewSelector].map((one) => [one.key, one]));
   // The one with a computer has none: what tells it where the car is is a tape.
-  const None = { key: '', homing: '', state: '', still: true, lost: false, reset() {}, place() {}, step() {}, faults: () => [], indicated: () => false, read: (lift) => lift.vaned() };
+  const None = { key: '', homing: '', state: '', still: true, lost: false, reset() {}, place() {}, step() {}, faults: () => [], read: (lift) => lift.vaned() };
 
   const Settings = {
     power: true, carStop: false, topStop: false, pitStop: false,
@@ -43,10 +43,11 @@ const TractionLift = (() => {
     static Waking = 800;  // how many steps its relays have to pull in, at rest, as it starts
     static settings() { return { ...Settings }; }
 
-    // With doors of this kind, so many floors, and one of the selectors, or none.
+    // With doors of this kind, so many floors, and one of the selectors by its name, a
+    // selector of its own, or none.
     constructor(kind = 'center', stops = T.Stops.set, selector = 'strip', works = new Traction(stops), controller = new TractionController(stops, selector)) {
       super(works, controller);
-      this.selector = selector ? new Selectors[selector](this.floors) : None;
+      this.selector = selector ? new (Selectors[selector] || selector)(this.floors) : None;
       works.adjusted = this.factory;
       this.settings = this.constructor.settings();
       this.fit(kind);
@@ -87,7 +88,6 @@ const TractionLift = (() => {
       this.last = null;
       this.wasLevel = true;
       this.relevels = 0;
-      this.freed = 0;     // how long the brake has been off the drum, and fed
       this.manned = false;  // hands are on the machine
       this.strained = 0;  // since when it has been driven, its brake off, and not moved
       this.apply();
@@ -179,7 +179,7 @@ const TractionLift = (() => {
     switches() {
       const { settings: s, works: y, floors, top } = this, h = y.h, last = floors.length - 1, on = (name) => this.on(name), { Limit: limit } = this.constructor.Marks;
       const locked = floors.map((_, i) => { const m = this.at(i); return m.doorLock && m.hatchContact; });
-      const access = this.accessFloor, slowdowns = this.slowdowns, { wait } = y.adjusted, within = h < top + LevelOn && h > -LevelOn;
+      const access = this.accessFloor, slowdowns = this.slowdowns;
       const calls = {};
       for (const name of Object.keys(this.callRelays)) calls[name] = on(name);
       return {
@@ -189,10 +189,7 @@ const TractionLift = (() => {
         governor: !y.governorOpen, plank: !y.plank, overload: this.overload,
         interlocks: locked.every(Boolean), gate: this.car.gateSwitch,
         ready: y.setReady > 0.9 && y.set > 0.93 * T.SetSpeed, field: y.fieldProved, lifted: y.brakeLifted,
-        // The loop kept waiting once the brake is off, which is lifted without
-        // it. Off the end landings' leveling vanes and on toward the pit or
-        // the roof, the wait is cut short, or it could roll onto a final limit.
-        past: !within, waiting: wait > 0 && this.freed < wait && within, brakeFirst: wait > 0 && this.freed < wait + 0.1,
+        brakeFirst: y.adjusted.wait > 0,  // a link on the panel, moved over as its timer is set to wait at all
         advance: s.advance, ...this.selector.read(this),
         upSlow: slowdowns.map((d) => h < top - d), downSlow: slowdowns.map((d) => h > d),
         upLimit: h < top + limit, downLimit: h > -limit,
@@ -212,15 +209,15 @@ const TractionLift = (() => {
       this.rehang();
       this.seen = this.switches();
       controller.step(dt, this.seen);
-      if (y.heat > 1.6) this.overload = true;
-      else if (this.overload && y.heat < 0.6) this.overload = false;
-      this.freed = c.BK && y.brakeLifted ? this.freed + dt : 0;
+      this.warm();
       y.step(dt, { ...this.fed(c, s.power), ...this.byHand(c.BK || c.P) });
       this.selector.step(dt, this);
       this.board(dt);
       this.stepDoors(dt, s.power);
       this.watch();
     }
+    // The motor's overload relay, that trips when hot and is in again once it has cooled.
+    warm() { const { heat } = this.works; this.overload = this.overload ? heat >= 0.6 : heat > 1.6; }
     // How fast the relays would have it go, in fpm: by the accelerating ones that
     // are in, or for leveling. No faster than its slowdown is set for, if it was
     // turned up during this run.
@@ -254,9 +251,6 @@ const TractionLift = (() => {
       return { release: may && !!lever, wind: may ? !!windUp - !!windDown : 0 };
     }
 
-    // What the car's floor indicator shows: the selector's floor, right or not.
-    indicated(floor) { return this.selector.indicated(floor); }
-
     // Each run, as a mechanic adjusting it would measure it: how it gets up to
     // speed and slows, what the motor draws, and where the car stops.
     watch() {
@@ -268,6 +262,13 @@ const TractionLift = (() => {
         this.wasLevel = false;
       }
       if (t.state !== 'running') {
+        // Where it stopped is where it is once it has done bobbing on its ropes, if
+        // nothing has changed by then.
+        if (t.state === 'done' && !t.settled) {
+          if (driven || abs(y.load - t.load) > 2) t.settled = true;
+          else if (abs(y.v) > 5e-4) t.since = y.time;
+          else if (y.time - t.since > 0.06) { t.stop = y.h - this.floors[this.near]; t.settled = true; }
+        }
         if (driven) {
           this.trip = { state: 'running', way: c.U ? 1 : -1, from: y.h, start: y.time, floor: this.near, top: 0, back: 0, peak: 0, gain: 0, loss: 0, slowAt: 0, levelAt: null, levelSpeed: 0, slid: 0, at: y.h, load: y.load,
                         slipped: y.slipped, short: !c.RN, hand: c.IN || c.AC };
@@ -291,6 +292,7 @@ const TractionLift = (() => {
       if (driven) t.at = y.h;
       if (!driven && !c.P && speed < 1e-4 && y.worm === 0) {
         t.state = 'done';
+        t.since = y.time;
         t.time = y.time - t.start;
         t.slid = abs(y.h - (t.emergency === undefined ? t.at : t.emergency));
         t.stop = y.h - this.floors[this.near];

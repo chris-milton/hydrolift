@@ -297,8 +297,9 @@ class Hoistway {
   buildVaneSwitches() {
     const { box } = Shapes, { Tag, GrayPaint, Zinc, VanePaint } = Hoistway.Paint, { marks } = this, still = new Part(this.root);
     const x = this.rails[0], z = this.middle[1];
-    // On the car, by its top: three switches, each passing its own vanes.
-    const y = 2.0, unit = { x: x + 0.075, y, lanes: { up: z + 0.17, zone: z + 0.21, down: z + 0.25 } };
+    // On the car, by its top: three switches, each passing its own vanes, and two
+    // more where a second pair of leveling vanes ends nearer the floor.
+    const y = 2.0, unit = { x: x + 0.075, y, lanes: { up: z + 0.17, zone: z + 0.21, down: z + 0.25, ...(marks.BackOff ? { low: z + 0.13, high: z + 0.15 } : {}) } };
     this.unit = unit;
     this.car.put(GrayPaint, box(x + 0.07, y - 0.07, z + 0.1, x + 0.11, y + 0.07, z + 0.28, 0.003));
     const vane = (floor, from, to, lane, material) => still.put(material, box(x - 0.045, floor + y + from, lane - 0.012, x + 0.045, floor + y + to, lane - 0.0095, 0.0006));
@@ -306,11 +307,16 @@ class Hoistway {
       this.car.put(GrayPaint, box(x + 0.01, y - 0.018, lane - 0.018, x + 0.075, y + 0.018, lane - 0.014), box(x + 0.01, y - 0.018, lane - 0.0075, x + 0.075, y + 0.018, lane - 0.0035));
       this.car.put(this.lamp(`vane-${name}`, [1, 0.4, 0.1]), box(x + 0.108, y - 0.012, lane - 0.012, x + 0.114, y + 0.012, lane + 0.004, 0.001));
     }
+    // Where the leveling vanes' inner ends can be moved, each is a plate that slides on
+    // the vane, up to where that ends.
+    const { LevelEnd = marks.LevelOff } = marks, slide = 0.07;
+    if (marks.LevelEnd) this.levelEnds = [['up', -1], ['down', 1]].map(([name, way]) => new Part(this.root).put(VanePaint, ...this.floors.map((floor) => box(x - 0.045, floor + y + Math.min(0, way * slide), unit.lanes[name] - 0.0095, x + 0.045, floor + y + Math.max(0, way * slide), unit.lanes[name] - 0.007, 0.0006))));
     for (const floor of this.floors) {
-      vane(floor, -marks.LevelReach, -marks.LevelOff, unit.lanes.up, VanePaint);
+      vane(floor, -marks.LevelReach, -LevelEnd, unit.lanes.up, VanePaint);
       vane(floor, -marks.DoorZone, marks.DoorZone, unit.lanes.zone, Tag);
-      vane(floor, marks.LevelOff, marks.LevelReach, unit.lanes.down, VanePaint);
-      still.put(Zinc, box(x - 0.05, floor + y - 0.26, z + 0.145, x - 0.045, floor + y + 0.26, z + 0.26));
+      vane(floor, LevelEnd, marks.LevelReach, unit.lanes.down, VanePaint);
+      if (marks.BackOff) { vane(floor, -marks.LevelReach, -marks.BackOff, unit.lanes.low, VanePaint); vane(floor, marks.BackOff, marks.LevelReach, unit.lanes.high, VanePaint); }
+      still.put(Zinc, box(x - 0.05, floor + y - 0.26, z + (marks.BackOff ? 0.112 : 0.145), x - 0.045, floor + y + 0.26, z + 0.26));
       for (const s of [-0.2, 0.2]) still.put(Zinc, box(x - 0.05, floor + y + s - 0.015, z + 0.05, x - 0.045, floor + y + s + 0.015, z + 0.16));
     }
   }
@@ -469,7 +475,7 @@ class Hoistway {
     const i = lift.seen;
     this.poseTree(lift);
     if (this.taped) this.taped.pose(lift);
-    else if (this.unit) { lit('vane-up', i.below); lit('vane-down', i.above); lit('vane-zone', i.doorZone); }
+    else if (this.unit) { lit('vane-up', i.below); lit('vane-down', i.above); lit('vane-zone', i.doorZone); if (this.lamps['vane-low']) { lit('vane-low', i.low); lit('vane-high', i.high); } }
     const supply = controller.live;
     this.floors.forEach((_, floor) => lit(`floor${floor + 1}`, supply && lift.indicated(floor), 1));
     lit('up', lift.goingUp); lit('down', lift.goingDown);
@@ -507,6 +513,7 @@ class Hoistway {
     out.push({ text: 'leveling and door zone switches', at: [u.x, h + u.y, u.lanes.zone] });
     for (const floor of this.floors) if (Math.abs(floor + u.y - at[1]) < 1.3) {
       out.push({ text: 'level-up vane', at: [this.rails[0] - 0.02, floor + u.y - 0.15, u.lanes.up] }, { text: 'door zone vane', at: [this.rails[0] - 0.02, floor + u.y + 0.03, u.lanes.zone] }, { text: 'level-down vane', at: [this.rails[0] - 0.02, floor + u.y + 0.15, u.lanes.down] });
+      if (u.lanes.low) out.push({ text: 'vanes to relevel by, up and down', at: [this.rails[0] - 0.02, floor + u.y + 0.09, u.lanes.high] });
     }
     return out;
   }
@@ -603,6 +610,13 @@ class Hoistway {
     SafetyPaint: { color: [0.5, 0.3, 0.02], rough: 0.45, phantom: true },
     MachinePaint: { color: [0.05, 0.115, 0.095], rough: 0.4, pattern: 4 },
     CaseClear: { color: [0.05, 0.115, 0.095], rough: 0.4, phantom: true },
+    // The two-speed motor's machine, and its controller.
+    MachineGray: { color: [0.215, 0.23, 0.235], rough: 0.42, pattern: 4 },
+    GrayClear: { color: [0.215, 0.23, 0.235], rough: 0.42, phantom: true },
+    GovernorGreen: { color: [0.018, 0.075, 0.04], rough: 0.4, pattern: 4 },
+    NamePlate: { color: [0.62, 0.63, 0.62], rough: 0.35, metal: 0.2 },
+    PanelBlack: { color: [0.022, 0.023, 0.025], rough: 0.5 },
+    CabinetClear: { color: [0.3, 0.315, 0.325], rough: 0.5, phantom: true },
     SetPaint: { color: [0.17, 0.18, 0.19], rough: 0.42, pattern: 4 },
     SlowPaint: { color: [0.42, 0.13, 0.02], rough: 0.5, pattern: 4 },
     Bronze: { color: [0.78, 0.47, 0.18], metal: 1, rough: 0.3 },

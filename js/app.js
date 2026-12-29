@@ -27,18 +27,21 @@
   const asked = new URLSearchParams(location.search);
   const wanted = (name, from, fallback) => [asked.get(name), kept.get(name)].find((v) => from.includes(v)) || fallback;
 
-  // Each elevator with either kind of controller.
-  const Desks = { hydraulic: { relay: HydraulicDesk, computer: HydraulicComputerDesk }, traction: { relay: TractionDesk, computer: TractionComputerDesk } }, desks = {};
+  // Each elevator with either kind of controller. The two-speed one has only relays.
+  const Desks = { hydraulic: { relay: HydraulicDesk, computer: HydraulicComputerDesk }, traction: { relay: TractionDesk, computer: TractionComputerDesk }, twospeed: { relay: TwoSpeedDesk } }, desks = {};
   // How many floors each has, whichever its controller.
-  const Stops = { hydraulic: Hydraulics.Stops, traction: Traction.Stops }, floors = {};
+  const Stops = { hydraulic: Hydraulics.Stops, traction: Traction.Stops, twospeed: Traction.Stops }, floors = {};
   const mayHave = (name, n) => Number.isInteger(n) && n >= Stops[name].least && n <= Stops[name].most;
   // What else there is to choose of each: its motor's size, or its selector.
   const chosen = {};
-  for (const [name, { relay: { Options: { ask, of } } }] of Object.entries(Desks)) chosen[name] = [asked.get(ask), kept.get('options', {})?.[name]].find((v) => of.some(([key]) => key === v)) || of[0][0];
+  for (const [name, { relay: { Options } }] of Object.entries(Desks)) if (Options) { const { ask, of } = Options; chosen[name] = [asked.get(ask), kept.get('options', {})?.[name]].find((v) => of.some(([key]) => key === v)) || of[0][0]; }
   for (const name of Object.keys(Desks)) floors[name] = [Number(kept.get('floors', {})?.[name]), Stops[name].set].find((n) => mayHave(name, n));
   // The one chosen, its side of the page, and what is drawn of it. The others,
   // once they have been looked at, wait as they were left.
   let desk, lift, places;
+  // Relays or a computer, as last asked for: it is kept for the next elevator, though
+  // this one may have only relays.
+  let controlled = 'relay';
 
   const show = { labels: kept.get('labels', true), phantom: kept.get('phantom', true), cab: kept.get('cab', true), walls: true, shadows: kept.get('shadows', true) };
   const toggleShow = (name) => {
@@ -206,10 +209,10 @@
   function fill() {
     live = [...always];
     const parts = $('panel-parts').content.cloneNode(true);
-    for (const e of parts.querySelectorAll('[data-only]')) if (!e.dataset.only.split(' ').every((one) => one === desk.key || one === desk.control)) e.remove();
+    for (const e of parts.querySelectorAll('[data-only]')) if (!e.dataset.only.split(' ').every((one) => desk.words.includes(one))) e.remove();
     panel.replaceChildren(parts);
-    for (const b of $('which').children) { b.setAttribute('aria-pressed', b.dataset.elevator === desk.key); b.onclick = () => choose(b.dataset.elevator, desk.control, true); }
-    for (const b of $('control').children) { b.setAttribute('aria-pressed', b.dataset.control === desk.control); b.onclick = () => choose(desk.key, b.dataset.control, true); }
+    for (const b of $('which').children) { b.setAttribute('aria-pressed', b.dataset.elevator === desk.key); b.onclick = () => choose(b.dataset.elevator, controlled, true); }
+    for (const b of $('control').children) { b.setAttribute('aria-pressed', b.dataset.control === desk.control); b.onclick = () => choose(desk.key, b.dataset.control, true); b.disabled = !Desks[desk.key][b.dataset.control]; }
     const { least, most } = Stops[desk.key], stops = lift.floors.length;
     $('floors').append(...Array.from({ length: most - least + 1 }, (_, i) => least + i).map((n) => {
       const b = make('button', { type: 'button', textContent: n, title: `An elevator of ${Desk.Numbers[n]} floors, starting at the first`, onclick: () => setFloors(n) });
@@ -429,8 +432,8 @@
   // One elevator or the other, with relays or a computer. Each is made when
   // first wanted, or wanted with other floors or the like, and has the doors last
   // chosen.
-  function choose(name, control = desk?.control || 'relay', looked = false) {
-    const id = `${name} ${control}`, stops = floors[name], was = desks[id], Side = Desks[name][control], option = Side.Options ? chosen[name] : undefined;
+  function choose(name, wants = desk?.control || 'relay', looked = false) {
+    const control = Desks[name][wants] ? wants : 'relay', id = `${name} ${control}`, stops = floors[name], was = desks[id], Side = Desks[name][control], option = Side.Options ? chosen[name] : undefined;
     const fits = was?.stops === stops && was.option === option;
     if (fits && desk === was) return;
     const same = desk?.key === name && desk.stops === stops;
@@ -448,7 +451,8 @@
     desk = desks[id];
     ({ lift, places } = desk);
     hang();
-    if (looked) { kept.set('elevator', name); kept.set('control', control); }
+    if (looked) { kept.set('elevator', name); kept.set('control', wants); }
+    controlled = wants;
     if (renderer) {
       try {
         setBuilding();

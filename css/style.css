@@ -45,6 +45,7 @@ h3 { margin: 12px 0 4px; font-size: 14px; font-weight: 650; }
 /* Which elevator, and what controls it. */
 #which, #control { display: flex; margin: 0 0 10px; }
 #which { margin-bottom: 6px; }
+#which button { padding-inline: 4px; white-space: nowrap; }
 #which button, #control button { flex: 1; min-height: 32px; font-weight: 600; }
 #control { margin-bottom: 6px; }
 .pick { display: flex; align-items: center; gap: 10px; margin: 0 0 6px; }

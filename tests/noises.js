@@ -22,8 +22,8 @@ const NoiseTests = ({ test, check }) => {
 
   class PieLift extends TractionLift { constructor() { super('center', 4, 'pie'); } }
   class ScrewLift extends TractionLift { constructor() { super('center', 4, 'screw'); } }
-  for (const Kind of [Lift, TractionLift, PieLift, ScrewLift, HydroComputerLift, TractionComputerLift]) {
-    const traction = new Kind() instanceof TractionLift, which = { PieLift: 'Pie plate', ScrewLift: 'Screw drive' }[Kind.name] || `${traction ? 'Traction' : 'Hydraulic'}${Kind.name.includes('Computer') ? ' computer' : ''}`, top = traction ? 4 : 3;
+  for (const Kind of [Lift, TractionLift, PieLift, ScrewLift, HydroComputerLift, TractionComputerLift, TwoSpeedLift]) {
+    const traction = new Kind() instanceof TractionLift, which = { PieLift: 'Pie plate', ScrewLift: 'Screw drive', TwoSpeedLift: 'Two-speed AC' }[Kind.name] || `${traction ? 'Traction' : 'Hydraulic'}${Kind.name.includes('Computer') ? ' computer' : ''}`, top = traction ? 4 : 3;
 
     test(`${which}: every relay is heard each time it pulls in, and nothing before it is called`, () => {
       const [lift, noises] = started(Kind);

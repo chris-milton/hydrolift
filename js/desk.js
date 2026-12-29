@@ -35,6 +35,8 @@ class Desk {
   constructor(lift) { this.lift = lift; }
   get id() { return `${this.key} ${this.control}`; }
   get stops() { return this.lift.floors.length; }
+  // What the parts of the page that are for it alone are marked with.
+  get words() { return [this.key, this.control]; }
   // What else is chosen of it, if there is anything to choose.
   get option() { return undefined; }
 

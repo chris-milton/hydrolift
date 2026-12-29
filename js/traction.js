@@ -126,6 +126,13 @@ const Traction = (() => {
 
   class Traction {
     static Adjusters = Adjusters;
+    // What one kind of machine has otherwise than another: how it is geared and
+    // braked, how fast its handwheel is wound, what warms its overload relay and how
+    // long that takes, the speed it is made for, and those its governor goes by.
+    static Make = {
+      ratio: Ratio, efficiency: GearEfficiency, inertia: MachineInertia, brake: BrakeTorque, winding: WindingSpeed, overload: RatedCurrent, soak: 45,
+      rated: RatedSpeed, current: RatedCurrent, switchDown: SwitchSpeed, switchUp: SwitchUp, trip: TripSpeed,
+    };
     static defaults() {
       return {
         load: 0,
@@ -151,6 +158,7 @@ const Traction = (() => {
       this.floors = heights(stops);
       this.top = this.floors[stops - 1];
       this.carRopes = this.top + CarRopes;  // with the car at the bottom
+      this.make = this.constructor.Make;
       this.settings = this.constructor.defaults();
       this.adjusted = this.constructor.adjustment();
       this.reset();
@@ -263,9 +271,9 @@ const Traction = (() => {
     get setReady() { return this.exciter / ExciterVolts; }
     get fieldProved() { return this.field > FieldProved; }
     get brakeLifted() { return this.shoes > 0.7; }
-    get brakeTorque() { return BrakeTorque * this.adjusted.spring * (1 + (OiledLining - 1) * this.settings.lining); }
+    get brakeTorque() { return this.make.brake * this.adjusted.spring * (1 + (OiledLining - 1) * this.settings.lining); }
     // What the brake would hold still, as a share of the rated load.
-    get brakeHolds() { return Balance + (this.brakeTorque * BrakeHold * Ratio) / (SheaveRadius * Capacity * Gravity * (1 - (1 / GearEfficiency - 1))); }
+    get brakeHolds() { return Balance + (this.brakeTorque * BrakeHold * this.make.ratio) / (SheaveRadius * Capacity * Gravity * (1 - (1 / this.make.efficiency - 1))); }
     get wormSpeed() { return this.worm; }
     // The generator's voltage at the motor, and what the set gives or takes.
     get loopVolts() { return this.generator - 0.1 * this.current; }
@@ -282,8 +290,8 @@ const Traction = (() => {
       this.feed(dt, given);
       if (abs(this.current) > this.peakCurrent) this.peakCurrent = abs(this.current);
       // The overload relay, warmed by the current.
-      const over = this.current / RatedCurrent;
-      this.heat = max(0, this.heat + (dt * (over * over - this.heat)) / 45);
+      const over = this.current / this.make.overload;
+      this.heat = max(0, this.heat + (dt * (over * over - this.heat)) / this.make.soak);
 
       // The brake's coil, and its shoes: off the drum while it pulls harder
       // than the springs push.
@@ -293,7 +301,7 @@ const Traction = (() => {
       this.shoes = clamp(this.shoes + (pulls || release || wind || s.brakeStuck ? dt : -dt) / 0.06, 0, 1);
       const press = max(0, 1 - this.shoes / 0.25);
 
-      this.pullRopes(dt, this.torque + (wind ? clamp(HandGrip * (wind * WindingSpeed - this.worm), -HandTorque, HandTorque) : 0), press);
+      this.pullRopes(dt, this.torque + (wind ? clamp(HandGrip * (wind * this.make.winding - this.worm), -HandTorque, HandTorque) : 0), press);
       this.moveCar(dt);
       this.moveCounterweight(dt);
       this.watchSpeed(dt);
@@ -342,7 +350,7 @@ const Traction = (() => {
 
     // The ropes over the sheave, and what they and the motor do to the worm.
     pullRopes(dt, torque, press) {
-      const { settings: s } = this, rim = (this.worm / Ratio) * SheaveRadius;
+      const { settings: s, make: { ratio, efficiency, inertia } } = this, rim = (this.worm / ratio) * SheaveRadius;
       const hang = RopeWeight * Gravity;
       let car = 0, counter = 0, carHung = 0, counterHung = 0;
       if (s.ropes) {
@@ -385,11 +393,11 @@ const Traction = (() => {
       this.carHeld = max(0, car - carHung);
       this.counterHeld = max(0, counter - counterHung);
 
-      const load = ((car - counter) * SheaveRadius) / Ratio;
-      const drag = GearDrag + abs(load) * (1 / GearEfficiency - 1) + this.brakeTorque * press * (this.worm === 0 ? BrakeHold : 1);
-      this.worm = slide(this.worm, torque - load, MachineInertia, dt, drag, drag);
+      const load = ((car - counter) * SheaveRadius) / ratio;
+      const drag = GearDrag + abs(load) * (1 / efficiency - 1) + this.brakeTorque * press * (this.worm === 0 ? BrakeHold : 1);
+      this.worm = slide(this.worm, torque - load, inertia, dt, drag, drag);
       this.wormTurn += dt * this.worm;
-      this.sheaveTurn += (dt * this.worm) / Ratio;
+      this.sheaveTurn += (dt * this.worm) / ratio;
     }
 
     moveCar(dt) {
@@ -431,8 +439,9 @@ const Traction = (() => {
     // hold of the rope, which then pulls the car's safeties on.
     watchSpeed(dt) {
       if (!this.jaws) this.governorTurn += (dt * this.v) / GovernorRadius;
-      if (this.v < -SwitchSpeed || this.v > SwitchUp) this.governorOpen = true;
-      if (this.v < -TripSpeed && !this.jaws) this.trip();
+      const { switchDown, switchUp, trip } = this.make;
+      if (this.v < -switchDown || this.v > switchUp) this.governorOpen = true;
+      if (this.v < -trip && !this.jaws) this.trip();
       if (this.jaws) {
         if (this.h > this.jawsAt) this.jawsAt = this.h;
         this.lever = clamp((this.jawsAt - this.h) / LeverTravel, 0, 1);
@@ -462,6 +471,6 @@ const Traction = (() => {
   return Object.assign(Traction, {
     Gravity, Inch, Foot, Pound, Fpm, Pitch, Stops, heights, RatedSpeed, Capacity, CarMass, CounterMass, Balance, Bolster, Runby, BufferStroke, Overhead, SlowdownTime,
     Ropes, RopeDiameter, CounterRopes, SheaveRadius, Ratio, GearEfficiency, Wrap, MotorConstant, LoopResistance, RatedCurrent, RatedVolts, SetCurrent, SetSpeed,
-    ExciterVolts, LoopInductance, DynamicBraking, FieldLag, MotorResidual, SwitchSpeed, SwitchUp, TripSpeed, GovernorRadius, BufferSpeed, LeverTravel, WedgeTravel, volts,
+    cage, ExciterVolts, LoopInductance, DynamicBraking, FieldLag, MotorResidual, SwitchSpeed, SwitchUp, TripSpeed, GovernorRadius, BufferSpeed, LeverTravel, WedgeTravel, volts,
   });
 })();

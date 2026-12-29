@@ -75,7 +75,7 @@ const ScrewSelector = (() => {
     // running, the one whose notching vane it passed last. One that it is still on
     // has yet to be counted, unless it has been.
     place(near, { h, contacts: c, works }) {
-      const { floors, last } = this, way = c.U ? 1 : c.D ? -1 : 0, [from, to] = ScrewSelector.vanes(works.slowdown).notch;
+      const { floors, last } = this, way = c.U ? 1 : c.D ? -1 : 0, [from, to] = this.spans(works.slowdown).notch;
       let k = near;
       if (way) {
         k = way > 0 ? 0 : last;
@@ -85,7 +85,6 @@ const ScrewSelector = (() => {
     }
 
     get still() { return this.speed === 0; }
-    indicated(floor) { return this.floor === floor; }
     get state() { return this.still ? `at the ${Elevator.Names[this.floor]} floor` : `going ${this.speed > 0 ? 'up' : 'down'} from floor to floor`; }
     faults(s) { return [[s.screw, 'selector motor open'], [s.sticks, 'notching switch sticking'], [this.lost, 'selector out of step']]; }
 
@@ -101,12 +100,15 @@ const ScrewSelector = (() => {
     // two ends go on with it. Each is given as how far from the landing it starts
     // and ends.
     static vanes(slow) { const [a, b, c] = TractionLift.Slowing.map((part) => part * slow); return { notch: [a + Vane, a], slow: [b, c] }; }
+    spans(slow) { return ScrewSelector.vanes(slow); }
+    // How hard its motor is stopped, once it is switched off.
+    grip() { return Grip; }
 
     // The contacts on the followers' rods, with the cams where they are, and the
     // switches on the car that the vanes work. One that sticks misses one notching
     // vane in three.
     read(lift) {
-      const { floors, last } = this, { h, works: { slowdown, settings: { sticks } } } = lift, { notch, slow } = ScrewSelector.vanes(slowdown);
+      const { floors, last } = this, { h, works: { slowdown, settings: { sticks } } } = lift, { notch, slow } = this.spans(slowdown);
       // Whether the car is where a vane before one of the landings, this way, is in
       // its switch.
       const passing = (way, [from, to]) => floors.some((f, k) => { const off = way * (f - h); return k !== (way > 0 ? 0 : last) && off <= from && off >= to; });
@@ -124,7 +126,7 @@ const ScrewSelector = (() => {
     step(dt, lift) {
       const { contacts: c } = lift, want = lift.works.settings.screw ? 0 : ((c.SNU ? 1 : 0) - (c.SND ? 1 : 0)) * Rate;
       if (want) this.speed += (want - this.speed) * (1 - exp(-dt / Spin));
-      else this.speed -= sign(this.speed) * min(abs(this.speed), Grip * dt);
+      else this.speed -= sign(this.speed) * min(abs(this.speed), this.grip(c) * dt);
       this.at += (this.speed * dt) / Turns;
       if (this.at < 0 || this.at > this.last) {
         // The nut against its stop.

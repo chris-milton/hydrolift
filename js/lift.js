@@ -153,7 +153,7 @@ const Lift = (() => {
         doorOpen: on('doorOpen'), doorClose: on('doorClose'), cancel: on('cancel') || s.fire2 === 'hold', reset: on('reset'),
         openLimit: this.sim.power && this.control.openLimit, closeLimit: this.sim.power && this.control.closeLimit,
         curtain: this.car.obstructionIn && s.lightCurtain,
-        quick: y.unit.fpm > 150,  // faster up than anyone may ride the car's top
+        quick: y.unit.fpm > 150,  // a link, for a power unit faster up than anyone may ride the car's top
         inspection: s.mode === 'inspection', independent: s.mode === 'independent',
         access: access >= 0, accessOk: access >= 0 && locked.every((is, i) => is || i === access),
         handUp: on('up') && (access !== 0 || h < AccessUp), handDown: on('down') && (access !== last || h > top - AccessDown),
@@ -211,15 +211,11 @@ const Lift = (() => {
 
     // ---- What it is doing, for whoever looks. ----
 
-    // What the car's floor indicator shows: whichever floor relay is in, so it
-    // changes as the car's vane meets the next landing's first switch, and is dark
-    // while none is in.
-    indicated(floor) { return this.contacts[`${floor + 1}F`]; }
-
     // Which way the arrows in the car point: the way it is going, or will go on
-    // from the landing it stands at.
-    get goingUp() { const c = this.contacts; return c.UP || c.HU || (this.v > 0.004 && c.US && !c.HD); }
-    get goingDown() { const c = this.contacts; return c.DN || c.HD || (this.v < -0.004 && c.DL && !c.HU); }
+    // from the landing it stands at. By relays alone: the direction's, the lantern's,
+    // or the valve's, which leveling and hands on the buttons feed.
+    get goingUp() { const c = this.contacts; return c.UP || c.HU || (c.US && !c.HD); }
+    get goingDown() { const c = this.contacts; return c.DN || c.HD || (c.DL && !c.HU); }
 
     get status() {
       const c = this.contacts, s = this.settings, y = this.hydraulics, moving = abs(y.v) > 0.004;

@@ -11,7 +11,7 @@ function FloorTests({ test, check }) {
   };
   const Every = [
     ['Hydraulic', Lift, HydraulicDesk, Hydraulics], ['Hydraulic computer', HydroComputerLift, HydraulicComputerDesk, Hydraulics],
-    ['Traction', TractionLift, TractionDesk, Traction], ['Traction computer', TractionComputerLift, TractionComputerDesk, Traction],
+    ['Traction', TractionLift, TractionDesk, Traction], ['Traction computer', TractionComputerLift, TractionComputerDesk, Traction], ['Two-speed AC', TwoSpeedLift, TwoSpeedDesk, Traction],
     ...[['Pie plate', 'pie'], ['Screw drive', 'screw']].map(([name, selector]) => [
       name, class extends TractionLift { constructor(kind, stops) { super(kind, stops, selector); } }, class extends TractionDesk { constructor(kind, stops) { super(kind, stops, selector); } }, Traction,
     ]),

@@ -38,10 +38,11 @@
 <aside id="panel" aria-label="Controls and readings"></aside>
 
 <!-- The panel, put together afresh for whichever elevator is chosen. What only
-     some of them have says which: hydraulic or traction, relay or computer. -->
+     some of them have says which: hydraulic, traction or twospeed, which is
+     traction too, relay or computer. -->
 <template id="panel-parts">
   <div id="desk">
-    <div id="which" class="group" role="group" aria-label="Which elevator"><button type="button" data-elevator="hydraulic" title="The hydraulic elevator, of two to four floors">Hydraulic</button><button type="button" data-elevator="traction" title="The geared traction elevator, of four to eight floors">Traction</button></div>
+    <div id="which" class="group" role="group" aria-label="Which elevator"><button type="button" data-elevator="hydraulic" title="The hydraulic elevator, of two to four floors">Hydraulic</button><button type="button" data-elevator="traction" title="The geared traction elevator, of four to eight floors, with a DC motor">Traction</button><button type="button" data-elevator="twospeed" title="The geared traction elevator with a two-speed AC motor, of four to eight floors. It has relays only">2-speed AC</button></div>
     <div id="control" class="group" role="group" aria-label="What controls it"><button type="button" data-control="relay" title="With a controller of relays">Relays</button><button type="button" data-control="computer" title="With a microprocessor controller, and a steel tape in the hoistway">Microprocessor</button></div>
     <div class="pick"><span id="floors-name">Floors</span><div id="floors" class="group" role="group" aria-labelledby="floors-name"></div></div>
     <div class="pick"><span id="options-name"></span><div id="options" class="group" role="group" aria-labelledby="options-name"></div></div>
@@ -88,7 +89,8 @@
     <p class="note" data-only="hydraulic relay">A 2,500 lb elevator with floors 12 ft apart. The pump’s delivery, the plunger’s and oil’s figures and the valve’s sequence and adjusters follow their makers’ data; the relay circuit, the car and everything else are this simulation’s own, chosen to behave like the real thing. It is no guide to adjusting a real elevator.</p>
     <p class="note" data-only="hydraulic computer">A 2,500 lb elevator with floors 12 ft apart. The pump’s delivery, the plunger’s and oil’s figures and the valve’s sequence and adjusters follow their makers’ data. The computer is modeled on what a real one’s manual says it does, but its program, like the car and everything else, is this simulation’s own. It is no guide to adjusting a real elevator.</p>
     <p class="note" data-only="traction computer">A 2,500 lb elevator with floors 12 ft apart, at up to 300 fpm. The governor’s speeds, the buffers’ stroke and the runbys follow the elevator code, and the ropes’ figures their makers’. The computer is modeled on what a real one’s manual says it does, but its program, like the drive, the motor, the car and everything else, is this simulation’s own. It is no guide to adjusting a real elevator.</p>
-    <p class="note" data-only="traction relay">A 2,500 lb elevator with floors 12 ft apart, at up to 300 fpm. The governor’s speeds, the buffers’ stroke and the runbys follow the elevator code, and the ropes’ figures their makers’. The motor, the generator, the relay circuit, the car and everything else are this simulation’s own, chosen to behave like the real thing. It is no guide to adjusting a real elevator.</p>
+    <p class="note" data-only="twospeed">A 2,500 lb elevator with floors 12 ft apart, at 150 fpm. Its relays go by the numbers of Mitsubishi’s AC2 elevators, from the text of a training course: what each is for, and how the safety circuit, 29, is wired. The rest of the wiring is worked out from that, and like the motor, the car and everything else is this simulation’s own, chosen to behave like the real thing. It is no guide to adjusting a real elevator.</p>
+    <p class="note" data-only="generator relay">A 2,500 lb elevator with floors 12 ft apart, at up to 300 fpm. The governor’s speeds, the buffers’ stroke and the runbys follow the elevator code, and the ropes’ figures their makers’. The motor, the generator, the relay circuit, the car and everything else are this simulation’s own, chosen to behave like the real thing. It is no guide to adjusting a real elevator.</p>
   </div>
 
   <div class="page" role="tabpanel" data-only="hydraulic" id="page-valve" aria-labelledby="tab-valve">
@@ -221,6 +223,10 @@
 <script src="js/screwselector.js"></script>
 <script src="js/tractionrelays.js"></script>
 <script src="js/tractionlift.js"></script>
+<script src="js/twospeed.js"></script>
+<script src="js/notchselector.js"></script>
+<script src="js/twospeedrelays.js"></script>
+<script src="js/twospeedlift.js"></script>
 <script src="js/tape.js"></script>
 <script src="js/computer.js"></script>
 <script src="js/hydrocomputer.js"></script>
@@ -244,6 +250,7 @@
 <script src="js/machineroom.js"></script>
 <script src="js/tractionbuilding.js"></script>
 <script src="js/tractionroom.js"></script>
+<script src="js/twospeedroom.js"></script>
 <script src="js/version.js"></script>
 <script src="js/frames.js"></script>
 <script src="js/viewer.js"></script>
@@ -251,6 +258,7 @@
 <script src="js/desk.js"></script>
 <script src="js/hydraulicdesk.js"></script>
 <script src="js/tractiondesk.js"></script>
+<script src="js/twospeeddesk.js"></script>
 <script src="js/computerdesk.js"></script>
 <script src="js/toolview.js"></script>
 <script src="js/app.js"></script>

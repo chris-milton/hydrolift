@@ -18,6 +18,7 @@ class TractionDesk extends Desk {
 
   constructor(kind, stops = Traction.Stops.set, selector = 'strip', lift = new TractionLift(kind, stops, selector)) { super(lift); }
   get option() { return this.lift.selector.key; }
+  get words() { return ['traction', 'generator', this.control]; }
   build(kind) { return new TractionBuilding(kind, this.lift); }
 
   get lamps() {
@@ -79,7 +80,8 @@ class TractionDesk extends Desk {
     return { load: [this.loadSlider()], fault: [['wear', 'Ropes worn and stretchy', 0, 1, '', amount, ...this.slides('wear')], ['grooves', 'Sheave’s grooves worn', 0, 1, '', amount, ...this.slides('grooves')], ['lining', 'Oil on the brake’s linings', 0, 1, '', amount, ...this.slides('lining')]] };
   }
 
-  // What can be wrong with each selector.
+  // What can be wrong with what feeds the motor, and with each selector.
+  get motorFaults() { return [['Hoist motor’s field open', 'motorField'], ['Generator’s field open', 'generatorField'], ['Suicide circuit open', 'suicide']]; }
   get wrongs() {
     return {
       strip: [['Selector’s tape parted', 'tape'], ['Tape jumped on its wheel', 'jumped'], ['Slowdown resistor’s tap open', 'tap']],
@@ -92,8 +94,8 @@ class TractionDesk extends Desk {
     return {
       safety: this.stopSwitches(),
       fault: [
-        ['Hoist ropes part', 'X', ...this.failing('ropes')], ['Brake sticks open', '', ...this.failing('brakeStuck')], ['Brake’s coil open', '', ...this.failing('brakeCoil')], ['Hoist motor’s field open', '', ...this.failing('motorField')],
-        ['Generator’s field open', '', ...this.failing('generatorField')], ['Suicide circuit open', '', ...this.failing('suicide')], ...this.wrongs.map(([label, name]) => [label, '', ...this.failing(name)]),
+        ['Hoist ropes part', 'X', ...this.failing('ropes')], ['Brake sticks open', '', ...this.failing('brakeStuck')], ['Brake’s coil open', '', ...this.failing('brakeCoil')],
+        ...[...this.motorFaults, ...this.wrongs].map(([label, name]) => [label, '', ...this.failing(name)]),
       ],
       doors: this.doorSwitches(),
     };
@@ -112,9 +114,9 @@ class TractionDesk extends Desk {
   };
   get adjusters() {
     const { lift } = this, { number } = Desk, { Inch, Fpm } = Traction, y = lift.works, strips = lift.selector.key === 'strip';
-    return Object.entries(Traction.Adjusters).map(([name, was]) => {
-      const a = { title: TractionDesk.What[name], ...was, ...(name === 'slow' ? TractionDesk.Slow[lift.selector.key] : {}) };
-      const k = a.unit === '%' ? 100 : 1, decimals = a.unit === 's' ? 2 : 0;
+    return Object.entries(y.constructor.Adjusters).map(([name, was]) => {
+      const a = { title: this.constructor.What[name], ...was, ...(name === 'slow' ? TractionDesk.Slow[lift.selector.key] : {}) };
+      const k = a.unit === '%' ? 100 : 1, decimals = a.unit === 's' || a.unit === 'Ω' ? 2 : 0;
       return {
         where: `${['spring', 'soft', 'wait'].includes(name) ? 'brake' : 'speed'}-adjusters`, id: name, name: a.name, title: `${a.name}: ${a.title}`, least: a.least, most: a.most, step: a.step || (a.most - a.least) / 28, fine: a.fine || (a.most - a.least) / 140, ends: a.ends,
         // The slowdown's in inches from the landing, which go by the speed too.
@@ -177,8 +179,8 @@ class TractionDesk extends Desk {
   ask(asked, pairs) {
     const { lift } = this;
     for (const [k, v] of pairs('set')) if (k in TractionLift.settings()) lift.set(k, v);
-    for (const [k, v] of pairs('with')) if (k in Traction.defaults()) lift.configure({ [k]: v });
-    for (const [k, v] of pairs('adjust')) if (k in Traction.Adjusters) lift.adjust(k, v);
+    for (const [k, v] of pairs('with')) if (k in lift.works.constructor.defaults()) lift.configure({ [k]: v });
+    for (const [k, v] of pairs('adjust')) if (k in lift.works.constructor.Adjusters) lift.adjust(k, v);
     if (asked.has('trip')) lift.tripGovernor();
   }
 }

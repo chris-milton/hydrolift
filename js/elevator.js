@@ -117,7 +117,9 @@ const Elevator = (() => {
       this.wake();
     }
     apply() {
-      this.control.configure({ ...this.control.settings, lightCurtain: this.settings.lightCurtain });
+      // With relays the light curtain's contact goes to them, and the operator's board
+      // sees nothing of it: it neither opens the doors for it nor nudges by itself.
+      this.control.configure({ ...this.control.settings, lightCurtain: this.settings.lightCurtain && !this.controller.reopens });
     }
     configure(settings) {
       this.works.configure(settings);
@@ -140,6 +142,9 @@ const Elevator = (() => {
     // Whether the lamp in a button is lit: while the button is in, and a call's
     // from then until the call is answered. None is without power.
     lit(name) { return !!this.controller.live && (this.on(name) || !!this.contacts[this.callRelays[name]]); }
+    // What the car's floor indicator shows: whichever floor's relay is in, right or
+    // not, and nothing while none is.
+    indicated(floor) { return this.contacts[`${floor + 1}F`]; }
     release() { for (const name of Object.keys(this.held)) this.hold(name, false); }
     // The hands on the hoistway doors, at whichever mechanism has the landing.
     hands() {
@@ -199,8 +204,10 @@ const Elevator = (() => {
       sim.power = power;
       // Doors at rest are left so. Anything done to them has them looked at
       // for a while, since what is let go starts from standing still.
-      if (sim.power !== this.powered || sim.control.request !== this.controller.doors) this.stir();
-      sim.control.request = this.controller.doors;
+      // Told nothing, the door operator stays at what it was told last.
+      const told = this.controller.doors || sim.control.request;
+      if (sim.power !== this.powered || sim.control.request !== told) this.stir();
+      sim.control.request = told;
       this.powered = sim.power;
       this.stirred = max(0, this.stirred - dt);
       const run = this.stirred > 0 || !sim.atRest || moved;

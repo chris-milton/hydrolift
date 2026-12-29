@@ -129,8 +129,9 @@ const ComputerLift = (() => {
     string(i) { return !this.settings.pitStop && i.wheel && i.topFinal && i.bottomFinal && i.governor && i.plank; }
 
     switches(dt) {
-      const { drive } = this;
-      return { ...super.switches(dt), drive: { ready: drive.ready, fault: drive.fault, tuning: !!drive.tuning, car: drive.car(drive.speed) } };
+      const { drive, h, top } = this, { LevelOn } = TractionLift.Marks;
+      // Off either end landing toward the roof or the pit, by its tape.
+      return { ...super.switches(dt), past: h >= top + LevelOn || h <= -LevelOn, drive: { ready: drive.ready, fault: drive.fault, tuning: !!drive.tuning, car: drive.car(drive.speed) } };
     }
     restore() {
       this.drive.install();
@@ -163,7 +164,6 @@ const ComputerLift = (() => {
       this.stepDoors(dt, s.power);
       this.watch();
     }
-    indicated(floor) { return this.contacts[`${floor + 1}F`]; }
 
     get faults() {
       const { drive, settings: s } = this;

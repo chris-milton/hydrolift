@@ -89,7 +89,7 @@ class Noises {
     // Those whose time has come. One may set others.
     for (let next; (next = this.due.findIndex(([when]) => when <= time)) >= 0;) this.due.splice(next, 1)[0][1]();
 
-    const nudging = lift.sim.power && lift.control.state === 'closing' && lift.control.nudging;
+    const nudging = lift.controller.live && c.NT && !c.CL && !c.DO;
     const recalled = c.FS && !c.F2 && !(c['1F'] && c.LV);
     this.hum('buzzer', nudging || recalled ? 1 : 0);
   }
@@ -135,7 +135,7 @@ class Noises {
   }
 
   hearMachine() {}
-  static of(lift) { return lift instanceof TractionComputerLift ? new DriveNoises(lift) : lift instanceof TractionLift ? new TractionNoises(lift) : new HydraulicNoises(lift); }
+  static of(lift) { return lift instanceof TwoSpeedLift ? new TwoSpeedNoises(lift) : lift instanceof TractionComputerLift ? new DriveNoises(lift) : lift instanceof TractionLift ? new TractionNoises(lift) : new HydraulicNoises(lift); }
 }
 
 class HydraulicNoises extends Noises {
@@ -167,6 +167,7 @@ class HydraulicNoises extends Noises {
 }
 
 class TractionNoises extends Noises {
+  threads = 2;  // of the worm
   // What feeds the hoist motor. Here it is the motor-generator set: its
   // motor's hum, and its fans and slots, which climb as it runs up and take a
   // while to run down.
@@ -179,12 +180,12 @@ class TractionNoises extends Noises {
   }
 
   hearMachine(y) {
-    const { RatedCurrent, Ratio, SheaveRadius } = Traction, turn = 2 * Math.PI;
+    const { SheaveRadius } = Traction, { ratio: Ratio, current: RatedCurrent } = y.make, turn = 2 * Math.PI;
     this.hearSupply(y);
     // The hoist motor, by how fast it turns and what it draws, and its worm.
     const turns = Math.abs(y.worm) / turn, quick = Math.min(1, turns / 12);
     this.hum('armature', quick * Math.min(1, 0.25 + 0.6 * Math.abs(y.current / RatedCurrent)), 60 + 26 * turns);
-    this.hum('gears', quick, 2 * turns);
+    this.hum('gears', quick, this.threads * turns);
     this.hum('ropes', y.sliding ? Math.min(1, Math.abs(y.ropeV - (y.worm / Ratio) * SheaveRadius) / 0.3) : 0);
     this.hum('governor', y.jaws ? 0 : Math.min(1, Math.abs(y.v) / 1.5), 30 + 60 * Math.abs(y.v));
     const speed = Math.abs(this.last('speed', y.v)), counter = Math.abs(this.last('counter', y.counterV));
@@ -200,6 +201,18 @@ class TractionNoises extends Noises {
     this.hit('parted', y.settings.ropes, 'machine', 'bang', 1);
     this.hit('carBuffer', y.h < -Traction.Runby, 'pit', 'bang', speed);
     this.hit('counterBuffer', y.w < -y.top - Traction.Runby, 'pit', 'bang', counter);
+  }
+}
+
+// The two-speed motor hums on its winding, and growls on the slow one, whose many poles
+// hold it back, and its own fan goes round with it.
+class TwoSpeedNoises extends TractionNoises {
+  threads = 1;
+  hearSupply(y) {
+    const turns = Math.abs(y.worm) / (2 * Math.PI), { fast, slow } = y.windings, slowly = y.winding === 'slow', w = slowly ? slow : fast, pull = y.on ? Math.min(1, 0.2 + 0.16 * (y.current / w.rated)) : 0;
+    this.hum('motorHum', this.slipping(Math.min(Math.abs(y.worm), w.sync), w.sync, y.on) * pull);
+    this.hum('growl', slowly && y.on ? Math.min(1, 0.15 + 0.2 * (y.current / w.rated)) : 0);
+    this.hum('motorFan', Math.min(1, (turns / 27) ** 2), 180 + 15 * turns);
   }
 }
 

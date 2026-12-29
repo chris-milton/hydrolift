@@ -12,6 +12,7 @@ const DoorTests = ({ test, check }) => {
     'Pie plate': (kind) => new TractionLift(kind, 4, 'pie'),
     'Screw drive': (kind) => new TractionLift(kind, 4, 'screw'),
     'Traction computer': (kind) => new TractionComputerLift(kind, 4),
+    'Two-speed AC': (kind) => new TwoSpeedLift(kind, 4),
   };
   const Doors = ['center', 'single', 'two'], Called = { center: 'center-opening', single: 'single-slide', two: 'two-speed' }, Inch = 0.0254;
   const fitted = (which, kind, name) => {

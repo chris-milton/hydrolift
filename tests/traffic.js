@@ -7,6 +7,7 @@ function TrafficTests({ test, check }) {
   const Kinds = {
     'Hydraulic': (doors) => new Lift(doors), 'Hydraulic computer': (doors) => new HydroComputerLift(doors), 'Traction, strip carriage': (doors) => new TractionLift(doors, 4, 'strip'),
     'Traction, pie plate': (doors) => new TractionLift(doors, 4, 'pie'), 'Traction, screw drive': (doors) => new TractionLift(doors, 4, 'screw'), 'Traction computer': (doors) => new TractionComputerLift(doors),
+    'Two-speed AC': (doors) => new TwoSpeedLift(doors),
   };
   const start = (make = Kinds.Hydraulic, doors = 'center') => { const lift = make(doors); lift.traffic.seed(11); return lift; };
   // What those in the car weigh, by where they stand.

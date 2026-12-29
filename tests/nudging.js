@@ -5,7 +5,7 @@
 function NudgingTests({ test, check }) {
   const Lifts = {
     'Hydraulic': () => new Lift('center'), 'Hydraulic computer': () => new HydroComputerLift('center'), 'Strip carriage': () => new TractionLift('center', 4, 'strip'),
-    'Pie plate': () => new TractionLift('center', 4, 'pie'), 'Screw drive': () => new TractionLift('center', 4, 'screw'), 'Traction computer': () => new TractionComputerLift('center', 4),
+    'Pie plate': () => new TractionLift('center', 4, 'pie'), 'Screw drive': () => new TractionLift('center', 4, 'screw'), 'Traction computer': () => new TractionComputerLift('center', 4), 'Two-speed AC': () => new TwoSpeedLift('center', 4),
   };
   const until = (lift, what, so, most, each = () => {}) => {
     const from = lift.works.time;

@@ -197,6 +197,8 @@ const Controller = (() => {
         ['HU', 'Will go on up from this stop', (c, i) => i.live && !c.HD && calls(c) && (((c.ST || c.DO) && goesUp(c)) || (c.HU && !(c.CL && !c.ST && !c.DO)))],
         ['HD', 'Will go on down from this stop', (c, i) => i.live && !c.HU && calls(c) && (((c.ST || c.DO) && goesDown(c)) || (c.HD && !(c.CL && !c.ST && !c.DO))), { pick: 0.024 }],
         ['LV', 'Stopped level, and not just going by', (c, i) => i.live && c.LZ && c.DZ && !c.LU && !c.LD && !c.US && !c.DL && !c.P && !c.RN, { pick: 0.25, timer: 'on' }],
+        ['LO', 'Low oil: down, and out of service', (c, i) => i.live && (c.LT || c.LO) && !i.reset],
+        ['LX', 'Doors cycled after low oil or a lost supply', (c, i) => i.live && low(c) && (c.LX || (c.DT && c['1F']))],
       ],
       [
         ['P', 'Pump called for', (c, i) => i.live && i.power && c.SAF && !c.LO && i.upLimit && !i.overload
@@ -214,13 +216,15 @@ const Controller = (() => {
       ],
       [
         ['DO', 'Doors open', (c, i) => i.live && !c.IN && opening(c, i)],
+        // The light curtain has a contact of its own. The door operator is told nothing of
+        // it, only to open.
+        ['RO', 'Reopens the doors: the light curtain was broken as they shut. In till they are fully open and it is clear', (c, i) => i.live && !c.NT && !recalling(c)
+          && ((i.curtain && !c.CL && !c.DO) || (c.RO && !(c.OL && !i.curtain)))],
         ['DT', 'Door time', (c, i) => i.live && c.OL && !i.doorOpen && !i.curtain && !here(c), { pick: 4, timer: 'on' }],
         ['NT', 'Nudging: the doors, once open, have been kept from shutting too long', (c, i) => i.live && !c.CL && calls(c) && !c.FS && !c.IS && (c.NT || (!i.doorOpen && (c.OL || c.NI))), Nudging],
         ['OL', 'Door open limit', (c, i) => i.live && i.openLimit],
         ['CL', 'Door close limit', (c, i) => i.live && i.closeLimit],
         ['WO', 'Doors were fully open, on independent or fire service', (c, i) => i.live && (c.IS || c.F2) && (c.OL || (c.WO && !c.CL))],
-        ['LO', 'Low oil: down, and out of service', (c, i) => i.live && (c.LT || c.LO) && !i.reset],
-        ['LX', 'Doors cycled after low oil or a lost supply', (c, i) => i.live && low(c) && (c.LX || (c.DT && c['1F']))],
       ],
       [
         ['IN', 'Inspection, from the car’s top', (c, i) => i.live && i.inspection],
@@ -228,7 +232,10 @@ const Controller = (() => {
         ['IS', 'Independent service', (c, i) => i.live && i.independent && !c.FS && !byHand(c)],
         ['FS', 'Fire service, phase I', (c, i) => i.live && (i.fire === 'on' || (c.FS && i.fire !== 'reset'))],
         ['F2', 'Fire service, phase II', (c, i) => i.live && c.FS && i.fire2 !== 'off' && (c.F2 || (c.OL && c['1F']))],
-        ['BL', 'Battery lowering', (c, i) => !i.power && i.battery && !(c.BL && c.LX && c.CL) && !i.spent, { pick: 4, timer: 'on' }],
+        // These two are on the battery itself, whatever else is dead.
+        ['BL', 'Battery lowering', (c, i) => !c.PW && i.battery && !c.BX, { pick: 4, timer: 'on' }],
+        ['BX', 'The battery has lowered it once, and is not to again till the mains are back', (c, i) => !c.PW && i.battery && ((c.BL && c.LX && c.CL) || c.BX)],
+        ['PW', 'Mains on: drops out as they fail, which starts the battery unit', (c, i) => i.power],
       ],
     ];
     // The motor's contactors, bigger, below.
@@ -246,25 +253,16 @@ const Controller = (() => {
       this.reset();
     }
 
-    reset() {
-      super.reset();
-      this.spent = false;
-    }
-
     // The battery unit has a supply of its own, and feeds the rest of the
-    // relays while it is in. It lowers the car once for each loss of power.
-    supplied(i) {
-      const c = this.contacts;
-      if (i.power) this.spent = false;
-      else if (c.BL && c.LX && c.CL) this.spent = true;
-      i.spent = this.spent;
-      return i.power || c.BL;
-    }
+    // relays while it is in.
+    supplied(i) { return i.power || this.contacts.BL; }
+    // They see to the light curtain, and not the door operator's board.
+    reopens = true;
 
     // What they do outside the cabinet: the motor's feed, the valve's coils,
     // and what is asked of the door operator.
     get motor() { const c = this.contacts; return !c.M ? 'off' : c.Δ ? 'delta' : c.Y ? 'star' : 'off'; }
     get coils() { const { U, US, D, DL } = this.contacts; return { U, US, D, DL }; }
-    get doors() { const c = this.contacts; return c.DO ? 'open' : c.NT || recalling(c) ? 'nudge' : 'close'; }
+    get doors() { const c = this.contacts; return c.DO || c.RO ? 'open' : c.NT || recalling(c) ? 'nudge' : 'close'; }
   };
 })();
