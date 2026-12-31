@@ -9,11 +9,12 @@ class ComputerBoards {
   static Wide = 0.86;
   static High = 0.4;
 
-  // On this face, their middle there and their top edge so high.
-  constructor(root, controller, face, cx, top) {
-    const { box, disc } = Shapes, P = Hoistway.Paint, { boards } = controller, still = new Part(root), left = cx - ComputerBoards.Wide / 2;
+  // On this face, their middle there and their top edge so high. In a narrow cabinet the
+  // smaller two go under the computer's own.
+  constructor(root, controller, face, cx, top, stacked = false) {
+    const { box, disc } = Shapes, P = Hoistway.Paint, { boards } = controller, still = new Part(root), left = cx - (stacked ? 0.55 : ComputerBoards.Wide) / 2;
     this.fine = new Part(root);
-    this.middle = [cx, top - 0.2, face];
+    this.middle = [cx, top - (stacked ? 0.31 : 0.2), face];
     this.lamps = { in: {}, out: {} };
     this.face = face;
     const z = (this.z = face + 0.014);
@@ -46,27 +47,28 @@ class ComputerBoards {
     inputs.forEach((name, k) => this.lamp('in', name, left + 0.045 + pitch * (k % row), top - 0.265 - 0.047 * Math.floor(k / row)));
 
     // The safety processor.
-    const x0 = left + 0.575, x1 = cx + ComputerBoards.Wide / 2;
-    board(x0, top - 0.19, x1, top);
-    terminals(x0 + 0.02, x1 - 0.02, top - 0.016);
-    this.guard = this.display(x0 + 0.025, top - 0.08, 8, 0.0145);
-    this.guardAt = [x0 + 0.06, top - 0.08, z];
-    this.keys(x0 + 0.14, top - 0.088, 0.036);
-    still.put(P.WhitePlastic, Displays.print('SAFETY PROCESSOR', x0 + 0.085, top - 0.15, 0.0085, z + 0.0004));
-    this.lamp('guard', 'OK', x0 + 0.2, top - 0.148);
-    this.lamp('guard', 'TRIP', x0 + 0.245, top - 0.148);
+    const [x0, y0, hx, hy, wide] = stacked ? [left, mb - 0.02, left + 0.28, mb - 0.02, 0.27] : [left + 0.575, top, left + 0.575, top - 0.21, 0.285];
+    board(x0, y0 - 0.19, x0 + wide, y0);
+    terminals(x0 + 0.02, x0 + wide - 0.02, y0 - 0.016);
+    this.guard = this.display(x0 + 0.025, y0 - 0.08, 8, 0.0145);
+    this.guardAt = [x0 + 0.06, y0 - 0.08, z];
+    this.keys(x0 + 0.14, y0 - 0.088, 0.036);
+    still.put(P.WhitePlastic, Displays.print('SAFETY PROCESSOR', x0 + 0.085, y0 - 0.15, 0.0085, z + 0.0004));
+    this.lamp('guard', 'OK', x0 + 0.2, y0 - 0.148);
+    this.lamp('guard', 'TRIP', x0 + 0.245, y0 - 0.148);
 
     // The hall board.
-    board(x0, mb, x1, top - 0.21);
-    terminals(x0 + 0.02, x1 - 0.02, mb + 0.016);
+    board(hx, hy - 0.19, hx + wide, hy);
+    terminals(hx + 0.02, hx + wide - 0.02, hy - 0.174);
     // With more than so many buttons, those for up go over those for down.
     const many = boards.Hall.inputs.length > 8, up = (name) => /U|^FS$/.test(name);
     const rows = (names) => (many ? [names.filter(up), names.filter((name) => !up(name))] : [names]);
-    this.hallAt = [(x0 + x1) / 2, top - (many ? 0.218 : 0.23), z];
-    for (const [kind, names, y] of [['in', boards.Hall.inputs, many ? 0.236 : 0.245], ['out', boards.Hall.outputs, many ? 0.306 : 0.3]])
-      rows(names).forEach((row, j) => row.forEach((name, k) => this.lamp(kind, name, x0 + 0.025 + ((x1 - x0 - 0.05) / (row.length - 1)) * k, top - y - 0.034 * j)));
+    this.hallAt = [hx + wide / 2, hy - (many ? 0.008 : 0.02), z];
+    for (const [kind, names, y] of [['in', boards.Hall.inputs, many ? 0.026 : 0.035], ['out', boards.Hall.outputs, many ? 0.096 : 0.09]])
+      rows(names).forEach((row, j) => row.forEach((name, k) => this.lamp(kind, name, hx + 0.025 + ((wide - 0.05) / (row.length - 1)) * k, hy - y - 0.034 * j)));
     // The cable between them.
-    still.put(P.GrayPaint, box(mr - 0.004, top - 0.245, z + 0.002, x0 + 0.004, top - 0.225, z + 0.004, 0.0006));
+    if (stacked) still.put(P.GrayPaint, box(left + 0.12, mb - 0.024, z + 0.002, left + 0.14, mb + 0.004, z + 0.004, 0.0006));
+    else still.put(P.GrayPaint, box(mr - 0.004, top - 0.245, z + 0.002, x0 + 0.004, top - 0.225, z + 0.004, 0.0006));
   }
 
   // A liquid crystal of two lines, its lit pane and its bezel.
@@ -124,9 +126,11 @@ class ComputerBoards {
 class DriveBox {
   static Wide = 0.36;
   static High = 0.74;
+  static Says = ['DIGITAL DC DRIVE', 'SCR, SIX PULSE, REGENERATIVE'];
+  static Terminals = ['L1', 'L2', 'L3', 'A1', 'A2'];
 
   constructor(root, face, x, top) {
-    const { box, disc } = Shapes, P = Hoistway.Paint, still = new Part(root), { Wide, High } = DriveBox, x1 = x + Wide, foot = top - High, f = face + 0.16, middle = x + Wide / 2;
+    const { box, disc } = Shapes, P = Hoistway.Paint, still = new Part(root), { Wide, High, Says: [says, how], Terminals } = this.constructor, pitch = 0.3 / Terminals.length, x1 = x + Wide, foot = top - High, f = face + 0.16, middle = x + Wide / 2;
     this.fine = new Part(root);
     this.at = [middle, top, f];
     this.middle = [middle, (top + foot) / 2, f];
@@ -136,7 +140,7 @@ class DriveBox {
     for (let y = foot + 0.02; y < top - 0.02; y += 0.0125) still.put(P.Bright, box(x - 0.006, y, face + 0.012, x1 + 0.006, y + 0.0035, face + 0.08, 0.0006));
     still.put(P.DriveCover, box(x + 0.018, foot + 0.13, face + 0.09, x1 - 0.018, top - 0.02, f, 0.006));
     for (let k = 0; k < 9; ++k) still.put(P.BlackSteel, box(x + 0.06, top - 0.055 - 0.011 * k, f - 0.001, x1 - 0.06, top - 0.05 - 0.011 * k, f + 0.0006, 0.0004));
-    still.put(P.DialInk, Displays.print('DIGITAL DC DRIVE', middle, top - 0.18, 0.017, f + 0.0006), Displays.print('SCR, SIX PULSE, REGENERATIVE', middle, top - 0.205, 0.0095, f + 0.0006));
+    still.put(P.DialInk, Displays.print(says, middle, top - 0.18, 0.017, f + 0.0006), Displays.print(how, middle, top - 0.205, 0.0095, f + 0.0006));
 
     // The keypad: six lit figures, lamps that tell a number from what is in it,
     // and its buttons.
@@ -154,9 +158,9 @@ class DriveBox {
     });
 
     // Where the phases come in and the motor's leads go out, and its cables.
-    ['L1', 'L2', 'L3', 'A1', 'A2'].forEach((name, k) => {
-      const tx = x + 0.06 + 0.06 * k;
-      still.put(P.Phenolic, box(tx - 0.024, foot + 0.05, face + 0.09, tx + 0.024, foot + 0.11, face + 0.11, 0.002)).put(P.Copper, box(tx - 0.012, foot + 0.056, face + 0.11, tx + 0.012, foot + 0.09, face + 0.116, 0.001));
+    Terminals.forEach((name, k) => {
+      const tx = x + 0.03 + pitch * (k + 0.5), half = 0.4 * pitch;
+      still.put(P.Phenolic, box(tx - half, foot + 0.05, face + 0.09, tx + half, foot + 0.11, face + 0.11, 0.002)).put(P.Copper, box(tx - 0.012, foot + 0.056, face + 0.11, tx + 0.012, foot + 0.09, face + 0.116, 0.001));
       still.put(P.Zinc, disc(0.0075, face + 0.116, face + 0.123, { segments: 6 }).move(tx, foot + 0.074)).put(P.WhitePlastic, Displays.print(name, tx, foot + 0.101, 0.01, face + 0.1104));
       still.put(k < 3 ? P.Insulator : P.StopRed, Shapes.tube([[tx, foot + 0.06, face + 0.115], [tx, foot + 0.01, face + 0.115], [tx, foot - 0.05, face + 0.05], [tx, foot - 0.07, face + 0.012]], 0.0075, 10));
     });
@@ -176,8 +180,14 @@ class DriveBox {
   labels({ drive }) {
     const [x, y, z] = this.keypadAt, foot = this.at[1] - DriveBox.High;
     return [
-      { text: drive.fault ? `SCR drive: ${drive.fault.toLowerCase()}` : 'SCR drive', at: [x + 0.1, this.at[1] - 0.12, z], tone: drive.fault ? 'open' : undefined }, { text: 'drive’s keypad', at: [x + 0.06, y - 0.07, z] },
+      { text: drive.fault ? `${drive.constructor.Title}: ${drive.fault.toLowerCase()}` : drive.constructor.Title, at: [x + 0.1, this.at[1] - 0.12, z], tone: drive.fault ? 'open' : undefined }, { text: 'drive’s keypad', at: [x + 0.06, y - 0.07, z] },
       { text: 'three phases in', at: [x - 0.12, foot + 0.07, z - 0.04] }, { text: 'to the motor', at: [x + 0.12, foot + 0.07, z - 0.04] }, { text: 'heat sink', at: [x - 0.18, y - 0.1, z - 0.1] },
     ];
   }
+}
+
+// The one for a motor with permanent magnets.
+class InverterBox extends DriveBox {
+  static Says = ['DIGITAL AC DRIVE', 'IGBT, WITH DYNAMIC BRAKING'];
+  static Terminals = ['L1', 'L2', 'L3', 'U', 'V', 'W'];
 }

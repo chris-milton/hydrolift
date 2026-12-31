@@ -13,7 +13,8 @@ class Noises {
   // unheard, and what changed meanwhile is let go by.
   static Lapse = 0.25;
   static Decide = 0.12;  // for the relays to settle whether it stops
-  static Strokes = 0.55;  // between the two for down
+  static Strokes = 0.5;  // between the two for down
+  static Passing = 0.32;  // how long the buzzer sounds at each floor
 
   constructor(lift) {
     this.lift = lift;
@@ -69,29 +70,30 @@ class Noises {
     });
   }
 
-  // The hall lantern's gong, one stroke for up and two for down, and one where
-  // the car has stopped with nowhere to go on to; the chime in the car as its
-  // indicator changes, the floor it stops at too; and the car's buzzer.
+  // The hall lantern's chime, once for up and twice for down, and once where the
+  // car has stopped with nowhere to go on to; and the car's one buzzer, for a
+  // moment as its indicator changes, at the floor it stops at too, and on and on
+  // while the doors nudge or the car is recalled.
   hearSignals() {
-    const { lift } = this, c = lift.contacts, { time } = this, { Decide, Strokes } = Noises;
+    const { lift } = this, c = lift.contacts, { time } = this, { Decide, Strokes, Passing } = Noises;
     const serving = !c.IN && !c.AC && !c.FS && !c.LO && !c.BL;
-    const gong = (strokes) => { this.stopping = false; for (let k = 0; k < strokes; ++k) this.due.push([time + k * Strokes, () => this.strike('gong', 'landing')]); };
+    const chime = (strokes) => { this.stopping = false; for (let k = 0; k < strokes; ++k) this.due.push([time + k * Strokes, () => this.strike(strokes > 1 ? 'chimes' : 'chime', 'landing')]); };
     const up = this.began('HU', c.HU), down = this.began('HD', c.HD);
-    if (this.fresh) this.stopping = false;
+    if (this.fresh) { this.stopping = false; this.passing = 0; }
     if (this.began('ST', c.ST) && c.RN) this.stopping = true;
-    if (serving && up) gong(1);
-    if (serving && down) gong(2);
-    if (this.began('DO', c.DO) && this.stopping) this.due.push([time + Decide, () => { if (serving && this.stopping) gong(1); }]);
+    if (serving && up) chime(1);
+    if (serving && down) chime(2);
+    if (this.began('DO', c.DO) && this.stopping) this.due.push([time + Decide, () => { if (serving && this.stopping) chime(1); }]);
 
     const at = lift.floors.findIndex((_, i) => lift.indicated(i));
-    if (at >= 0 && at !== this.last('floor', at) && c.RN) this.strike('chime', 'car');
+    if (at >= 0 && at !== this.last('floor', at) && c.RN) this.passing = time + Passing;
 
     // Those whose time has come. One may set others.
     for (let next; (next = this.due.findIndex(([when]) => when <= time)) >= 0;) this.due.splice(next, 1)[0][1]();
 
     const nudging = lift.controller.live && c.NT && !c.CL && !c.DO;
     const recalled = c.FS && !c.F2 && !(c['1F'] && c.LV);
-    this.hum('buzzer', nudging || recalled ? 1 : 0);
+    this.hum('buzzer', nudging || recalled || (time < this.passing && lift.controller.live) ? 1 : 0);
   }
 
   // The operator's motor, the panels on their tracks, the lock, the gate switch
@@ -135,18 +137,19 @@ class Noises {
   }
 
   hearMachine() {}
-  static of(lift) { return lift instanceof TwoSpeedLift ? new TwoSpeedNoises(lift) : lift instanceof TractionComputerLift ? new DriveNoises(lift) : lift instanceof TractionLift ? new TractionNoises(lift) : new HydraulicNoises(lift); }
+  static of(lift) { return lift instanceof TwoSpeedLift ? new TwoSpeedNoises(lift) : lift instanceof MrlLift ? new GearlessNoises(lift) : lift instanceof TractionComputerLift ? new DriveNoises(lift) : lift instanceof TractionLift ? new TractionNoises(lift) : new HydraulicNoises(lift); }
 }
 
 class HydraulicNoises extends Noises {
   hearMachine(y) {
     const { Psi, Gpm, Fpm, Area, Belting } = Hydraulics, Synchronous = 60 * Math.PI, turn = 2 * Math.PI;
     const run = y.motor / Synchronous, pumping = Math.min(1.1, y.shaft / (Synchronous * Belting));
-    // The motor, then the pump, whose screws whine the harder it is pushed.
+    // The motor, then the pump, whose screws whine the harder it is pushed: two
+    // strokes to a turn.
     this.hum('unitHum', this.slipping(y.motor, Synchronous, y.current > 0) * Math.min(1, 0.3 + 0.13 * (y.current / y.unit.current)));
     this.hum('motor', run * run, y.motor / turn);
     this.hum('fan', run * run, 250 + 450 * run);
-    this.hum('pump', pumping * (0.25 + (0.75 * y.pump) / (300 * Psi)), (3 * y.shaft) / turn);
+    this.hum('pump', pumping * (0.25 + (0.75 * y.pump) / (300 * Psi)), (2 * y.shaft) / turn);
     // Oil throttled through the bypass and over the relief, or let down through
     // the valve, and any that gets out.
     const spent = (flow, pressure) => Math.sqrt(Math.max(0, flow * pressure) / (100 * Gpm * 200 * Psi));
@@ -180,27 +183,34 @@ class TractionNoises extends Noises {
   }
 
   hearMachine(y) {
-    const { SheaveRadius } = Traction, { ratio: Ratio, current: RatedCurrent } = y.make, turn = 2 * Math.PI;
+    const { ratio: Ratio, sheave: SheaveRadius } = y.make;
     this.hearSupply(y);
-    // The hoist motor, by how fast it turns and what it draws, and its worm.
-    const turns = Math.abs(y.worm) / turn, quick = Math.min(1, turns / 12);
-    this.hum('armature', quick * Math.min(1, 0.25 + 0.6 * Math.abs(y.current / RatedCurrent)), 60 + 26 * turns);
-    this.hum('gears', quick, this.threads * turns);
+    this.hearMotor(y);
     this.hum('ropes', y.sliding ? Math.min(1, Math.abs(y.ropeV - (y.worm / Ratio) * SheaveRadius) / 0.3) : 0);
     this.hum('governor', y.jaws ? 0 : Math.min(1, Math.abs(y.v) / 1.5), 30 + 60 * Math.abs(y.v));
     const speed = Math.abs(this.last('speed', y.v)), counter = Math.abs(this.last('counter', y.counterV));
     this.hum('wedges', y.wedges * Math.min(1, Math.abs(y.v) / 0.8), 1500 + 700 * Math.min(1, Math.abs(y.v)));
 
-    // The brake's shoes off its drum, and back on it.
-    const was = this.last('shoes', y.shoes);
-    if (was < 0.95 && y.shoes >= 0.95) this.strike('lift', 'brake');
-    if (was > 0.05 && y.shoes <= 0.05) this.strike('set', 'brake', 1 - 0.55 * y.adjusted.soft);
+    this.hearBrake(y);
     this.hit('switched', y.governorOpen, 'governor', 'gate', 1);
     this.hit('jaws', y.jaws, 'governor', 'clank', 1);
     this.hit('home', y.wedges > 0, 'safeties', 'bang', speed);
     this.hit('parted', y.settings.ropes, 'machine', 'bang', 1);
     this.hit('carBuffer', y.h < -Traction.Runby, 'pit', 'bang', speed);
     this.hit('counterBuffer', y.w < -y.top - Traction.Runby, 'pit', 'bang', counter);
+  }
+  // The hoist motor, by how fast it turns and what it draws, and its worm.
+  hearMotor({ worm, current, make }) {
+    const turns = Math.abs(worm) / (2 * Math.PI), quick = Math.min(1, turns / 12);
+    this.hum('armature', quick * Math.min(1, 0.25 + 0.6 * Math.abs(current / make.current)), 60 + 26 * turns);
+    this.hum('gears', quick, this.threads * turns);
+  }
+
+  // The brake's shoes off its drum, and back on it.
+  hearBrake({ shoes, adjusted }) {
+    const was = this.last('shoes', shoes);
+    if (was < 0.95 && shoes >= 0.95) this.strike('lift', 'brake');
+    if (was > 0.05 && shoes <= 0.05) this.strike('set', 'brake', 1 - 0.55 * adjusted.soft);
   }
 }
 
@@ -225,5 +235,26 @@ class DriveNoises extends TractionNoises {
     this.hum('pulses', pulsing);
     this.hum('choke', pulsing);
     this.hum('driveFan', drive.gating ? 1 : 0);
+  }
+}
+
+// The gearless machine is all but silent: its magnets going by the windings, six pushes to
+// each turn of the field, the whistle of the drive's transistors, as high as they are set
+// to switch, and its fan. The two brakes' plates have only a hair to go, and snap.
+class GearlessNoises extends TractionNoises {
+  hearSupply({ drive }) {
+    this.hum('carrier', drive.gating ? 1 : 0, 1000 * drive.p.carrier);
+    this.hum('driveFan', drive.gating ? 1 : 0);
+  }
+  hearMotor({ drive, worm, current, make }) {
+    const hertz = (Math.abs(worm) * Inverter.Poles) / (4 * Math.PI);
+    this.hum('magnets', Math.min(1, hertz / 8) * Math.min(1.2, 0.3 + 0.7 * Math.abs(current / make.current)) * (drive.gating || current ? 1 : 0), 6 * hertz);
+  }
+  hearBrake({ lifts, adjusted }) {
+    lifts.forEach((lift, k) => {
+      const was = this.last(`brake${k}`, lift), pitch = 1.55 + 0.12 * k;
+      if (was < 0.95 && lift >= 0.95) this.strike('lift', 'brake', 0.4, pitch);
+      if (was > 0.05 && lift <= 0.05) this.strike('set', 'brake', 0.5 - 0.27 * adjusted.soft, pitch);
+    });
   }
 }

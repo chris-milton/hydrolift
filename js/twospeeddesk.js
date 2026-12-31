@@ -8,7 +8,7 @@ class TwoSpeedDesk extends TractionDesk {
   static Options = null;  // it has its own selector
   constructor(kind, stops = Traction.Stops.set) { super(kind, stops, null, new TwoSpeedLift(kind, stops)); }
   get option() { return undefined; }
-  get words() { return ['traction', 'twospeed', this.control]; }
+  get words() { return ['traction', 'twospeed', 'wheel', this.control]; }
 
   get lamps() {
     const c = () => this.c;
@@ -54,18 +54,18 @@ class TwoSpeedDesk extends TractionDesk {
 
   static What = {
     ...TractionDesk.What,
-    full: 'about how fast it lifts a full car, by its gear. It has no other speed, and an empty car goes up a little faster. On a real one this means another gear. The slowdown vanes, the terminal switches and the governor are changed to suit, between runs',
-    poles: 'how many poles the low speed winding is wound with, and so how fast it lands. The more there are the slower that is, and the nearer level the brake stops it, whatever it carries, and the longer the trip takes. On a real one this means another motor. The slowdown vanes and the stopping point are moved to suit, between runs',
+    full: 'about how fast it lifts a full car, by its gear. It has no other speed, and an empty car goes up a little faster. On a real one this means another gear. The notching vanes, the terminal switches and the governor are changed to suit, between runs',
+    poles: 'how many poles the low speed winding is wound with, and so how fast it lands. The more there are the slower that is, and the nearer level the brake stops it, whatever it carries, and the longer the trip takes. On a real one this means another motor. The notching vanes and the stopping point are moved to suit, between runs',
     push: 'what the motor starts through. More takes away from its pull, and none has it start as hard as it can', accel: 'how long before 15T and 16T have cut them out, one after the other, and it has its whole pull',
     drag: 'what the low speed winding is put on through. It holds the car back as a generator then, and less has it do that harder', ease: 'how long before 11T and 12T have cut them out',
-    slow: 'how far before each landing the slowdown vane has 35 put the motor over to its low speed winding', stop: 'how far before the floor the leveling vanes end. The brake is let go there and the car slides in. Moved between runs',
+    slow: 'how far before each landing its notching vane ends, and 35 puts the motor over to its low speed winding', stop: 'how far before the floor the leveling switches come off the landing’s plate. The brake is let go there and the car slides in. The switches are moved between runs',
   };
   get adjusters() {
     const { works } = this.lift, shown = {
       poles: (v) => `${Desk.number(v)}, ${Desk.number(TwoSpeed.landing(works.placed.full, v))} fpm`,
       stop: (v) => `${Desk.number(works.stoppingFor(v) / Traction.Inch, 2)} in.`,
     };
-    return super.adjusters.map((a) => ({ ...a, ...(a.id in shown ? { shown: shown[a.id] } : {}), ...(a.id === 'stop' ? { where: 'brake-adjusters' } : {}) }));
+    return super.adjusters.map((a) => ({ ...a, ...(a.id in shown ? { shown: shown[a.id] } : {}), ...(a.id === 'stop' ? { where: 'brake-adjusters' } : a.id === 'slow' ? { name: 'Notching vanes', title: `Notching vanes: ${TwoSpeedDesk.What.slow}` } : {}) }));
   }
 
   views = this.views.map((view) => (view[0] === 'set' ? ['motor', 'Motor', 'M'] : view));
@@ -77,7 +77,7 @@ class TwoSpeedDesk extends TractionDesk {
       ...notes,
       trip: () => {
         const t = this.trip, whole = t && !t.hand && !t.short && t.reached && t.slipped <= 0.01;
-        if (whole && t.levelAt > this.most.into) return 'It was still quick at the leveling vanes: set the slowdown vanes sooner, or the slowing resistors harder.';
+        if (whole && t.levelAt > this.most.into) return 'It was still quick at the leveling plate: set the notching vanes sooner, or the slowing resistors harder.';
         if (whole && t.loss > 7 * Foot) return 'It stopped hard: loosen the brake’s springs, or have it set softer, and move the stopping point out to suit.';
         if (whole && Math.abs(t.stop) > this.most.off) return `It stopped ${t.stop * t.way > 0 ? 'past the floor: set the stopping point sooner' : 'short of the floor: set the stopping point later'}, or give its slow winding more poles.`;
         if (whole) return 'Its load changes how fast it runs and how far its brake slides it. As it was set it stops within about ⅛ in. of the floor, empty or full, and with a middling load much nearer.';

@@ -76,7 +76,7 @@ const TwoSpeed = (() => {
   const speeds = (full) => { const trip = max(175, 1.4 * full) * Fpm; return { rated: full * Fpm, switchDown: 0.914 * trip, switchUp: 0.933 * trip, trip }; };
 
   return class TwoSpeed extends Traction {
-    static Make = { ratio: Ratio, efficiency: 0.65, inertia: 0.5, brake: 110, winding: 13, overload: Windings.fast.trip, soak: 60, current: Windings.fast.rated, ...speeds(Rated) };
+    static Make = { ...Traction.Make, ratio: Ratio, efficiency: 0.65, inertia: 0.5, brake: 110, winding: 13, overload: Windings.fast.trip, soak: 60, current: Windings.fast.rated, ...speeds(Rated) };
     static Windings = Windings;
     static landing = landing;
     static slowing = slowing;

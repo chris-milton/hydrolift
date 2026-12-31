@@ -211,7 +211,7 @@ class Programmer {
       { text: two('Safety Processor', c.guard.trip || 'OK') },
       ...(drive ? [
         { text: two('Drive', drive.fault || (drive.ready ? 'Ready' : drive.enabled ? 'Starting' : 'OK')) }, { text: two('Drive Volts', drive.out.toFixed(0)) }, { text: two('Drive Amps', drive.amps.toFixed(0)) },
-        { text: two('Motor Field Amps', drive.fieldAmps.toFixed(1)) }, { text: two('Brake', c.io.BLS ? 'Lifted' : 'Set') },
+        { text: drive instanceof Inverter ? two('DC Bus Volts', drive.bus.toFixed(0)) : two('Motor Field Amps', drive.fieldAmps.toFixed(1)) }, { text: two('Brake', c.io.BLS ? 'Lifted' : 'Set') },
       ] : [{ text: two('Motor', { off: 'Off', star: 'Star', delta: 'Delta' }[c.motor]) }, { text: two('Oil Pressure Switch', c.io.LPS ? 'On' : 'Off') }]),
       ...c.relays.map((r) => ({ text: two(`${r.name === 'Δ' ? 'DEL' : r.name} Coil ${r.fed ? 'On ' : 'Off'}`, r.in ? 'In' : 'Out') })),
     ], { read: true });
@@ -290,10 +290,11 @@ class Programmer {
 class Keypad {
   // It tunes itself only if it may: with the car standing, on inspection.
   constructor(drive, may, wake) {
-    this.drive = drive;
+    const { Functions, Displays, Commands } = drive.constructor;
+    Object.assign(this, { drive, Functions, Displays, Commands });
     this.may = may;
     this.wake = wake;
-    this.numbers = [...Object.keys(Drive.Functions), ...Object.keys(Drive.Displays), ...Object.keys(Drive.Commands)].map(Number).sort((a, b) => a - b);
+    this.numbers = [...Object.keys(Functions), ...Object.keys(Displays), ...Object.keys(Commands)].map(Number).sort((a, b) => a - b);
     this.number = 611;
     this.data = true;
     this.at = 0;
@@ -301,9 +302,9 @@ class Keypad {
   }
   // The letters on it, and in words what they are.
   get shown() {
-    const { drive: d, number: n } = this;
+    const { drive: d, number: n, Functions, Displays, Commands } = this;
     if (!d.live) return { text: '', name: '', data: false };
-    const f = Drive.Functions[n], s = Drive.Displays[n], name = f ? f.name : s ? s.name : Drive.Commands[n];
+    const f = Functions[n], s = Displays[n], name = f ? f.name : s ? s.name : Commands[n];
     if (d.fault && !this.data) return { text: d.fault === 'Field Loss' ? 'F 905' : 'FAULT', name: `Drive fault: ${d.fault.toLowerCase()}`, data: true };
     if (!this.data) return { text: String(n), name, data: false };
     if (f) return { text: d.p[f.key].toFixed(f.places), name, unit: f.unit, data: true };
@@ -312,7 +313,7 @@ class Keypad {
     return { text: d.tuning ? 'tESt' : this.said || 'Go', name: d.tuning ? 'Tuning itself' : this.said === 'no' ? 'Only on inspection, with the car stopped' : this.said ? name : `${name}: press ENTER`, data: true };
   }
   press(button) {
-    const { drive: d, number: n, numbers } = this;
+    const { drive: d, number: n, numbers, Functions } = this;
     if (!d.live) return;
     const by = button === 'up' ? 1 : button === 'down' ? -1 : 0;
     if (button === 'reset') d.clear();
@@ -324,9 +325,9 @@ class Keypad {
       else this.data = false;
     } else if (!this.data) {
       this.number = numbers[(numbers.indexOf(n) + by + numbers.length) % numbers.length];
-    } else if (Drive.Functions[n]) {
+    } else if (Functions[n]) {
       // By more at a time, the bigger it is.
-      const { key, places } = Drive.Functions[n], v = Math.abs(d.p[key]), least = 10 ** -places;
+      const { key, places } = Functions[n], v = Math.abs(d.p[key]), least = 10 ** -places;
       d.adjust(n, d.p[key] + by * Math.max(least, 10 ** (Math.floor(Math.log10(Math.max(v, least))) - 1)));
     } else if (n === 800) {
       this.at = Math.min(Math.max(0, d.faults.length - 1), Math.max(0, this.at - by));

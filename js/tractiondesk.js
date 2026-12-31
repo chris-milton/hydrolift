@@ -18,7 +18,7 @@ class TractionDesk extends Desk {
 
   constructor(kind, stops = Traction.Stops.set, selector = 'strip', lift = new TractionLift(kind, stops, selector)) { super(lift); }
   get option() { return this.lift.selector.key; }
-  get words() { return ['traction', 'generator', this.control]; }
+  get words() { return ['traction', 'generator', 'wheel', this.control]; }
   build(kind) { return new TractionBuilding(kind, this.lift); }
 
   get lamps() {
@@ -39,17 +39,17 @@ class TractionDesk extends Desk {
     const { lift } = this, { number, off } = Desk, T = Traction, { Inch, Pound, Fpm, Foot } = T, y = lift.works, trip = () => this.trip, rpm = (v) => `${number((Math.abs(v) * 60) / (2 * Math.PI))} rpm`;
     const floorRun = () => trip() && trip().reached && !trip().short && !trip().hand;
     return {
-      ride: this.rideReadings((1.15 * T.RatedSpeed) / Fpm),
+      ride: this.rideReadings((1.15 * y.make.rated) / Fpm),
       trip: [
         ['Run', () => (trip() ? `${trip().way > 0 ? 'Up' : 'Down'} ${number(trip().gone / T.Pitch, trip().reached ? 0 : 1)} ${trip().gone / T.Pitch > 1.05 || trip().gone / T.Pitch < 0.95 ? 'floors' : 'floor'}, ${number(trip().load / Pound)} lb, ${number(trip().time, 1)} s` : '—')],
-        ['Full speed', () => (trip() ? `${number(trip().top / Fpm)} fpm` : '—'), () => trip()?.top > 1.1 * T.RatedSpeed],
+        ['Full speed', () => (trip() ? `${number(trip().top / Fpm)} fpm` : '—'), () => trip()?.top > 1.1 * y.make.rated],
         ['Hardest starting, slowing', () => (trip() ? `${number(trip().gain / Foot, 1)}, ${number(trip().loss / Foot, 1)} ft/s²` : '—'), () => trip() && Math.max(trip().gain, trip().loss) > 7 * Foot],
         ['Rolled back at the start', () => (trip() ? `${number(trip().back / Inch, 2)} in.` : '—')],
         ['Slowdown', () => (floorRun() && trip().slowAt ? `${number(trip().slowAt / Inch)} in. out` : '—')],
         ['Into leveling at', () => (floorRun() && trip().levelAt !== null ? `${number(trip().levelAt / Fpm)} fpm` : '—'), () => floorRun() && trip().levelAt > 75 * Fpm],
         ['Slid on the brake', () => (trip() ? (trip().slid < 0.3 * Foot ? `${number(trip().slid / Inch, 2)} in.` : Desk.feet(trip().slid)) : '—')],
         ['Stopped', () => (trip()?.reached ? off(trip().stop) : trip() ? 'between floors' : '—'), () => trip() && (!trip().reached || Math.abs(trip().stop) > 0.5 * Inch)],
-        ['Most current', () => (trip() ? `${number(trip().peak)} A` : '—'), () => trip()?.peak > 2.6 * T.RatedCurrent],
+        ['Most current', () => (trip() ? `${number(trip().peak)} A` : '—'), () => trip()?.peak > 2.6 * y.make.current],
         ['Ropes slipped', () => (trip() ? (trip().slipped < 0.002 ? 'no' : Desk.feet(trip().slipped)) : '—'), () => trip()?.slipped > 0.01],
       ],
       drive: [
@@ -57,7 +57,7 @@ class TractionDesk extends Desk {
         ['The set', () => `${rpm(y.set)}, ${number(y.setAmps)} A`],
         ['Exciter', () => `${number(y.exciter)} V`],
         ['Generator’s field', () => (lift.field ? `set for ${number(Math.abs(lift.field) / Fpm)} fpm ${lift.field > 0 ? 'up' : 'down'}` : lift.contacts.U || lift.contacts.D ? 'on' : y.set > 20 ? 'killed by the suicide circuit' : 'off')],
-        ['Loop', () => `${number(y.loopVolts)} V, ${number(y.current)} A`, () => Math.abs(y.current) > 2.6 * T.RatedCurrent],
+        ['Loop', () => `${number(y.loopVolts)} V, ${number(y.current)} A`, () => Math.abs(y.current) > 2.6 * y.make.current],
         ['Hoist motor', () => `${rpm(y.worm)}, field ${number(100 * y.field)}%`],
         ['Overload', () => `${number(Math.min(999, (100 * y.heat) / 1.6))}%`, () => y.heat > 1.1],
         ['Brake', () => `${y.shoes === 0 ? 'set' : y.shoes === 1 ? 'lifted' : 'moving'}, would hold ${number(100 * y.brakeHolds)}% load`, () => y.brakeHolds < 1.25],
@@ -132,13 +132,13 @@ class TractionDesk extends Desk {
     screw: [['selector', 'Selector', ';'], ['carriage', 'Carriage', '\'']],
   };
   views = [
-    ['whole', 'Whole', '0'], ['car', 'Car', '5'], ['doors', 'Operator', '6'], ['top', 'Car top', '7'], ['switches', 'Switches', 'N'], ['landing', 'Landing', '8'], ['pit', 'Pit', '9'], ['safeties', 'Safeties', 'J'],
+    ['whole', 'Whole', '0'], ['car', 'Car', '5'], ['panel', 'Panel', '`'], ['doors', 'Operator', '6'], ['top', 'Car top', '7'], ['switches', 'Switches', 'N'], ['landing', 'Landing', '8'], ['pit', 'Pit', '9'], ['safeties', 'Safeties', 'J'],
     ['machine', 'Machine', 'W'], ['brake', 'Brake', 'Y'], ['governor', 'Governor', 'Q'], ...(TractionDesk.Looks[this.lift.selector.key] || []), ['set', 'MG set', 'M'], ['controller', 'Controller', 'G'],
   ];
   shortcuts = [
     ...this.calling, ...Desk.Running,
     [', .', 'Hold: wind the car down or up on the machine’s handwheel, the brake let off'], ['/', 'Hold: let the brake off by hand'], ['X', 'Part the hoist ropes, or mend them'], ...Desk.Viewing,
-    ['0', 'The whole elevator (or double-click)'], this.looking, ['J, N', 'Look at the car’s safeties, the hoistway switches'], ['W, Y', 'Look at the machine, its brake'], ['Q, ;', 'Look at the governor, the selector'], ...(TractionDesk.Looks[this.lift.selector.key] || []).slice(1).map(([, name, key]) => [key, `Look at the selector’s ${name.toLowerCase()}, close to`]),
+    ['0', 'The whole elevator (or double-click)'], this.looking, ['`', 'Look at the car’s operating panel'], ['J, N', 'Look at the car’s safeties, the hoistway switches'], ['W, Y', 'Look at the machine, its brake'], ['Q, ;', 'Look at the governor, the selector'], ...(TractionDesk.Looks[this.lift.selector.key] || []).slice(1).map(([, name, key]) => [key, `Look at the selector’s ${name.toLowerCase()}, close to`]),
     ['M, G', 'Look at the motor-generator set, the controller'],
   ];
   get keys() {

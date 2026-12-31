@@ -8,18 +8,21 @@ class Sound {
   // The steady noises: where each is, how loud, and what it is made of. A tone
   // has its harmonics' strengths from the first up; a hiss is let through
   // around its pitch, the more narrowly the higher `q`. `at` is the pitch of
-  // one whose pitch does not change.
+  // one whose pitch does not change, and `quick` how long one takes to start and
+  // stop that does so at once.
   static Steady = {
     operator: { place: 'doors', loud: 0.036, tone: [1, 0.3, 0.5, 0.1, 0.18] },
     panels: { place: 'doors', loud: 0.21, q: 0.8 },
     grit: { place: 'landing', loud: 0.2, q: 1.5, at: 2700 },
     ride: { place: 'car', loud: 0.22, q: 0.7 },
-    buzzer: { place: 'car', loud: 0.07, tone: [0.5, 0.35, 0.8, 0.4, 1, 0.5, 0.9, 0.3, 0.6, 0.2, 0.4, 0.15, 0.25], at: 165 },
+    // The buzzer's harmonics are as measured of a real one: 362.5 Hz, with most of
+    // it from its tenth to its seventeenth.
+    buzzer: { place: 'car', loud: 0.1, quick: 0.004, tone: [0.06, 0.04, 0.07, 0.04, 0.12, 0.08, 0.12, 0.24, 0.35, 0.7, 0.3, 0.4, 0.25, 0.25, 0.5, 0.77, 0.56, 0.22, 0.12, 0.03, 0.05, 0.06, 0.15, 0.15, 0.15, 0.09, 0.1, 0.09, 0.08, 0.06, 0.06, 0.03], at: 362.5 },
     // The hydraulic's.
     unitHum: { place: 'unit', loud: 0.1, tone: [1, 0.42, 0.24, 0.1, 0.07, 0.04], at: 120 },
     motor: { place: 'unit', loud: 0.07, tone: [0.5, 1, 0.45, 0.8, 0.3, 0.5, 0.2, 0.3, 0.12, 0.2] },
     fan: { place: 'unit', loud: 0.12, q: 0.7 },
-    pump: { place: 'unit', loud: 0.09, tone: [1, 0.55, 0.6, 0.35, 0.2, 0.22, 0.1, 0.08] },
+    pump: { place: 'unit', loud: 0.1, tone: [1, 0.6, 0.5, 0.35, 0.3, 0.22, 0.1, 0.08] },
     oil: { place: 'valve', loud: 0.24, q: 0.6 },
     valve: { place: 'valve', loud: 0.34, q: 0.6 },
     spray: { place: 'jack', loud: 0.7, q: 0.35, at: 1400 },
@@ -36,6 +39,8 @@ class Sound {
     pulses: { place: 'machine', loud: 0.072, tone: [1, 0.55, 0.4, 0.18, 0.1], at: 360 },
     choke: { place: 'drive', loud: 0.08, tone: [0.5, 0.3, 1, 0.15, 0.1, 0.5], at: 120 },
     driveFan: { place: 'drive', loud: 0.05, q: 0.8, at: 420 },
+    magnets: { place: 'machine', loud: 0.035, tone: [1, 0.3, 0.12, 0.05] },
+    carrier: { place: 'drive', loud: 0.0035, tone: [1] },
     armature: { place: 'machine', loud: 0.05, tone: [1, 0.4, 0.3, 0.12, 0.1] },
     gears: { place: 'machine', loud: 0.1, tone: [0.4, 0.7, 1, 0.8, 0.9, 0.5, 0.6, 0.3, 0.35, 0.2, 0.2, 0.1] },
     ropes: { place: 'machine', loud: 0.3, q: 4, at: 520 },
@@ -59,8 +64,10 @@ class Sound {
     bump: { loud: 0.5, long: 0.3, rings: [[88, 1, 0.04], [172, 0.7, 0.03], [410, 0.3, 0.014]], hiss: [0.35, 0.012, 0.85], again: [] },
     bang: { loud: 1, long: 0.9, rings: [[52, 1, 0.12], [97, 0.9, 0.09], [210, 0.7, 0.07], [470, 0.5, 0.05], [1130, 0.25, 0.03]], hiss: [0.9, 0.04, 0.6], again: [[0.03, 0.5], [0.075, 0.25]] },
     clank: { loud: 0.7, long: 0.8, rings: [[330, 0.6, 0.09], [870, 0.8, 0.11], [1590, 0.6, 0.08], [2740, 0.4, 0.05]], hiss: [0.7, 0.003, 0.2], again: [[0.045, 0.35]] },
-    gong: { loud: 0.42, long: 2.6, rings: [[784, 1, 0.75], [786.2, 0.35, 0.7], [1568, 0.22, 0.4], [2161, 0.3, 0.22], [4234, 0.12, 0.07]], hiss: [0.06, 0.002, 0.2], again: [] },
-    chime: { loud: 0.2, long: 1.2, rings: [[1175, 1, 0.3], [2350, 0.18, 0.15], [3240, 0.16, 0.09]], hiss: [0.05, 0.0015, 0.2], again: [] },
+    // The hall lantern's chime, as measured of a real one: an electronic tone of
+    // 960 Hz, that rings a second and a half for up, and for down is cut short twice.
+    chime: { loud: 0.3, long: 1.46, rings: [[960, 1, 0.39], [1921, 0.03, 0.3]], hiss: [0, 0.001, 0], again: [] },
+    chimes: { loud: 0.3, long: 0.4, rings: [[960, 1, 0.9], [1921, 0.03, 0.9]], hiss: [0, 0.001, 0], again: [] },
   };
   static Lull = 0.4;   // with no word for this long, the steady noises stop
   // How far off a thing is half as loud as close by: at least this, and farther
@@ -203,8 +210,8 @@ class Sound {
     this.near = Sound.Near + Sound.Back * distance;
     const { context: c } = this, now = c.currentTime;
     for (const [name, { loud, pitch }] of Object.entries(steady)) {
-      const v = this.voice(name), { loud: most, at } = Sound.Steady[name], level = most * loud;
-      if (Math.abs(level - v.level) > 1e-4) v.loud.setTargetAtTime((v.level = level), now, 0.03);
+      const v = this.voice(name), { loud: most, at, quick = 0.03 } = Sound.Steady[name], level = most * loud;
+      if (Math.abs(level - v.level) > 1e-4) v.loud.setTargetAtTime((v.level = level), now, quick);
       const hz = at || Math.min(12000, Math.max(10, pitch));
       if (Math.abs(hz - v.hz) > 0.001 * hz) {
         // One that was silent begins at its pitch, and does not slide to it.
@@ -214,7 +221,7 @@ class Sound {
       }
       v.set = true;
     }
-    for (const [name, v] of Object.entries(this.voices)) if (!(name in steady) && v.set) { v.loud.setTargetAtTime((v.level = 0), now, 0.04); v.set = false; }
+    for (const [name, v] of Object.entries(this.voices)) if (!(name in steady) && v.set) { v.loud.setTargetAtTime((v.level = 0), now, Sound.Steady[name].quick || 0.04); v.set = false; }
     // Held open a while longer.
     if (now > this.awake + Sound.Lull / 4) {
       this.awake = now;

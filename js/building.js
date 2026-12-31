@@ -13,7 +13,7 @@ class Building extends Hoistway {
   static Landing = { lower: 1.3, upper: 1.3 + 16 * Hydraulics.Inch };
   // The cam meets the lower ones so far below a landing, and coming down the upper
   // ones so far above it.
-  static cam({ UpSlowdown, DownSlowdown }) { return { foot: Building.Landing.upper - DownSlowdown, top: Building.Landing.lower + UpSlowdown, aside: 0.33 }; }
+  static cam({ UpSlowdown, DownSlowdown }) { return { foot: Building.Landing.upper - DownSlowdown, top: Building.Landing.lower + UpSlowdown, aside: 0.3 }; }
 
   // For this elevator: its hydraulics, its doors, its controller, where its vanes
   // and switches are, and a tape if it has one.

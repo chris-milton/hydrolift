@@ -67,7 +67,7 @@ const TractionLift = (() => {
     // How far from either end each terminal slowdown switch is.
     get slowdowns() { return this.constructor.Terminals.map((part) => max(LastTerminal, part * this.works.slowing)); }
     // How far off level the leveling switches come on, and how near they go off.
-    get level() { return { on: LevelOn, off: LevelOff }; }
+    get level() { return { on: LevelOn, off: LevelOff, reach: LevelReach }; }
 
     // Which way the arrows in the car point: the way it is going, or will go
     // on from the landing it stands at; run by hand, the way it is driven.
@@ -169,7 +169,7 @@ const TractionLift = (() => {
     vaned() {
       const { floors, level } = this, from = this.works.h - floors[this.near];
       // On when the car is off level, and off again nearer than that.
-      const beyond = (was, off) => off < LevelReach && off > (was ? level.off : level.on);
+      const beyond = (was, off) => off < level.reach && off > (was ? level.off : level.on);
       this.below = beyond(this.below, -from);
       this.above = beyond(this.above, from);
       return { doorZone: abs(from) < this.constructor.Marks.DoorZone, zone: abs(from) < LevelReach, inner: abs(from) < Inner, below: this.below, above: this.above };

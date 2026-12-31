@@ -52,7 +52,8 @@ const ScrewSelector = (() => {
     static push = push;
     static Vane = Vane;
     key = 'screw';
-    vanes = true;   // more of them before each landing than the leveling ones
+    // The switches for the vanes it has besides the leveling ones, before each landing.
+    vanes = ['notchUp', 'notchDown', 'slowUp', 'slowDown'];
     homing = 'Homing to reset the selector';
 
     constructor(floors) {
@@ -117,7 +118,7 @@ const ScrewSelector = (() => {
       this.up = up;
       this.down = down;
       return {
-        ...lift.vaned(), notchUp: up && !this.missing, notchDown: down && !this.missing, slowUp: passing(1, slow), slowDown: passing(-1, slow),
+        ...lift.vaned(), notchUp: up && !this.missing, notchDown: down && !this.missing, ...(slow ? { slowUp: passing(1, slow), slowDown: passing(-1, slow) } : {}),
         step: floors.map((_, k) => this.over(k) > Throw), stopped: this.over(round(this.at)) > Stop,
       };
     }

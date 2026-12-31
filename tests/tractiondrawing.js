@@ -10,7 +10,7 @@ const treeTest = (check) => (building, lift, put, when) => {
     const down = !r.floor, where = r.high - (down ? cam.foot : cam.top), made = (h) => { put(h); return building.madeIn(lift.seen, r.name); };
     check(made(where - 0.002) === !down && made(where + 0.002) === down, `${r.title} does not change there, ${when}`);
     for (const [from, to] of lift.works.rope === undefined ? [[-0.22, 0.6], [rise - 0.6, rise + 0.21]] : [[-0.32, 0.6], [rise - 0.6, rise + 0.34]]) for (let h = from; h < to; h += 0.031) check(made(h) === !(building.lean(r, h) < Made), `${r.title} with the car at ${h}, ${when}`);
-    for (const other of rollers) check(other === r || (Math.abs(other.high - r.high) > Room && other.pivot[0] === r.pivot[0] && other.at[2] === r.at[2]), `${r.title} and ${other.title} meet, ${when}`);
+    for (const other of rollers) check(other === r || (Math.abs(other.high - r.high) > Room && other.pivot[0] === r.pivot[0] && other.at[0] === r.at[0] && other.at[2] === r.at[2]), `${r.title} and ${other.title} meet, ${when}`);
     if (r.moves) check(down ? r.high <= r.moves[0] + 1e-9 : r.high >= r.moves[0] - 1e-9, `${r.title} is off the end of its channel, ${when}`);
   }
   return ends.length;
@@ -20,7 +20,7 @@ const treeTest = (check) => (building, lift, put, when) => {
 // is tested, and both elevators' sides of the page.
 function TractionDrawingTests({ test, check }) {
   const tree = treeTest(check);
-  const T = Traction, { Inch } = T, Floors = T.heights(4), Top = Floors[3], { PI } = Math, near = (a, b, within, what) => check(Math.abs(a - b) <= within, `${what}: ${a.toFixed(4)}, not ${b.toFixed(4)}`);
+  const T = Traction, W = TwoSpeed, { Inch } = T, Floors = T.heights(4), Top = Floors[3], { PI } = Math, near = (a, b, within, what) => check(Math.abs(a - b) <= within, `${what}: ${a.toFixed(4)}, not ${b.toFixed(4)}`);
   const eye = [3, 8, 16], P = Hoistway.Paint;
   const every = (part, each, world = Matrix.identity()) => {
     if (!part.visible) return;
@@ -109,7 +109,7 @@ function TractionDrawingTests({ test, check }) {
     near(bounds(building.car, P.GrayPaint).low[1], -T.Bolster, 0.002, 'the plate that meets it');
     put(Top);
     near(bounds(building.counterweight).low[1] - building.bufferTop, T.Runby, 0.035, 'under the counterweight');
-    const { car: b } = building.buffers;
+    const { car: [b] } = building.buffers;
     lift.works.carBuffer = 0.1;
     building.pose(lift, { eye });
     near(b.plunger.local[13], building.bufferTop - 0.1, 1e-9, 'the plunger pressed in');
@@ -190,18 +190,48 @@ function TractionDrawingTests({ test, check }) {
     return `${controller.relays.length}`;
   }).join(', '));
 
-  test('With the two-speed motor, the leveling vanes are drawn as long as its switches find them, wherever the car is to be let go', () => {
-    const { VanePaint } = P, { Marks } = TwoSpeedLift, lift = new TwoSpeedLift(), building = new TractionBuilding(Entrance.center, lift);
-    for (const stop of [1, 0.5, 1.3]) {
+  test('With the two-speed motor, each of its leveling switches is on just where it is drawn on a landing’s one plate, wherever the car is to be let go', () => {
+    const { VanePaint } = P, { Marks } = TwoSpeedLift, lift = new TwoSpeedLift(), building = new TractionBuilding(Entrance.center, lift), { unit, levelSwitches } = building, signals = { up: 'below', zone: 'doorZone', down: 'above', low: 'low', high: 'high' };
+    const plates = Floors.map((floor) => [floor + unit.y - Marks.DoorZone, floor + unit.y + Marks.DoorZone]);
+    // The plates as they are drawn, at each landing one.
+    let drawn = 0;
+    every(building.root, (part, at) => { const s = part.shapes.get(VanePaint); if (s) for (let i = 1; i < s.points.length; i += 3) { const y = Matrix.apply(at, s.points.slice(i - 1, i + 2))[1]; if (plates.some((ends) => ends.some((end) => Math.abs(y - end) < 1e-6))) ++drawn; } });
+    check(drawn >= 8 * Floors.length, 'the plates are not as long as the door zone');
+    let on = 0;
+    for (const stop of [1, W.Adjusters.stop.least, W.Adjusters.stop.most]) for (const poles of [W.Adjusters.poles.least, W.Adjusters.poles.most]) {
       lift.adjust('stop', stop);
-      for (const [name, way, k] of [['below', -1, 0], ['above', 1, 1]]) {
-        // Out from the floor to where its switch comes on.
-        let off = 0;
-        for (lift.below = lift.above = false; off < 0.3; off += 0.0002) { place(building, lift, Floors[1] + way * off); if (lift.seen[name]) break; }
-        const { low, high } = bounds(building.levelEnds[k], VanePaint), end = way > 0 ? low[1] : -high[1], [first] = building.floors;
-        const drawn = way > 0 ? end - first - building.unit.y : end + building.floors.at(-1) + building.unit.y;
-        near(drawn, lift.level.off, 0.002, `the end of the vane ${name}, at ${stop}`);
-        check(off - drawn > 0 && off - drawn < 0.25 * Inch && drawn < Marks.LevelReach, `its switch comes on ${(off / Inch).toFixed(2)} in. off, and the vane ends at ${(drawn / Inch).toFixed(2)}`);
+      lift.adjust('poles', poles);
+      for (const way of [1, -1]) for (let off = -way * 12 * Inch; Math.abs(off) <= 12 * Inch; off += way * 0.0021) {
+        place(building, lift, Floors[1] + off);
+        for (const [name, signal] of Object.entries(signals)) {
+          const y = lift.h + levelSwitches[name].local[13], [low, high] = plates[1], into = Math.min(y - low, high - y);
+          // They come on a little farther from the floor than they go off.
+          if (Math.abs(into) < 0.2 * Inch) continue;
+          check(into > 0 === !!lift.seen[signal], `${name} with the car ${(off / Inch).toFixed(2)} in. off, the stopping point at ${stop} and ${poles} poles`);
+          if (into > 0) ++on;
+        }
+      }
+    }
+    return `${on} times on it`;
+  });
+
+  test('The two-speed elevator has one vane before each landing, each way, that both notches its selector and slows it, drawn where its switches find it', () => {
+    const lift = new TwoSpeedLift('center', 5), building = new TractionBuilding(Entrance.center, lift), last = lift.floors.length - 1;
+    check(building.vanes.length === 2 && building.vanes.every(({ to, strips }) => to.length === last && !strips.length), 'there are more vanes than that');
+    for (const [full, slow] of [[100, 0.85], [150, 1], [175, 1.25]]) {
+      lift.adjust('full', full);
+      lift.adjust('slow', slow);
+      for (let h = 0; h <= lift.top; h += 0.031) {
+        place(building, lift, h);
+        for (const lane of building.vanes) {
+          const [from, to] = building.vaneAt(lane, lift), y = h + building.notching.y, [arm] = lane.arms, drawn = [arm.local[13] - 0.03, arm.local[13] - 0.03 + NotchingSelector.Vane];
+          near(drawn[0], from, 1e-6, 'its lower end');
+          near(drawn[1], to, 1e-6, 'its upper end');
+          const into = Math.max(...lane.to.map((floor) => Math.min(y - floor - from, floor + to - y)));
+          if (Math.abs(into) > 1e-3) check(into > 0 === !!lift.seen[lane.name], `${lane.name} at ${(h / Inch).toFixed(1)} in., set for ${slow} at ${full} fpm`);
+          // Up, its top is where the car slows for the floor; down, its bottom.
+          near(Math.abs((lane.way > 0 ? to : from) - building.notching.y), lift.works.slowdown, 1e-6, 'where it slows');
+        }
       }
     }
   });
@@ -234,7 +264,7 @@ function TractionDrawingTests({ test, check }) {
   });
 
   test('The arrows in the car point the way it goes, and never both ways', () => {
-    const arrows = () => { building.pose(lift, { eye }); const { up, down } = building.lamps; check(!(up.glow && down.glow), 'both are lit'); return (up.glow ? 'U' : '') + (down.glow ? 'D' : ''); };
+    const arrows = () => { building.pose(lift, { eye }); const { up, down } = building.fixtures.sign; check(!(up.visible && down.visible), 'both are lit'); return (up.visible ? 'U' : '') + (down.visible ? 'D' : ''); };
     const seen = (seconds) => { const all = new Set(); for (let t = 0; t < seconds; t += 0.25) { lift.advance(0.25); const a = arrows(); if (Math.abs(lift.works.v) > 1) check(a === (lift.works.v > 0 ? 'U' : 'D'), `${a || 'none'} at ${lift.works.v} m/s`); all.add(a); } return all; };
     lift.reset();
     check(arrows() === '', 'one is lit at rest');
@@ -296,7 +326,7 @@ function TractionDrawingTests({ test, check }) {
     return `as few as ${(100 * least).toFixed(0)}% of ${all.length}`;
   });
 
-  for (const D of [HydraulicDesk, TractionDesk, HydraulicComputerDesk, TractionComputerDesk, TwoSpeedDesk])
+  for (const D of [HydraulicDesk, TractionDesk, HydraulicComputerDesk, TractionComputerDesk, TwoSpeedDesk, MrlDesk])
     test(`The ${D.key} elevator’s side${D.name.includes('Computer') ? ', with a computer,' : ''} of the page says something of everything, and no key does two things`, () => {
       const desk = new D('center'), { lift } = desk, taken = ['backspace', 'r', ' ', 't', 'f', 'a', 'v', 'u', 'z', 'd', '+', '=', '-', '?', 'f1'];
       const read = () => {

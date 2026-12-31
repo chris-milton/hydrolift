@@ -18,12 +18,12 @@ const NoiseTests = ({ test, check }) => {
     return heard;
   };
   const started = (Kind) => { const lift = new Kind(), noises = Noises.of(lift); noises.listen(); return [lift, noises]; };
-  const rings = (heard, which) => heard.filter(({ name }) => name === which).map(({ name, floor }) => `${name} ${floor + 1}`).join(', ');
+  const rings = (heard) => heard.filter(({ name }) => /^chimes?$/.test(name)).map(({ name, floor }) => `${name} ${floor + 1}`).join(', ');
 
   class PieLift extends TractionLift { constructor() { super('center', 4, 'pie'); } }
   class ScrewLift extends TractionLift { constructor() { super('center', 4, 'screw'); } }
-  for (const Kind of [Lift, TractionLift, PieLift, ScrewLift, HydroComputerLift, TractionComputerLift, TwoSpeedLift]) {
-    const traction = new Kind() instanceof TractionLift, which = { PieLift: 'Pie plate', ScrewLift: 'Screw drive', TwoSpeedLift: 'Two-speed AC' }[Kind.name] || `${traction ? 'Traction' : 'Hydraulic'}${Kind.name.includes('Computer') ? ' computer' : ''}`, top = traction ? 4 : 3;
+  for (const Kind of [Lift, TractionLift, PieLift, ScrewLift, HydroComputerLift, TractionComputerLift, TwoSpeedLift, MrlLift]) {
+    const traction = new Kind() instanceof TractionLift, which = { PieLift: 'Pie plate', ScrewLift: 'Screw drive', TwoSpeedLift: 'Two-speed AC', MrlLift: 'MRL' }[Kind.name] || `${traction ? 'Traction' : 'Hydraulic'}${Kind.name.includes('Computer') ? ' computer' : ''}`, top = traction ? 4 : 3;
 
     test(`${which}: every relay is heard each time it pulls in, and nothing before it is called`, () => {
       const [lift, noises] = started(Kind);
@@ -37,22 +37,26 @@ const NoiseTests = ({ test, check }) => {
       return `${pulled} pulled in`;
     });
 
-    test(`${which}: the gong rings once for up, twice for down, once with nowhere to go`, () => {
-      const [lift, noises] = started(Kind), gongs = (...calls) => rings(run(lift, noises, 60, calls), 'gong');
-      const up = gongs([0, 'car2'], [1, `car${top}`]), down = gongs([0, 'hall2D'], [0.5, 'car1']);
-      check(up === `gong 2, gong ${top}`, `going up: ${up}`);
-      check(down === 'gong 2, gong 2, gong 1', `going down: ${down}`);
+    test(`${which}: the lantern chimes once for up, twice for down, once with nowhere to go`, () => {
+      const [lift, noises] = started(Kind), chimes = (...calls) => rings(run(lift, noises, 60, calls));
+      const up = chimes([0, 'car2'], [1, `car${top}`]), down = chimes([0, 'hall2D'], [0.5, 'car1']);
+      check(up === `chime 2, chime ${top}`, `going up: ${up}`);
+      check(down === 'chimes 2, chimes 2, chime 1', `going down: ${down}`);
       return `up ${up}; down ${down}`;
     });
 
-    test(`${which}: the car chimes for every floor it comes to, the last of them too`, () => {
+    test(`${which}: the buzzer sounds a moment for every floor it comes to, the last of them too`, () => {
       const [lift, noises] = started(Kind);
       let at = 1;
       // By one floor and by all of them, each way, and with a stop between.
       for (const [to, ...calls] of [[2, 'car2'], [1, 'car1'], [top, `car${top}`], [1, 'car1'], [top, 'car2', `car${top}`], [top - 1, `car${top - 1}`], [1, 'car1']]) {
         const want = [], from = at;
-        while (at !== to) want.push(`chime ${at += Math.sign(to - at)}`);
-        const heard = rings(run(lift, noises, 40, calls.map((call, k) => [k, call])), 'chime');
+        while (at !== to) want.push(`buzz ${at += Math.sign(to - at)}`);
+        const buzzes = [];
+        let on = false;
+        run(lift, noises, 40, calls.map((call, k) => [k, call]), ({ buzzer }) => { if (buzzer && !on) buzzes.push({ at: lift.floors.findIndex((_, i) => lift.indicated(i)) + 1, long: 0 }); if ((on = !!buzzer)) buzzes[buzzes.length - 1].long += Frame; });
+        check(buzzes.every(({ long }) => long > 0.28 && long < 0.38), `for ${buzzes.map(({ long }) => long.toFixed(2)).join(', ')} s`);
+        const heard = buzzes.map(({ at }) => `buzz ${at}`).join(', ');
         check(heard === want.join(', '), `from ${from} to ${to}: ${heard || 'nothing'}, not ${want.join(', ')}`);
       }
     });
@@ -72,7 +76,7 @@ const NoiseTests = ({ test, check }) => {
     });
 
     test(`${which}: everything heard has a sound and a place, whatever goes wrong`, () => {
-      const names = new Set(), places = new Set(), building = new (traction ? TractionBuilding : Building)(Entrance.all[0], new Kind());
+      const names = new Set(), places = new Set(), building = new (Kind === MrlLift ? MrlBuilding : traction ? TractionBuilding : Building)(Entrance.all[0], new Kind());
       const wrong = traction ? [{ ropes: true }, { wear: 1, grooves: 1 }, { brakeStuck: true, lining: 1 }] : [{ burst: true, rupture: false }, { burst: true }, { tank: 0.3 }, { belts: true }];
       for (const failing of wrong) {
         const [lift, noises] = started(Kind);
@@ -105,7 +109,7 @@ const NoiseTests = ({ test, check }) => {
       if (steady.pump) { least = Math.min(least, steady.pump.pitch); most = Math.max(most, steady.pump.pitch); }
       check(!steady.valve, 'the down valve is heard going up');
     });
-    check(least < 20 && most > 110 && most < 125, `from ${least} to ${most} Hz`);
+    check(least < 20 && most > 73 && most < 84, `from ${least} to ${most} Hz`);
     let valve = 0;
     run(lift, noises, 30, [[0, 'car1']], (steady) => { check(!steady.pump && !steady.unitHum, 'the pump is heard going down'); valve = Math.max(valve, steady.valve?.loud || 0); });
     check(valve > 0.4, `the valve no louder than ${valve}`);

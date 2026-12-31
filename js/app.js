@@ -27,20 +27,21 @@
   const asked = new URLSearchParams(location.search);
   const wanted = (name, from, fallback) => [asked.get(name), kept.get(name)].find((v) => from.includes(v)) || fallback;
 
-  // Each elevator with either kind of controller. The two-speed one has only relays.
-  const Desks = { hydraulic: { relay: HydraulicDesk, computer: HydraulicComputerDesk }, traction: { relay: TractionDesk, computer: TractionComputerDesk }, twospeed: { relay: TwoSpeedDesk } }, desks = {};
+  // Each elevator with either kind of controller. The two-speed one has only relays, and
+  // the one with no machine room only a computer.
+  const Desks = { hydraulic: { relay: HydraulicDesk, computer: HydraulicComputerDesk }, traction: { relay: TractionDesk, computer: TractionComputerDesk }, twospeed: { relay: TwoSpeedDesk }, mrl: { computer: MrlDesk } }, desks = {};
   // How many floors each has, whichever its controller.
-  const Stops = { hydraulic: Hydraulics.Stops, traction: Traction.Stops, twospeed: Traction.Stops }, floors = {};
+  const Stops = { hydraulic: Hydraulics.Stops, traction: Traction.Stops, twospeed: Traction.Stops, mrl: MrlDesk.Stops }, floors = {};
   const mayHave = (name, n) => Number.isInteger(n) && n >= Stops[name].least && n <= Stops[name].most;
   // What else there is to choose of each: its motor's size, or its selector.
   const chosen = {};
-  for (const [name, { relay: { Options } }] of Object.entries(Desks)) if (Options) { const { ask, of } = Options; chosen[name] = [asked.get(ask), kept.get('options', {})?.[name]].find((v) => of.some(([key]) => key === v)) || of[0][0]; }
+  for (const [name, { relay: { Options } = {} }] of Object.entries(Desks)) if (Options) { const { ask, of } = Options; chosen[name] = [asked.get(ask), kept.get('options', {})?.[name]].find((v) => of.some(([key]) => key === v)) || of[0][0]; }
   for (const name of Object.keys(Desks)) floors[name] = [Number(kept.get('floors', {})?.[name]), Stops[name].set].find((n) => mayHave(name, n));
   // The one chosen, its side of the page, and what is drawn of it. The others,
   // once they have been looked at, wait as they were left.
   let desk, lift, places;
   // Relays or a computer, as last asked for: it is kept for the next elevator, though
-  // this one may have only relays.
+  // this one may have only the other.
   let controlled = 'relay';
 
   const show = { labels: kept.get('labels', true), phantom: kept.get('phantom', true), cab: kept.get('cab', true), walls: true, shadows: kept.get('shadows', true) };
@@ -433,7 +434,7 @@
   // first wanted, or wanted with other floors or the like, and has the doors last
   // chosen.
   function choose(name, wants = desk?.control || 'relay', looked = false) {
-    const control = Desks[name][wants] ? wants : 'relay', id = `${name} ${control}`, stops = floors[name], was = desks[id], Side = Desks[name][control], option = Side.Options ? chosen[name] : undefined;
+    const control = Desks[name][wants] ? wants : Object.keys(Desks[name])[0], id = `${name} ${control}`, stops = floors[name], was = desks[id], Side = Desks[name][control], option = Side.Options ? chosen[name] : undefined;
     const fits = was?.stops === stops && was.option === option;
     if (fits && desk === was) return;
     const same = desk?.key === name && desk.stops === stops;

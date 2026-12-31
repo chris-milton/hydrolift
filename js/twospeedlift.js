@@ -1,15 +1,19 @@
 'use strict';
 
 // The traction elevator with the two-speed AC motor. It runs between floors on the fast
-// winding. At its slowdown vane it goes over to the slow one, and creeps on that to
-// where the leveling vane ends, a little short of the floor. There its brake is let go
-// of, and slides it in, the motor holding its speed until the shoes are down. If it is
-// left too far off, or sinks as it is loaded, a second pair of vanes has it brought back.
+// winding. Off the end of the vane before a floor it goes over to the slow one, and
+// creeps on that until its leveling switch is off the landing's plate, a little short of
+// the floor. There its brake is let go of, and slides it in, the motor holding its speed
+// until the shoes are down. If it is left too far off, or sinks as it is loaded, a second
+// pair of switches has it brought back.
+//
+// Each landing has one plate for all of the leveling switches, as long as the door zone.
+// Level, the door zone's switch is at its middle, and the others over and under it, off
+// its ends by as much as the car may be off the floor before they come onto it.
 class TwoSpeedLift extends TractionLift {
-  // The door zone is a little longer, for that, the leveling vanes are cut off as far
-  // out as their ends may be put, and the limits are nearer the landings: from them too
-  // it has the brake alone to stop it short of the final ones.
-  static Marks = { ...TractionLift.Marks, DoorZone: 3.1 * Traction.Inch, Limit: 1.2 * Traction.Inch, LevelEnd: 3 * Traction.Inch, BackOn: 0.5 * Traction.Inch, BackOff: 0.4 * Traction.Inch };
+  // The door zone is a little longer, for that, and the limits are nearer the landings:
+  // from them too it has the brake alone to stop it short of the final ones.
+  static Marks = { ...TractionLift.Marks, DoorZone: 3.1 * Traction.Inch, Limit: 1.2 * Traction.Inch, BackOn: 0.5 * Traction.Inch, BackOff: 0.4 * Traction.Inch };
   static Terminals = [0.88];
   static Farthest = 0.88 * TwoSpeed.slowing(TwoSpeed.Adjusters.full.most, TwoSpeed.landing(TwoSpeed.Adjusters.full.most, TwoSpeed.Adjusters.poles.most));
   static Waking = 1000;
@@ -17,8 +21,10 @@ class TwoSpeedLift extends TractionLift {
 
   constructor(kind = 'center', stops = Traction.Stops.set) { super(kind, stops, NotchingSelector, new TwoSpeed(stops), new TwoSpeedController(stops)); }
 
-  // The leveling vanes end where it is to be let go.
-  get level() { const off = this.works.stopping; return { on: off + 0.15 * Traction.Inch, off }; }
+  // The first pair of leveling switches are off the plate's ends by as far from the floor as
+  // it is to be let go.
+  get level() { const off = this.works.stopping; return { on: off + 0.15 * Traction.Inch, off, reach: off + TwoSpeedLift.Plate }; }
+  static Plate = 2 * TwoSpeedLift.Marks.DoorZone;
 
   reset() {
     this.low = this.high = false;
@@ -30,9 +36,9 @@ class TwoSpeedLift extends TractionLift {
     super.clearFaults();
   }
 
-  // The second pair of leveling switches, whose vanes end close to the floor.
+  // The second pair, that are nearly on it with the car level.
   vaned() {
-    const { LevelReach, BackOn, BackOff } = TwoSpeedLift.Marks, from = this.h - this.floors[this.near], beyond = (was, off) => off < LevelReach && off > (was ? BackOff : BackOn);
+    const { Marks: { BackOn, BackOff }, Plate } = TwoSpeedLift, from = this.h - this.floors[this.near], beyond = (was, off) => off < BackOff + Plate && off > (was ? BackOff : BackOn);
     this.low = beyond(this.low, -from);
     this.high = beyond(this.high, from);
     return { ...super.vaned(), low: this.low, high: this.high };

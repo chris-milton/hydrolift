@@ -33,11 +33,16 @@ class TractionRoom {
   static Gear = ['worm gear, 49 teeth', 'worm, two threads'];
 
   constructor(building, behind) {
-    const P = Hoistway.Paint, { box } = Shapes, { root, left, right, back, governor: g } = building, [mx, mz] = building.middle;
-    const F = (this.floor = building.roomFloor), z0 = -0.25 - behind, z1 = -0.078 - behind, high = F + TractionRoom.High;
-    Object.assign(this, { root, mx, mz, z1, x0: left - 0.2, x1: right + this.constructor.Beyond, stops: building.floors.length });
-    const { x0, x1 } = this;
+    const { root, left, right } = building, [mx, mz] = building.middle;
+    this.floor = building.roomFloor;
+    Object.assign(this, { root, mx, mz, z1: -0.078 - behind, x0: left - 0.2, x1: right + this.constructor.Beyond, stops: building.floors.length });
     this.layRopes(building);
+    this.build(building, -0.25 - behind);
+  }
+
+  // From the wall over the landing doors' side, which starts here.
+  build(building, z0) {
+    const P = Hoistway.Paint, { box } = Shapes, { root, left, right, back, governor: g } = building, { mx, mz, x0, x1, z1, floor: F } = this, high = F + TractionRoom.High;
 
     // The floor, open where the ropes, the governor's and the deflector sheave
     // go through it: laid in strips, each broken where a hole is.
@@ -446,13 +451,7 @@ class TractionRoom {
     this.poseMagnet(off);
     this.brakeLamp.glow = y.brakeCurrent;
 
-    const g = this.governorAt, out = Math.min(1.25, (y.v / y.make.trip) ** 2);
-    this.governorWheel.at(...g, -y.governorTurn);
-    for (const { part, px, py } of this.weights) part.at(px, py, 0, -0.42 * out);
-    this.jaw.at(...this.jawAt, y.jaws ? 0 : 0.75);
-    this.governorArm.at(...this.governorArmAt, y.governorOpen ? 0.9 : 0);
-    this.governorLamp.color = y.governorOpen ? [0.9, 0.08, 0.05] : [0.1, 0.8, 0.25];
-    this.governorLamp.glow = 0.8;
+    this.poseGovernor(y);
 
     if (this.boards) {
       this.boards.pose(lift, eye);
@@ -465,6 +464,16 @@ class TractionRoom {
     const { cx, face } = this.cabinet;
     this.rack.pose(controller, eye, [cx, F + 1.2, face]);
     this.disconnect.set(settings.power);
+  }
+
+  poseGovernor(y) {
+    const g = this.governorAt, out = Math.min(1.25, (y.v / y.make.trip) ** 2);
+    this.governorWheel.at(...g, -y.governorTurn);
+    for (const { part, px, py } of this.weights) part.at(px, py, 0, -0.42 * out);
+    this.jaw.at(...this.jawAt, y.jaws ? 0 : 0.75);
+    this.governorArm.at(...this.governorArmAt, y.governorOpen ? 0.9 : 0);
+    this.governorLamp.color = y.governorOpen ? [0.9, 0.08, 0.05] : [0.1, 0.8, 0.25];
+    this.governorLamp.glow = 0.8;
   }
 
   // ---- Names, and the places to look from. ----
@@ -482,7 +491,7 @@ class TractionRoom {
     add(this.constructor.Motor[0], this.machineAt);
     add(lift.works.governorOpen ? 'governor: tripped' : 'governor', [gx, gy + 0.1, gz + 0.02], lift.works.governorOpen ? 'open' : undefined);
     if (this.boards) {
-      add(lift.drive.fault ? `SCR drive: ${lift.drive.fault.toLowerCase()}` : 'SCR drive', this.drive.at, lift.drive.fault ? 'open' : undefined);
+      add(lift.drive.fault ? `${lift.drive.constructor.Title}: ${lift.drive.fault.toLowerCase()}` : lift.drive.constructor.Title, this.drive.at, lift.drive.fault ? 'open' : undefined);
       add('drive’s transformer', this.setMiddle);
       add('encoder', this.encoderAt);
     } else {
@@ -524,7 +533,7 @@ class TractionRoom {
   // How high the selector's ring or carriage is, for the view to go with.
   get selectorLevel() { return (this.selector?.level || 0) * Traction.Inch; }
   setLabels() {
-    if (this.boards) return [{ text: 'drive’s transformer', at: this.setMiddle }];
+    if (this.boards) return this.setMiddle ? [{ text: 'drive’s transformer', at: this.setMiddle }] : [];
     const [x, y, z] = this.setFrom;
     return [{ text: 'AC motor, 30 hp', at: [x + 0.2, y + 0.18, z + 0.03] }, { text: 'coupling', at: [x + 0.567, y + 0.06, z + 0.04] }, { text: 'DC generator', at: [x + 0.8, y + 0.19, z + 0.03] }, { text: 'generator’s commutator', at: [x + 1.13, y, z + 0.11] }, { text: 'exciter', at: [x + 1.31, y + 0.09, z + 0.04] }];
   }

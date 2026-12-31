@@ -11,17 +11,18 @@ function FloorTests({ test, check }) {
   };
   const Every = [
     ['Hydraulic', Lift, HydraulicDesk, Hydraulics], ['Hydraulic computer', HydroComputerLift, HydraulicComputerDesk, Hydraulics],
-    ['Traction', TractionLift, TractionDesk, Traction], ['Traction computer', TractionComputerLift, TractionComputerDesk, Traction], ['Two-speed AC', TwoSpeedLift, TwoSpeedDesk, Traction],
+    ['Traction', TractionLift, TractionDesk, Traction], ['Traction computer', TractionComputerLift, TractionComputerDesk, Traction], ['Two-speed AC', TwoSpeedLift, TwoSpeedDesk, Traction], ['MRL', MrlLift, MrlDesk, MrlDesk],
     ...[['Pie plate', 'pie'], ['Screw drive', 'screw']].map(([name, selector]) => [
       name, class extends TractionLift { constructor(kind, stops) { super(kind, stops, selector); } }, class extends TractionDesk { constructor(kind, stops) { super(kind, stops, selector); } }, Traction,
     ]),
   ];
   const near = 0.5 * Inch;  // how near a floor each stops
-  const until = (lift, what, so, most = 90) => {
+  const until = (lift, what, so, most = 90, each = () => {}) => {
     const from = lift.works.time;
     while (!so(lift)) {
       check(lift.works.time - from < most, `waited ${most} s for ${what}: ${lift.status[0]} at ${lift.h.toFixed(2)} m`);
       lift.advance(0.05);
+      each();
     }
   };
   const open = (floor) => (l) => l.near === floor && l.control.state === 'open' && Math.abs(l.v) < 0.002;
@@ -32,18 +33,28 @@ function FloorTests({ test, check }) {
       const which = `${name}, ${n} floors`, last = n - 1;
 
       test(`${which}: it answers every call in turn, level at every floor, and its lanterns and indicator say so`, () => {
-        const lift = new Kind('center', n), building = new Side('center', n).build(Entrance.center), pose = () => building.pose(lift, { eye });
+        const lift = new Kind('center', n), building = new Side('center', n).build(Entrance.center), pose = () => building.pose(lift, { eye }), said = ({ up, down }) => (up.glow ? 'U' : '') + (down.glow ? 'D' : '');
         check(lift.floors.length === n && building.scenes.length === n && Object.keys(lift.callRelays).length === 3 * n - 2, 'not so many floors');
         lift.advance(0.2);
-        let most = 0;
+        let most = 0, looked = 0;
+        // On its way the arrows by both indicators say which that is.
+        const arrows = () => {
+          if (Math.abs(lift.v) < 0.3 || ++looked % 10) return;
+          pose();
+          check(!said(building.riding), 'the lantern in the car is lit on its way');
+          for (const { up, down } of [building.fixtures.sign, building.main.sign]) check(up.visible === lift.v > 0 && down.visible === lift.v < 0, `going ${lift.v > 0 ? 'up' : 'down'}, the arrows are ${up.visible ? 'up' : ''}${down.visible ? 'down' : ''}`);
+        };
         const stop = (floor, way) => {
-          until(lift, `floor ${floor + 1}`, open(floor));
+          until(lift, `floor ${floor + 1}`, open(floor), 90, arrows);
           most = Math.max(most, Math.abs(lift.h - lift.floors[floor]));
           check(lift.indicated(floor), `the indicator is not at ${floor + 1}`);
           pose();
-          const figures = Object.keys(building.signs).filter((sign) => sign.startsWith('floor') && building.signs[sign].visible && building.lamps[sign].glow > 0);
-          check(figures.join() === `floor${floor + 1}`, `${figures.join() || 'nothing'} shown at floor ${floor + 1}`);
-          const lit = building.lanterns.map(({ up, down }) => (up.glow ? 'U' : '') + (down.glow ? 'D' : ''));
+          for (const { floors } of [building.fixtures.sign, building.main.sign]) {
+            const figures = floors.flatMap((part, k) => (part.visible ? [k + 1] : []));
+            check(figures.join() === `${floor + 1}`, `${figures.join() || 'nothing'} shown at floor ${floor + 1}`);
+          }
+          const lit = building.lanterns.map(said);
+          check(said(building.riding) === lit[floor], `the lantern in the car says ${said(building.riding) || 'nothing'}, the landing’s ${lit[floor] || 'nothing'}, at floor ${floor + 1}`);
           if (way) check(lit[floor] === way && lit.every((l, k) => k === floor || !l), `lanterns ${lit.join('/')} for ${way} at floor ${floor + 1}`);
         };
         // Up by the calls at the landings, but for the last, and down by those.
@@ -67,6 +78,9 @@ function FloorTests({ test, check }) {
         until(lift, 'it to be on its way', (l) => l.h > l.floors[last] / 2 + 0.6);
         lift.set('power', false);
         lift.advance(3);
+        const dark = new Side('center', n).build(Entrance.center);
+        dark.pose(lift, { eye });
+        for (const { up, down, floors } of [dark.fixtures.sign, dark.main.sign]) check(![up, down, ...floors].some(({ visible }) => visible), 'something is lit with the supply lost');
         lift.set('power', true);
         lift.advance(2);
         // Any floor it is sent to then is the one it goes to.
@@ -128,7 +142,7 @@ function FloorTests({ test, check }) {
 
   test('Every computer elevator with most floors is put right after a sensor or a magnet is lost', () => {
     const told = [];
-    for (const [Kind, n] of [[HydroComputerLift, 4], [TractionComputerLift, 8]])
+    for (const [Kind, n] of [[HydroComputerLift, 4], [TractionComputerLift, 8], [MrlLift, 8]])
       for (const [setting, value] of [...Object.keys(new Kind('center', n).tape.sensors).filter((name) => name.startsWith('BP')).map((name) => ['dead', name]), ['gone', String(n - 2)]]) {
         const lift = new Kind('center', n);
         lift.set(setting, value);

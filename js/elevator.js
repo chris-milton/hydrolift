@@ -135,19 +135,25 @@ const Elevator = (() => {
     hold(name, on) {
       if (!!this.held[name] === on) return;
       this.held[name] = on;
-      if (/^(key|pry)\d$/.test(name)) this.hands();
+      if (/^((key|pry)\d|push)$/.test(name)) this.hands();
       this.wake();
     }
     on(name) { return !!this.held[name] || this.pressed[name] > 0; }
     // Whether the lamp in a button is lit: while the button is in, and a call's
     // from then until the call is answered. None is without power.
     lit(name) { return !!this.controller.live && (this.on(name) || !!this.contacts[this.callRelays[name]]); }
+    // What the lantern that rides with the car shows: which way it will go on, by the
+    // same relays that light the landing's, through the car door's contact, which is made
+    // only while that is shut.
+    get riding() { const { HU, HD, CG } = this.contacts, on = !!this.controller.live && !CG; return { up: on && !!HU, down: on && !!HD }; }
     // What the car's floor indicator shows: whichever floor's relay is in, right or
     // not, and nothing while none is.
     indicated(floor) { return this.contacts[`${floor + 1}F`]; }
     release() { for (const name of Object.keys(this.held)) this.hold(name, false); }
-    // The hands on the hoistway doors, at whichever mechanism has the landing.
+    // The hands on the hoistway doors, at whichever mechanism has the landing, and on
+    // the car's.
     hands() {
+      this.car.push = !!this.held.push;
       this.floors.forEach((_, i) => {
         const m = this.at(i), access = this.settings.mode === `access${i + 1}` && this.accessHeld;
         m.key = !!this.held[`key${i + 1}`];

@@ -13,6 +13,7 @@ const DoorTests = ({ test, check }) => {
     'Screw drive': (kind) => new TractionLift(kind, 4, 'screw'),
     'Traction computer': (kind) => new TractionComputerLift(kind, 4),
     'Two-speed AC': (kind) => new TwoSpeedLift(kind, 4),
+    'MRL': (kind) => new MrlLift(kind, 4),
   };
   const Doors = ['center', 'single', 'two'], Called = { center: 'center-opening', single: 'single-slide', two: 'two-speed' }, Inch = 0.0254;
   const fitted = (which, kind, name) => {
@@ -149,6 +150,47 @@ const DoorTests = ({ test, check }) => {
     });
   }
 
+  for (const which of ['Hydraulic', 'Traction', 'Traction computer']) for (const [name, fit] of Object.entries({ 'the LWZ-2': ['gal', 'movfr', 'gal'], ...Fits })) {
+    test(`${which} with ${name}: pushed from inside with no power, ${name === 'the MONXT' ? 'the car door is locked everywhere' : `the car door opens at a landing and takes the hoistway door along, and between floors ${name === 'the E5A' ? 'opens by itself' : 'is locked'}`}`, () => {
+      const said = [];
+      for (const kind of Doors) {
+        const lift = Lifts[which](kind), far = Lifts[which](kind), { travel } = lift.car.entrance, wide = () => `${kind}: car ${(lift.car.car[0] / Inch).toFixed(1)} in., hoistway ${(lift.car.hatch[0] / Inch).toFixed(1)} of ${(travel / Inch).toFixed(1)}`;
+        lift.fit(kind, ...fit);
+        lift.advance(0.3);
+        // With power, and nothing told it, the operator holds the door.
+        lift.hold('push', true);
+        lift.advance(3);
+        check(lift.car.car[0] < 0.5 * Inch, `with power, ${wide()}`);
+        lift.hold('push', false);
+        // The hydraulic's battery would open the doors by itself.
+        for (const l of [lift, far]) if (which === 'Hydraulic') l.set('battery', false);
+        lift.set('power', false);
+        lift.hold('push', true);
+        lift.advance(8);
+        if (name === 'the MONXT') check(lift.car.car[0] < 0.5 * Inch && lift.car.gateSwitch, `at the landing, ${wide()}`);
+        else check(lift.car.car[0] > 0.9 * travel && lift.car.hatch[0] > 0.9 * travel, `at the landing, ${wide()}`);
+
+        // On inspection, stopped halfway up to the second floor.
+        far.fit(kind, ...fit);
+        far.advance(0.3);
+        far.set('mode', 'inspection');
+        far.hold('up', true);
+        until(far, 'it to be between floors', (l) => l.h > 0.45 * l.floors[1]);
+        far.hold('up', false);
+        far.advance(3);
+        far.set('power', false);
+        far.hold('push', true);
+        far.advance(6);
+        const [car, hatch] = [far.car.car[0], far.car.hatch[0]];
+        check(hatch < 0.05 * Inch, `between floors the hoistway door opened ${(hatch / Inch).toFixed(1)} in.`);
+        check(name === 'the E5A' ? car > 0.9 * travel : car < 4 * Inch, `between floors the car door opened ${(car / Inch).toFixed(1)} in.`);
+        said.push(`${kind} ${(car / Inch).toFixed(1)}`);
+        far.hold('push', false);
+      }
+      return `between floors ${said.join(', ')} in.`;
+    });
+  }
+
   test('A car door jammed on its own lock is among the faults, and Clear faults frees it', () => {
     // The landing's door pried open ahead of the clutch, which then finds no
     // rollers, and locks the car door as it would between floors.
@@ -203,10 +245,10 @@ const DoorTests = ({ test, check }) => {
     test(`See-through clears the hoistway doors’ panels and nothing on them, with ${name}`, () => {
       const P = Hoistway.Paint, Clear = [P.Hatch, P.HatchSteel, P.HatchEdge], Solid = [P.DoorPaint, P.Stainless, P.Rubber];
       Clear.forEach((clear, k) => check(clear.phantom && !Solid[k].phantom && clear.color === Solid[k].color, 'they do not look the same with it off'));
-      for (const kind of Entrance.all) for (const Kind of [Lift, TractionComputerLift]) {
+      for (const kind of Entrance.all) for (const Kind of [Lift, TractionComputerLift, MrlLift]) {
         const lift = new Kind(kind.key);
         lift.fit(kind.key, ...fit);
-        const building = Kind === Lift ? new Building(kind, lift) : new TractionBuilding(kind, lift);
+        const building = new (Kind === Lift ? Building : Kind === MrlLift ? MrlBuilding : TractionBuilding)(kind, lift);
         building.pose(lift, { eye: [3, 8, 16] });
         building.scenes.forEach((scene, floor) => {
           check(scene.hatch.length === kind.panels, 'not every panel is there');

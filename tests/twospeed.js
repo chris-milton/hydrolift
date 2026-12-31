@@ -145,12 +145,15 @@ const TwoSpeedTests = ({ test, check }) => {
     const lift = speeding({ load: 1125 });
     lift.controller.force('12T', 'out');
     lift.controller.force('35', 'out');
-    lift.controller.by['4TA'].pick = 3;
+    // Sooner than it is set for, this once.
+    const timer = lift.controller.by['4TA'], { pick } = timer;
+    timer.pick = 3;
     const took = until(lift, '4TA', (l) => l.contacts['4TA'], 10);
     until(lift, '32 and 3 to let go', (l) => !l.contacts['32'] && !l.contacts['3'], 0.2);
     until(lift, 'it to stop', still, 3);
+    timer.pick = pick;
     lift.clearFaults();
-    go(lift, 1, 150);
+    go(lift, 1, 60);
     return `after ${took.toFixed(1)} s`;
   });
 

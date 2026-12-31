@@ -4,7 +4,8 @@
 // trips, what can go wrong, the programmer's tools, the drive, and the drawing
 // of them all.
 function ComputerTests({ test, check }) {
-  const { Inch } = Tape, Fpm = 0.3048 / 60, tree = treeTest(check), Kinds = [HydroComputerLift, TractionComputerLift], named = (Kind) => (Kind === HydroComputerLift ? 'Hydraulic computer' : 'Traction computer');
+  const { Inch } = Tape, Fpm = 0.3048 / 60, tree = treeTest(check), Kinds = [HydroComputerLift, TractionComputerLift, MrlLift], named = (Kind) => ({ HydroComputerLift: 'Hydraulic computer', TractionComputerLift: 'Traction computer', MrlLift: 'MRL' })[Kind.name];
+  const build = (Kind, kind, lift) => new (Kind === HydroComputerLift ? Building : Kind === MrlLift ? MrlBuilding : TractionBuilding)(kind, lift);
   const hang = (lift, h) => { if (lift.works.hang) lift.works.hang(h); else lift.works.h = h; };
   const inches = (v) => `${(v / Inch).toFixed(2)} in.`;
   const start = (Kind, { load = 0, ...settings } = {}) => {
@@ -284,16 +285,16 @@ function ComputerTests({ test, check }) {
     // ---- The drawing. ----
 
     test(`${which}: its tape, its boards and its displays are drawn as they are`, () => {
-      const building = new (Kind === HydroComputerLift ? Building : TractionBuilding)(Entrance.center, new Kind('center')), lift = start(Kind), { taped, room } = building, { boards } = room, eye = [...boards.middle.slice(0, 2), boards.middle[2] + 1];
-      const pose = () => building.pose(lift, { eye }), { boards: wired } = lift.controller;
+      const building = build(Kind, Entrance.center, new Kind('center')), lift = start(Kind), { taped, room } = building, { boards } = room, [bx, by, bz] = boards.middle, out = room.outside || ((at) => at), eye = out([bx, by, bz + 1]);
+      const pose = () => building.pose(lift, { eye, camera: { target: out(boards.middle), eye, distance: 1, aspect: 1.5 } }), { boards: wired } = lift.controller;
       for (const h of [0, 0.4 * Inch, 3 * Inch, -5 * Inch, 1.4, lift.floors[1], lift.floors[1] - 18 * Inch, lift.floors[last]]) {
         hang(lift, h);
         lift.tape.reset();
         lift.seen = lift.switches(0);
         pose();
-        for (const [name, [x, y]] of Object.entries(taped.sensorsAt)) {
+        for (const [name, [, y, z]] of Object.entries(taped.sensorsAt)) {
           // On if a magnet is drawn behind it.
-          const over = taped.magnets.some((part) => [...part.shapes.values()].some(({ points }) => { for (let i = 0; i < points.length; i += 72) { const xs = [], ys = []; for (let k = i; k < i + 72; k += 3) { xs.push(points[k]); ys.push(points[k + 1]); } if (x > Math.min(...xs) && x < Math.max(...xs) && h + y > Math.min(...ys) + 1e-3 && h + y < Math.max(...ys) - 1e-3) return true; } return false; }));
+          const over = taped.magnets.some((part) => [...part.shapes.values()].some(({ points }) => { for (let i = 0; i < points.length; i += 72) { const zs = [], ys = []; for (let k = i; k < i + 72; k += 3) { zs.push(points[k + 2]); ys.push(points[k + 1]); } if (z > Math.min(...zs) && z < Math.max(...zs) && h + y > Math.min(...ys) + 1e-3 && h + y < Math.max(...ys) - 1e-3) return true; } return false; }));
           const at = taped.sensorsAt[name];
           check(at.every(Number.isFinite) && (taped.lamps[name].glow > 0) === over, `${name} at ${inches(h)}: drawn ${over ? 'on' : 'off'} a magnet`);
         }
@@ -324,14 +325,17 @@ function ComputerTests({ test, check }) {
       for (const { text, at } of labels.flat()) check(text && !/undefined/.test(text) && at.every(Number.isFinite), `the label ${text}`);
       for (const { at, wide, high } of Object.values(building.places(lift))) check([...at, wide, high].every(Number.isFinite), 'a place is nowhere');
       for (const { name } of lift.controller.relays) check(room.rack.relays[name], `no relay ${name}`);
-      // The head clears the wall and the rail's blade.
-      check(taped.x - TapeDrawing.Half - 0.02 > building.left && taped.z - 0.01 > building.middle[1] + 0.05, 'the head runs into something');
+      // The head is before the rail, clear of its flange and of the cam past it, its face to
+      // the car, and stays under what the tape hangs from as far up as the car can go.
+      const { rails: [rail], middle: [, mz], face, railTop } = building;
+      check(taped.z + taped.wide < mz - 0.1 && taped.z - taped.wide > face + 0.02 && taped.x > rail && taped.sensorsAt.DZ[0] > taped.x + 0.02, 'the head runs into something');
+      check(lift.floors[last] + (Kind === HydroComputerLift ? 0.21 : 0.34) + taped.up + TapeDrawing.Reach + 0.02 < railTop - 0.085, 'the head runs into the top of the tape');
       return `${labels.flat().length} labels`;
     });
 
     test(`${which}: each terminal switch opens where the car’s cam is drawn to meet it`, () => {
-      const lift = start(Kind), building = new (Kind === HydroComputerLift ? Building : TractionBuilding)(Entrance.center, lift), eye = [3, 8, 16];
-      for (const top of Kind === TractionComputerLift ? [100, 200, 300] : [0]) {
+      const lift = start(Kind), building = build(Kind, Entrance.center, lift), eye = [3, 8, 16];
+      for (const top of { HydroComputerLift: [0], TractionComputerLift: [100, 200, 300], MrlLift: [100, 200] }[Kind.name]) {
         if (top) lift.change('top', top);
         building.pose(lift, { eye });
         tree(building, lift, (h) => { hang(lift, h); lift.seen = lift.switches(0); }, `set for ${top} fpm`);

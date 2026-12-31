@@ -118,7 +118,7 @@ const ComputerLift = (() => {
   class TractionComputerLift extends Computered(TractionLift) {
     // The drive's encoder not read, or one of the three phases that feed it lost.
     static settings() { return { ...super.settings(), encoder: false, phase: false }; }
-    constructor(kind = 'center', stops = Traction.Stops.set) { super(kind, stops, '', new DriveTraction(stops), new TractionComputer(stops)); }
+    constructor(kind = 'center', stops = Traction.Stops.set, works = new DriveTraction(stops), controller = new TractionComputer(stops)) { super(kind, stops, '', works, controller); }
 
     hang() { return new Tape(this.floors); }
     get ends() { const { slow, emergency } = this.controller.ends; return { up: slow, down: slow, emergency }; }
@@ -159,7 +159,7 @@ const ComputerLift = (() => {
       else if (this.overload && y.heat < 0.6) this.overload = false;
       if (c.out.clear) this.drive.clear();
       y.step(dt, { supply: s.power, phases: !s.phase, encoder: !s.encoder, on: k.DON, loop: k.MC, speed: o.speed || 0, gain: o.gain || 0, limp: !!o.limp,
-                   brake: k.BK ? (o.brake || 0) / DriveTraction.BrakeVolts : 0, ...this.byHand(k.BK || k.MC) });
+                   brake: k.BK ? (o.brake || 0) / y.constructor.BrakeVolts : 0, ...this.byHand(k.BK || k.MC) });
       this.board(dt);
       this.stepDoors(dt, s.power);
       this.watch();
@@ -189,6 +189,35 @@ const ComputerLift = (() => {
     get atRest() { return super.atRest && !this.drive.tuning && !this.drive.held; }
   }
 
-  return { Computered, HydroComputerLift, TractionComputerLift };
+  // ---- The one with no machine room. ----
+
+  // Its computer is the traction one's, for a slower car, and brakes that take fewer
+  // volts. The two brakes each have a switch: they are off once both of those say so,
+  // and on once neither does.
+  class MrlComputer extends TractionComputer {
+    static Fastest = 200;
+    static Pick = [10, 110, 90];
+    static Hold = [10, 110, 50];
+    read(i) { return Object.assign(super.read(i), { BLS: this.out.BRK ? i.lifted : i.unset }); }
+  }
+
+  class MrlLift extends TractionComputerLift {
+    // Its load cell is on the ropes, and its rescue from the cabinet by the top landing's
+    // door: the brakes let off from there, for as long as someone holds the lever.
+    constructor(kind = 'center', stops = Traction.Stops.set) { super(kind, stops, new Gearless(stops), new MrlComputer(stops)); }
+
+    switches(dt) { return { ...super.switches(dt), unset: this.works.brakeOff }; }
+    electrical(s) { return [[s.motorPhase, 'motor phase open'], [s.resistor, 'braking resistor open'], [s.cell, 'load cell not connected']]; }
+    // There is no wheel to turn it by.
+    byHand(driven) { return { ...super.byHand(driven), wind: 0 }; }
+
+    get status() {
+      const { works: y, manned } = this;
+      if (manned && y.v && !y.wedges) return [`Brakes off: drifting ${y.v > 0 ? 'up' : 'down'}`, 'busy'];
+      return super.status;
+    }
+  }
+
+  return { Computered, HydroComputerLift, TractionComputerLift, MrlComputer, MrlLift };
 })();
-const { HydroComputerLift, TractionComputerLift } = ComputerLift;
+const { HydroComputerLift, TractionComputerLift, MrlLift } = ComputerLift;

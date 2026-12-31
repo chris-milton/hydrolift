@@ -29,6 +29,7 @@
   NudgingTests({ test, check });
   RelayLogicTests({ test, check });
   TwoSpeedTests({ test, check });
+  MrlTests({ test, check });
 
   const failed = results.filter(({ ok }) => !ok).length;
   document.getElementById('summary').textContent = failed ? `${failed} of ${results.length} failed` : `All ${results.length} passed`;

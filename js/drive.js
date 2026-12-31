@@ -40,7 +40,7 @@ const Drive = (() => {
     53: { key: 'standby', name: 'Standing field', least: 0, most: 100, set: 25, unit: '%', places: 0 },
     85: { key: 'ramp', name: 'Current decay ramp', least: 0.02, most: 1, set: 0.1, unit: 's', places: 2 },
   };
-  const starts = () => Object.fromEntries(Object.values(functions).map(({ key, set }) => [key, set]));
+  const starts = (functions) => Object.fromEntries(Object.values(functions).map(({ key, set }) => [key, set]));
 
   class Drive {
     static Functions = functions;
@@ -57,6 +57,7 @@ const Drive = (() => {
     };
     static Commands = { 800: 'Faults', 994: 'Save the parameters', 997: 'Self-tune' };
     static Line = Line;
+    static Title = 'SCR drive';
     static Limit = 3.2;  // of the motor's rated current, and it shuts off at once
     static Kept = 16;
 
@@ -64,7 +65,7 @@ const Drive = (() => {
 
     // As it came.
     install() {
-      this.p = starts();
+      this.p = starts(this.constructor.Functions);
       this.saved = { ...this.p };
       this.found = { ohms: 0, henries: 0, lag: 0 };
     }
@@ -86,7 +87,7 @@ const Drive = (() => {
     // Changes are used at once, but only those saved are there after its supply
     // has been off.
     adjust(number, value) {
-      const { key, least, most, places } = functions[number], by = 10 ** places;
+      const { key, least, most, places } = this.constructor.Functions[number], by = 10 ** places;
       this.p[key] = clamp(Math.round(value * by) / by, least, most);
     }
     save() { this.saved = { ...this.p }; }
@@ -96,7 +97,7 @@ const Drive = (() => {
       if (this.fault) return;
       this.fault = name;
       this.faults.unshift({ name, time: this.clock });
-      if (this.faults.length > Drive.Kept) this.faults.pop();
+      if (this.faults.length > this.constructor.Kept) this.faults.pop();
       this.idle();
     }
     clear() { this.fault = ''; }

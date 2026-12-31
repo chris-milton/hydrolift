@@ -37,6 +37,9 @@ function DrawingTests({ test, check }) {
           for (const { text, at } of labels) check(text && at.every(Number.isFinite), `the label ${text} is nowhere`);
         check(building.scenes.filter((s) => s.car.visible).length === 1, 'not one car');
       }
+      // The lantern in the car's doorway is all in its jambs, and stands out of them no more than you'd feel.
+      for (const { points: p } of building.riding.part.shapes.values()) for (let i = 0; i < p.length; i += 3)
+        check(p[i + 2] > building.cab.z1 - 0.0805 && p[i + 2] < building.cab.z1 - 0.004 && Math.abs(p[i]) > Entrance.Half - 0.003 && Math.abs(p[i]) < Entrance.Half + 0.018, `the riding lantern sticks out at ${[p[i], p[i + 1], p[i + 2]].map((v) => v.toFixed(3))}`);
       return `${Math.round(points / 1000)} thousand points`;
     });
 
@@ -161,7 +164,7 @@ function DrawingTests({ test, check }) {
       // spring, and never in the vane.
       for (let off = made[0] - 0.1; off < made[1] + 0.1; off += 0.0015) {
         put(floor + off, building, lift);
-        const [x, y] = Matrix.apply(r.arm.local, [0, Lever, 0]), into = Math.min(lift.h + cam.top - y, y - lift.h - cam.foot), lean = building.lean(r, lift.h);
+        const [, y, x] = Matrix.apply(r.arm.local, [0, Lever, 0]), into = Math.min(lift.h + cam.top - y, y - lift.h - cam.foot), lean = building.lean(r, lift.h);
         const gap = face + Math.max(0, Slope / 2 - into) * Steep - Roller - x;
         check(gap > -5e-5 && (lean > Free - 1e-9 || gap < 5e-5) && lean > Pushed - 1e-9, `${r.title}: ${gap} m off the vane, ${off} from the floor`);
       }
@@ -170,14 +173,41 @@ function DrawingTests({ test, check }) {
   });
 
   test('The car’s indicator lights the figure of the floor relay that is in, and no other', () => {
-    const lift = new Lift(), { signs, lamps } = building, { relays } = lift.controller, floors = relays.filter((r) => /^\dF$/.test(r.name));
+    const lift = new Lift(), { lamps, fixtures: { sign }, main } = building, { relays } = lift.controller, floors = relays.filter((r) => /^\dF$/.test(r.name));
     check(floors.length === 3 && new Set(Object.values(lamps)).size === Object.keys(lamps).length, 'not three floors');
     for (const only of [null, ...floors]) {
       for (const r of floors) lift.contacts[r.name] = r === only;
       building.pose(lift, { eye });
-      const shown = [1, 2, 3].filter((k) => signs[`floor${k}`].visible && [...signs[`floor${k}`].shapes.keys()].every((lamp) => lamp.glow > 0));
-      check(shown.join() === (only ? only.name[0] : ''), `${shown.join() || 'nothing'} for ${only ? only.name : 'none'}`);
+      for (const { floors: figures } of [sign, main.sign]) {
+        const shown = [1, 2, 3].filter((k) => figures[k - 1].visible && [...figures[k - 1].shapes.keys()].every((lamp) => lamp.glow > 0));
+        check(shown.join() === (only ? only.name[0] : ''), `${shown.join() || 'nothing'} for ${only ? only.name : 'none'}`);
+      }
     }
+  });
+
+  test('Whatever is on the car’s panel is below the head of its doorway, and none of its buttons lower than 35 in. but the telephone’s', () => {
+    const { where } = building.fixtures, least = 35 * 0.0254 - 0.001;
+    for (const [name, [, y]] of Object.entries(where)) check(y < Entrance.Height - 0.1, `${name} at ${y.toFixed(2)} m`);
+    for (const [name, [, y]] of Object.entries(where)) if (/^car|^door|alarm|stop/.test(name)) check(y > least && y < 48 * 0.0254, `${name} at ${y.toFixed(3)} m`);
+  });
+
+  test('The lantern in the car is lit through its door’s contact: only while that is open, and the way it goes on', () => {
+    const lift = new Lift(), lit = () => { building.pose(lift, { eye }); const { up, down } = building.riding; return (up.glow ? 'U' : '') + (down.glow ? 'D' : ''); };
+    lift.advance(0.5);
+    check(!lit(), 'it is lit at rest');
+    lift.press('hall2U');
+    lift.press('car3');
+    let open = 0, shut = 0;
+    for (let t = 0; t < 40 && !(open && shut > 2 && lift.near === 2); t += 0.05) {
+      lift.advance(0.05);
+      const { CG, HU, HD } = lift.contacts, said = lit();
+      check(said === (CG ? '' : (HU ? 'U' : '') + (HD ? 'D' : '')), `${said || 'nothing'} with the contact ${CG ? 'made' : 'open'}`);
+      if (said) ++open; else if (HU) ++shut;
+    }
+    check(open > 20 && shut, `lit ${open} times, dark ${shut}`);
+    lift.set('power', false);
+    lift.advance(0.2);
+    check(!lit(), 'it is lit with no power');
   });
 
   test('Every button drawn lights with its own call, and no other', () => {
@@ -192,8 +222,8 @@ function DrawingTests({ test, check }) {
       check(lit() === name, `${lit() || 'nothing'} lit for ${name}`);
       lift.hold(name, false);
     }
-    const bright = (c) => 0.21 * c[0] + 0.72 * c[1] + 0.07 * c[2];
-    check(bright(ButtonLit) > 4 * bright(Building.ButtonOff), 'hardly brighter lit than not');
+    // White lenses, lit amber: as red beside their blue as they are not when dark.
+    check(ButtonLit[0] > 8 * ButtonLit[2] && Fixtures.LensOff[0] < Fixtures.LensOff[2], 'hardly different lit than not');
   });
 
   test('An adjuster backed out turns counterclockwise and comes toward whoever turns it', () => {

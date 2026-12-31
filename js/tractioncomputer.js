@@ -100,13 +100,18 @@ class TractionComputer extends Computer {
   static Main = { inputs: ['CS', 'CTS', 'HC', 'SS', 'GS', 'DLT', 'DLM', 'DLB', 'UN', 'DN', 'UT', 'DT', 'UTS', 'DTS', 'INS', 'IU', 'ID', 'ACC', 'AU', 'AD', 'IND', 'GBP', 'LBP', 'BLS', 'DRR', 'OL'], outputs: ['SFC', 'RUN', 'RUNA', 'UP', 'DNR', 'DON', 'BRK', 'MCC'] };
   static CarTop = ['UL', 'DL', 'DZ'];
   static Rate = 0.3048 / 60;
+  // The most its top speed may be set to, and the least, the most and what is set of the
+  // volts that lift the brake and those that hold it.
+  static Fastest = 300;
+  static Pick = [20, 400, 230];
+  static Hold = [20, 400, 160];
   static Off = 3 * Tape.Inch;  // from a floor, without its magnet, and it is not at it
 
   constructor(floors = Traction.Stops.set) {
     const v = Computer.variable, a = 'fpm/s', j = 'fpm/s²';
     super(floors, TractionComputer.Relays, TractionComputer.Contactors, {
       'Car Motion': {
-        top: v('Top Speed', 100, 300, 200, 'fpm', 0, 'How fast it goes between floors'),
+        top: v('Top Speed', 100, new.target.Fastest, 200, 'fpm', 0, 'How fast it goes between floors'),
         accel: v('Acceleration', 50, 300, 92, a, 0, 'How quickly it gets up to speed'),
         decel: v('Decel Rate', 50, 300, 92, a, 0, 'How quickly it slows down'),
         start: v('Soft Start Jerk', 50, 480, 125, j, 0, 'How quickly it starts to speed up'),
@@ -128,8 +133,8 @@ class TractionComputer extends Computer {
         pickDelay: v('Brake Pick Del', 0, 5, 0, 's', 1, 'From the drive being ready to lifting the brake'),
         take: v('Drive Pick Del', 0, 0.5, 0, 's', 2, 'From the brake being lifted to the drive taking the car, which drifts until then'),
         pickTime: v('Brake Pick Time', 0.1, 6, 3, 's', 1, 'How long the brake’s coil gets its picking voltage'),
-        pick: v('Brake Pick Volt', 20, 400, 230, 'V', 0, 'What it takes to lift the shoes'),
-        hold: v('Brake Hold Volt', 20, 400, 160, 'V', 0, 'What it takes to keep them lifted'),
+        pick: v('Brake Pick Volt', ...new.target.Pick, 'V', 0, 'What it takes to lift the shoes'),
+        hold: v('Brake Hold Volt', ...new.target.Hold, 'V', 0, 'What it takes to keep them lifted'),
         dropDelay: v('Brake Drop Del', 0, 5, 0.1, 's', 1, 'From stopping to setting the brake'),
       },
       ...Computer.Groups(floors),
@@ -172,6 +177,7 @@ class TractionComputer extends Computer {
     this.phase = 'idle';     // then start, pick, run, hold, drop
     this.time = 0;           // in that phase
     this.driving = 0;        // the way it is being driven
+    this.want = 0;           // the way it is to go
     this.gait = 'run';       // or level, or hand
     this.target = null;      // where it is to stop, once it knows
     this.next = 0;           // the floor it will come to
@@ -189,6 +195,7 @@ class TractionComputer extends Computer {
     this.target = null;
     this.learning = null;
     if (this.phase === 'run' || this.phase === 'pick' || this.phase === 'start') { this.phase = 'idle'; this.pattern.stop(); this.driving = 0; }
+    this.want = 0;
   }
 
   read(i) { return Object.assign(super.read(i), { BLS: i.lifted, DRR: i.drive.ready, OL: !i.overload, PWR: i.power }); }
@@ -294,6 +301,7 @@ class TractionComputer extends Computer {
     this.leveling = !!want && this.gait === 'level';
     if (this.driving && ((!fit && !this.pattern.v) || (!this.leveling && !may))) { this.halt(); want = 0; }
 
+    this.want = want;
     this.go(dt, io, i, want);
 
     const { phase } = this, live = phase !== 'idle', turning = phase === 'run' || phase === 'pick';

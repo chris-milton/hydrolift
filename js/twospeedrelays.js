@@ -22,9 +22,9 @@
 // contacts of 29, 32, 1 or 2, and 3 or 4. As the car comes onto a notching vane NA has
 // the selector's motor run, by 82U or 82D, until its carriage is at the next floor,
 // and NDS stops it dead. If that floor is wanted 39P finds it so, 39 follows it and 34
-// holds. At the slowdown vane 35 drops. That puts the motor over from 4 to 3, with 4T
+// holds. Off the end of that vane 35 drops. That puts the motor over from 4 to 3, with 4T
 // holding the brake off between them and 11T and 12T cutting out the slow winding's
-// resistors. The leveling vane ends a little short of the floor, and there LU or LD has
+// resistors. A little short of the floor the leveling switch is off its plate, and LU or LD has
 // 32 let go, and the brake with it. Its own switch holds 1 or 2 in until the shoes are
 // down on the drum, so that whatever the load the motor has the car's speed until then.
 const TwoSpeedController = (() => {
@@ -34,7 +34,7 @@ const TwoSpeedController = (() => {
 
   // Contacts used together, as they would be wired in one place.
   const running = (c) => c['32'] || c['1'] || c['2'];
-  // Between the leveling vanes' ends, and at rest there.
+  // With any of its switches on a landing's plate, and at rest there.
   const zone = (c) => c.DZ || c.LU || c.LD;
   const standing = (c) => c.DZ && !c.LU && !c.LD && !running(c);
   const locked = (c) => c['41'] && c['41G'];
@@ -66,10 +66,10 @@ const TwoSpeedController = (() => {
     // The floor the selector has just been notched to is wanted: for a car call, a
     // hall call the same way, or nothing further to go for.
     const wanted = (c, i) => some((k) => at(i, k) && (c[car(k)] || (c['81U'] && (c[hallUp(k)] || !beyond(c, i, 1))) || (c['81D'] && (c[hallDown(k)] || !beyond(c, i, -1)))));
-    // The terminal slowdown switch for the way it is going, the slowdown vanes'
-    // switch, and the limit switch.
+    // The terminal slowdown switch for the way it is going, the notching switch once it is
+    // off its vane, and the limit switch.
     const clear = (c, i) => (c['81U'] ? i.upSlow[0] : i.downSlow[0]);
-    const slowdown = (c, i) => (c['81U'] && i.slowUp) || (c['81D'] && i.slowDown) || c.LU || c.LD;
+    const slowdown = (c, i) => (c['81U'] && !i.notchUp) || (c['81D'] && !i.notchDown) || c.LU || c.LD;
     const mayGo = (c, i) => (c['81U'] && i.upLimit) || (c['81D'] && i.downLimit);
     // It has come to where it is to be let go.
     const arrived = (c) => c['34'] && c.DZ && !(c['81U'] ? c.LU : c.LD);
@@ -121,7 +121,7 @@ const TwoSpeedController = (() => {
         ['80', 'Starts it: a direction chosen, every door shut, the brake set, and the car free to go', (c, i) => i.live && c['29'] && c['60'] && c['43'] && locked(c) && mayGo(c, i) && !i.lifted && !c['4T'] && !running(c) && !c.RL && !c.RO && !c['29W'] && !c['4TA'] && (c.NT || !here(c, i))
           && (!c['70'] || c.FS || some((k) => c[car(k)])), { pick: 0.04, drop: 0.02 }],
         ['32', 'Running: from the start until it is let go at the floor', (c, i) => i.live && c['29'] && c['60'] && mayGo(c, i) && (locked(c) || landing(c)) && !c['4TA'] && (c['80'] || c['32']) && !arrived(c), { pick: 0.04, drop: 0.02 }],
-        ['35', 'Which winding: in for high speed. Out at the slowdown vane, if it is to stop, or at the terminal switch', (c, i) => i.live && c['32'] && clear(c, i) && !(c['34'] && (slowdown(c, i) || !c['35'])), { pick: 0.03, drop: 0.02 }],
+        ['35', 'Which winding: in for high speed. Out as the car comes off the notching vane, if it is to stop, or at the terminal switch', (c, i) => i.live && c['32'] && clear(c, i) && !(c['34'] && (slowdown(c, i) || !c['35'])), { pick: 0.03, drop: 0.02 }],
         ['39P', 'Stop detected, the notch completed: the floor the selector has come to is wanted', (c, i) => i.live && c['32'] && c['290'] && c.NB && !c['82U'] && !c['82D'] && wanted(c, i)],
         ['39', 'Follows 39P', (c, i) => i.live && c['39P']],
         ['34', 'Stop detected: holds until it has stopped', (c, i) => i.live && c['29'] && ((c['32'] && (c['39'] || !clear(c, i))) || (c['34'] && running(c))), { pick: 0.02 }],
@@ -130,11 +130,11 @@ const TwoSpeedController = (() => {
         ['DZ', 'Door zone', (c, i) => i.live && i.doorZone, { pick: 0.01 }],
         ['LU', 'Leveling up: below the floor', (c, i) => i.live && i.below && !c.LD],
         ['LD', 'Leveling down: above the floor', (c, i) => i.live && i.above && !c.LU],
-        // The car bobs on its ropes for a moment after it stops. Within the leveling vanes'
-        // ends the brake's own switch lets go of RL as soon as the shoes are off, and farther
+        // The car bobs on its ropes for a moment after it stops. Within the first leveling
+        // switches the brake's own switch lets go of RL as soon as the shoes are off, and farther
         // out 11T does, so that it is never quick. Left to run until it were level, it would
         // slide by, and then have to come back.
-        ['RL', 'Relevels it, by the inner leveling switches, if it is still off the floor so long after it stopped, or sinks as it is loaded: a little at a time, with no resistors in', (c, i) => i.live && c['29'] && c['60'] && !c['32'] && !c['34'] && (c.DZ || locked(c)) && (i.low || i.high) && (!i.lifted || ((c.LU || c.LD) && !c['11T'])), { pick: 0.7, drop: 0.045, timer: 'on' }],
+        ['RL', 'Relevels it, by the inner leveling switches, if it is still off the floor so long after it stopped, or sinks as it is loaded: a little at a time, with no resistors in', (c, i) => i.live && c['29'] && c['60'] && !c['32'] && !c['34'] && (c.DZ || locked(c)) && (i.low || i.high || c.LU || c.LD) && (!i.lifted || ((c.LU || c.LD) && !c['11T'])), { pick: 0.7, drop: 0.045, timer: 'on' }],
         ['T69', 'Standing at the top floor: drives the selector there', (c, i) => i.live && c.DZ && !i.upSlow[0] && !running(c)],
         ['B69', 'Standing at the bottom floor: drives the selector there', (c, i) => i.live && c.DZ && !i.downSlow[0] && !running(c)],
         ['4T', 'Holds the brake off while the motor is changed over from 4 to 3', (c, i) => i.live && (c['3'] || c['4']), { drop: 0.3, timer: 'off' }],
@@ -182,11 +182,11 @@ const TwoSpeedController = (() => {
     ];
 
     // The big ones below, that carry the motors' current.
-    const way = (name, other, chosen, limit, off, hand) => (c, i) => i.live && c['29'] && !c[other]
-      && ((i[limit] && ((c['32'] && c[chosen]) || (c.RL && i[off]) || (byHand(c) && proved(c, i) && i[hand]))) || (c[name] && c['60'] && c.DZ && i.lifted));
+    const way = (name, other, chosen, limit, off, far, hand) => (c, i) => i.live && c['29'] && !c[other]
+      && ((i[limit] && ((c['32'] && c[chosen]) || (c.RL && (i[off] || c[far])) || (byHand(c) && proved(c, i) && i[hand]))) || (c[name] && c['60'] && c.DZ && i.lifted));
     const Contactors = [
-      ['1', 'Up: the motor’s phases one way round. Held by the brake’s own switch until its shoes are down', way('1', '2', '81U', 'upLimit', 'low', 'handUp'), { pick: 0.05, drop: 0.03 }],
-      ['2', 'Down: the motor’s phases the other way round. Held by the brake’s own switch until its shoes are down', way('2', '1', '81D', 'downLimit', 'high', 'handDown'), { pick: 0.055, drop: 0.03 }],
+      ['1', 'Up: the motor’s phases one way round. Held by the brake’s own switch until its shoes are down', way('1', '2', '81U', 'upLimit', 'low', 'LU', 'handUp'), { pick: 0.05, drop: 0.03 }],
+      ['2', 'Down: the motor’s phases the other way round. Held by the brake’s own switch until its shoes are down', way('2', '1', '81D', 'downLimit', 'high', 'LD', 'handDown'), { pick: 0.055, drop: 0.03 }],
       ['4', 'High speed: the motor’s winding of 4 poles', (c, i) => i.live && c['29'] && (c['1'] || c['2']) && !c['3'] && c['35'], { pick: 0.03, drop: 0.02 }],
       ['3', 'Low speed: the motor’s winding of many poles', (c, i) => i.live && c['29'] && (c['1'] || c['2']) && !c['4'] && !c['35'] && !c['4TA'], { pick: 0.03, drop: 0.02 }],
       ['21', 'Door motor, to open', (c, i) => i.live && !c['22'] && !i.openLimit && ((!c['43'] && c.DZ) || c.RO), { pick: 0.03, drop: 0.02 }],

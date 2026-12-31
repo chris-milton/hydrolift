@@ -45,12 +45,12 @@ h3 { margin: 12px 0 4px; font-size: 14px; font-weight: 650; }
 /* Which elevator, and what controls it. */
 #which, #control { display: flex; margin: 0 0 10px; }
 #which { margin-bottom: 6px; }
-#which button { padding-inline: 4px; white-space: nowrap; }
 #which button, #control button { flex: 1; min-height: 32px; font-weight: 600; }
 #control { margin-bottom: 6px; }
 .pick { display: flex; align-items: center; gap: 10px; margin: 0 0 6px; }
 .pick span { width: 56px; color: var(--muted); }
 .pick .group { display: flex; flex: 1; }
+#which button { flex: 1 1 auto; padding-inline: 2px; white-space: nowrap; }
 .pick button { flex: 1 1 auto; min-height: 30px; padding: 4px 6px; font-weight: 600; white-space: nowrap; }
 #floors button { flex: 1 1 0; }
 #options button { padding: 4px 1px; font-size: 13px; }
@@ -80,8 +80,9 @@ h3 { margin: 12px 0 4px; font-size: 14px; font-weight: 650; }
 }
 .call { font-size: 17px; font-weight: 650; }
 .call[aria-pressed='true'], .lights[aria-pressed='true'] { background: #f5b942; border-color: #d99a1c; color: #101214; box-shadow: 0 0 10px rgb(245 185 66 / 0.55); }
-#lamps { flex-wrap: wrap; gap: 4px; }
-.lamp { flex: 1 0 auto; padding: 3px 2px; }
+#lamps { flex-wrap: wrap; gap: 3px; }
+.lamp { flex: 1 0 auto; padding: 3px 1px; letter-spacing: -0.02em; }
+#lamps:has(:nth-child(9)) .lamp { font-size: 12px; padding: 3px 0; }
 .lamp.red.on { background: #f0877e; }
 
 #panel select { margin-top: 6px; }

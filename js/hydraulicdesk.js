@@ -109,13 +109,13 @@ class HydraulicDesk extends Desk {
   }
 
   views = [
-    ['whole', 'Whole', '0'], ['car', 'Car', '5'], ['doors', 'Operator', '6'], ['top', 'Car top', '7'], ['switches', 'Switches', 'N'], ['landing', 'Landing', '8'], ['pit', 'Pit', '9'], ['jack', 'Jack', 'J'],
+    ['whole', 'Whole', '0'], ['car', 'Car', '5'], ['panel', 'Panel', '`'], ['doors', 'Operator', '6'], ['top', 'Car top', '7'], ['switches', 'Switches', 'N'], ['landing', 'Landing', '8'], ['pit', 'Pit', '9'], ['jack', 'Jack', 'J'],
     ['unit', 'Power unit', 'W'], ['valve', 'Valve', 'Y'], ['controller', 'Controller', 'G'],
   ];
   shortcuts = [
     ...this.calling, ...Desk.Running,
     ['M', 'Hold: lower the car by hand at the valve'], ['Q', 'Warmer oil (Shift: colder)'], ['X', 'Burst the pipe, or mend it'], ...Desk.Viewing,
-    ['0', 'The whole elevator (or double-click)'], this.looking, ['J, N', 'Look at the jack, the hoistway switches'], ['W, Y', 'Look at the power unit, its valve'], ['G', 'Look at the controller'],
+    ['0', 'The whole elevator (or double-click)'], this.looking, ['`', 'Look at the car’s operating panel'], ['J, N', 'Look at the jack, the hoistway switches'], ['W, Y', 'Look at the power unit, its valve'], ['G', 'Look at the controller'],
   ];
   get keys() {
     const { lift } = this, y = lift.hydraulics;
