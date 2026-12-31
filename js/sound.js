@@ -68,6 +68,9 @@ class Sound {
     // 960 Hz, that rings a second and a half for up, and for down is cut short twice.
     chime: { loud: 0.3, long: 1.46, rings: [[960, 1, 0.39], [1921, 0.03, 0.3]], hiss: [0, 0.001, 0], again: [] },
     chimes: { loud: 0.3, long: 0.4, rings: [[960, 1, 0.9], [1921, 0.03, 0.9]], hiss: [0, 0.001, 0], again: [] },
+    // The car's, at each floor: one plain tone, a fifth over the chime's, as loud from
+    // its start to its end.
+    beep: { loud: 0.17, long: 0.12, rings: [[1440, 1, Infinity]], hiss: [0, 0.001, 0], again: [] },
   };
   static Lull = 0.4;   // with no word for this long, the steady noises stop
   // How far off a thing is half as loud as close by: at least this, and farther

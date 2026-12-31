@@ -45,18 +45,18 @@ const NoiseTests = ({ test, check }) => {
       return `up ${up}; down ${down}`;
     });
 
-    test(`${which}: the buzzer sounds a moment for every floor it comes to, the last of them too`, () => {
+    test(`${which}: it beeps once for every floor it comes to, the last of them too, and never buzzes`, () => {
       const [lift, noises] = started(Kind);
       let at = 1;
       // By one floor and by all of them, each way, and with a stop between.
       for (const [to, ...calls] of [[2, 'car2'], [1, 'car1'], [top, `car${top}`], [1, 'car1'], [top, 'car2', `car${top}`], [top - 1, `car${top - 1}`], [1, 'car1']]) {
-        const want = [], from = at;
-        while (at !== to) want.push(`buzz ${at += Math.sign(to - at)}`);
-        const buzzes = [];
-        let on = false;
-        run(lift, noises, 40, calls.map((call, k) => [k, call]), ({ buzzer }) => { if (buzzer && !on) buzzes.push({ at: lift.floors.findIndex((_, i) => lift.indicated(i)) + 1, long: 0 }); if ((on = !!buzzer)) buzzes[buzzes.length - 1].long += Frame; });
-        check(buzzes.every(({ long }) => long > 0.28 && long < 0.38), `for ${buzzes.map(({ long }) => long.toFixed(2)).join(', ')} s`);
-        const heard = buzzes.map(({ at }) => `buzz ${at}`).join(', ');
+        const want = [], from = at, beeps = [];
+        while (at !== to) want.push(`beep ${at += Math.sign(to - at)}`);
+        run(lift, noises, 40, calls.map((call, k) => [k, call]), ({ buzzer }) => {
+          check(!buzzer, 'the buzzer is on');
+          for (const { name, place } of noises.strikes) if (name === 'beep') { check(place === 'car', `it is heard at the ${place}`); beeps.push(`beep ${lift.floors.findIndex((_, i) => lift.indicated(i)) + 1}`); }
+        });
+        const heard = beeps.join(', ');
         check(heard === want.join(', '), `from ${from} to ${to}: ${heard || 'nothing'}, not ${want.join(', ')}`);
       }
     });

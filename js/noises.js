@@ -14,7 +14,6 @@ class Noises {
   static Lapse = 0.25;
   static Decide = 0.12;  // for the relays to settle whether it stops
   static Strokes = 0.5;  // between the two for down
-  static Passing = 0.32;  // how long the buzzer sounds at each floor
 
   constructor(lift) {
     this.lift = lift;
@@ -71,29 +70,29 @@ class Noises {
   }
 
   // The hall lantern's chime, once for up and twice for down, and once where the
-  // car has stopped with nowhere to go on to; and the car's one buzzer, for a
-  // moment as its indicator changes, at the floor it stops at too, and on and on
+  // car has stopped with nowhere to go on to; in the car a short beep as its
+  // indicator changes, at the floor it stops at too; and its buzzer, on and on
   // while the doors nudge or the car is recalled.
   hearSignals() {
-    const { lift } = this, c = lift.contacts, { time } = this, { Decide, Strokes, Passing } = Noises;
+    const { lift } = this, c = lift.contacts, { time } = this, { Decide, Strokes } = Noises;
     const serving = !c.IN && !c.AC && !c.FS && !c.LO && !c.BL;
     const chime = (strokes) => { this.stopping = false; for (let k = 0; k < strokes; ++k) this.due.push([time + k * Strokes, () => this.strike(strokes > 1 ? 'chimes' : 'chime', 'landing')]); };
     const up = this.began('HU', c.HU), down = this.began('HD', c.HD);
-    if (this.fresh) { this.stopping = false; this.passing = 0; }
+    if (this.fresh) this.stopping = false;
     if (this.began('ST', c.ST) && c.RN) this.stopping = true;
     if (serving && up) chime(1);
     if (serving && down) chime(2);
     if (this.began('DO', c.DO) && this.stopping) this.due.push([time + Decide, () => { if (serving && this.stopping) chime(1); }]);
 
     const at = lift.floors.findIndex((_, i) => lift.indicated(i));
-    if (at >= 0 && at !== this.last('floor', at) && c.RN) this.passing = time + Passing;
+    if (at >= 0 && at !== this.last('floor', at) && c.RN) this.strike('beep', 'car');
 
     // Those whose time has come. One may set others.
     for (let next; (next = this.due.findIndex(([when]) => when <= time)) >= 0;) this.due.splice(next, 1)[0][1]();
 
     const nudging = lift.controller.live && c.NT && !c.CL && !c.DO;
     const recalled = c.FS && !c.F2 && !(c['1F'] && c.LV);
-    this.hum('buzzer', nudging || recalled || (time < this.passing && lift.controller.live) ? 1 : 0);
+    this.hum('buzzer', nudging || recalled ? 1 : 0);
   }
 
   // The operator's motor, the panels on their tracks, the lock, the gate switch
