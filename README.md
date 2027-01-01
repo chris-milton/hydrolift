@@ -20,7 +20,7 @@ In the corner under the picture are the version and build, and how many times a 
 
 `index.html` is the same page in separate files, for working on. It opens from disk too. `python bin/build.py` puts them together again after a change, and gives the file the next build number.
 
-The doors are those of [elevatordoors-web](https://github.com/chris-milton/elevatordoors-web), which is a submodule here, in `doors`. Clone with it:
+The doors are those of [elevatordoors-web](https://github.com/chris-milton/elevatordoors-web), which is a submodule here, in `doors`. What all my elevators have in common, the drawing, the people, the sound player and the page around it, is [elevator-core](https://github.com/chris-milton/elevator-core), in `core`. Clone with both:
 
 ```
 git clone --recurse-submodules https://github.com/chris-milton/hydrolift.git
@@ -160,7 +160,16 @@ The signal fixtures are drawn after a photograph of a real car operating panel, 
 
 Each sound comes from the part that makes it, at the moment it moves: every relay as it pulls in and drops out, the contactors, the motors by their speed and current, the pump by its pressure, oil through the valve, the brake, the drive's hum and the motor's as the current through them goes up, the door operator, the locks and the doors against their stops. The traction one's selectors make next to none of their own. Low oil can be heard in the pump, and so can loose belts. The hall lantern's chime rings once for up and twice for down, and once where the car has nowhere to go on to. The car beeps as its indicator changes, at every floor it passes and the one it stops at. Its buzzer sounds on and on while the doors nudge closed or the car is recalled on fire service.
 
-What is nearer to the view is louder, so looking at the controller is the way to hear its relays. The sounds are all worked out by the page, with no recordings. A browser keeps a page silent until it is clicked on or a key is pressed.
+What is nearer to the view is louder, so looking at the controller is the way to hear its relays. A browser keeps a page silent until it is clicked on or a key is pressed.
+
+The relays, contactors, brakes, machines, generator set, doors and rails are recordings of real ones, with a few takes of each, so that no two stops sound the same. The rest is worked out by the page: the hydraulic motor, pump and valve, the chime, the beep, the buzzer, and what nobody has recorded, such as a rope parting. There is nobody's voice on the tape.
+
+| Sound | From |
+|---|---|
+| Relays, most contactors, a direct-current machine's brake, the generator set, the doors, the ride | my own films of an elevator of 1953 |
+| The two-speed AC motor's contactors, its brake and its machine at full speed, and the brake and machine of the other geared ones | [elevator_motor.wav](https://freesound.org/s/33873/) by pempi, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); cut up, cleaned of hum and made to go round |
+| The same motor's on another machine, and its hum on the slow winding | [Lift #4 (engine)](https://freesound.org/s/742725/) by himura.kazuto, CC0 |
+| The gearless machine and its brakes | [KONE MonoSpace EcoDisc hoisting machine](https://freesound.org/s/498688/) by sleppane, CC0 |
 
 ## How it runs
 
@@ -203,21 +212,21 @@ It is no guide to adjusting a real elevator.
 | `js/inverter.js`, `js/gearless.js` | the MRL's AC drive, and its machine, ropes and brakes |
 | `js/computerlift.js` | each elevator with a computer: all of it run together |
 | `js/programmer.js` | what the programmer's tools show, and what their buttons do |
-| `js/noises.js`, `js/sound.js` | what there is to hear of any of them, and what plays it |
+| `js/noises.js`, `js/sounds.js` | what there is to hear of any of them, and what each noise is made of |
+| `js/recordings.js`, `bin/tape.py` | the real sounds on one tape, and what cut them |
 | `js/hoistway.js`, `js/relayrack.js` | the drawing they share: hoistway, car frame, switches and relays |
-| `js/people.js` | the drawing of the people |
 | `js/building.js`, `js/machineroom.js` | the hydraulic one's drawing |
 | `js/tractionbuilding.js`, `js/tractionroom.js` | the traction one's drawing |
 | `js/mrlbuilding.js`, `js/mrlroom.js` | the MRL's drawing |
 | `js/fixtures.js` | the drawing of the buttons, lanterns and indicators |
 | `js/pieces.js`, `js/stripdrawing.js`, `js/piedrawing.js`, `js/screwdrawing.js` | the drawing of each selector |
 | `js/displays.js`, `js/computercabinet.js`, `js/tapedrawing.js` | the drawing of the displays, the computer's boards and the drive, and the tape |
-| `js/viewer.js`, `js/viewrenderer.js` | where it is seen from, and how a whole building is drawn quickly |
-| `js/frames.js`, `js/version.js` | when it is drawn, and which build it is |
+| `js/version.js` | which build it is |
 | `js/desk.js` | the panel's readings and controls that all have |
 | `js/hydraulicdesk.js`, `js/tractiondesk.js` | those of each |
 | `js/computerdesk.js`, `js/toolview.js` | what is added with a computer, and the tools on the page |
 | `js/app.js` | the page |
-| `doors/js` | the doors, and what draws them: see that project |
+| `doors/js` | the doors: see that project |
+| `core/js` | what draws it all, the people, the sound player and the page's workings: see that project |
 
-Open `tests/index.html` to run the tests. With `python bin/serve.py` the page is at http://localhost:8138.
+Open `tests/index.html` to run the tests. With `python core/bin/serve.py` the page is at http://localhost:8138.

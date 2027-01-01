@@ -7,7 +7,8 @@
 //
 // A steady noise is its name with how loud it is, 0 to about 1, and its pitch
 // in Hz where that changes. A strike is its name, where it is, how loud, how
-// high (1 for as it is) and how long ago, in the simulation's time.
+// high (1 for as it is) and how long ago, in the simulation's time; and, for the recorded
+// ones, which kind of that thing it is (`of`), and whose sound of its own it has (`own`).
 class Noises {
   // Out of step with the elevator by more than this, it was set or run ahead
   // unheard, and what changed meanwhile is let go by.
@@ -43,7 +44,7 @@ class Noises {
     return this;
   }
 
-  strike(name, place, loud = 1, pitch = 1, ago = 0) { if (!this.fresh && loud > 0.02) this.strikes.push({ name, place, loud, pitch, ago: Math.min(ago, this.past) }); }
+  strike(name, place, loud = 1, pitch = 1, ago = 0, real = {}) { if (!this.fresh && loud > 0.02) this.strikes.push({ name, place, loud, pitch, ago: Math.min(ago, this.past), ...real }); }
   hum(name, loud, pitch) { if (loud > 0.002) this.steady[name] = { loud, pitch }; }
   // What something was when last heard.
   last(name, now) {
@@ -64,10 +65,11 @@ class Noises {
       this.relays.set(r, r.in);
       if (was === undefined || was === r.in) return;
       const pitch = 0.88 + 0.26 * ((k * 0.618) % 1);
-      if (big.has(r)) this.strike(r.in ? 'slam' : 'unslam', 'controller', 1, pitch, r.since);
-      else this.strike(r.in ? 'click' : 'clack', 'controller', 1, pitch, r.since);
+      if (big.has(r)) this.strike(r.in ? 'slam' : 'unslam', 'controller', 1, pitch, r.since, { own: k, of: r.in ? this.throwing[r.name] : undefined });
+      else this.strike(r.in ? 'click' : 'clack', 'controller', 1, pitch, r.since, { own: k });
     });
   }
+  throwing = {};  // contactors that are recorded with what they throw
 
   // The hall lantern's chime, once for up and twice for down, and once where the
   // car has stopped with nowhere to go on to; in the car a short beep as its
@@ -175,6 +177,7 @@ class TractionNoises extends Noises {
   // while to run down.
   hearSupply(y) {
     const { SetSpeed, SetCurrent } = Traction, Synchronous = 60 * Math.PI, turn = 2 * Math.PI, set = y.set / SetSpeed, whole = set * set;
+    this.hum('generator', whole, set);
     this.hum('setHum', this.slipping(y.set, Synchronous, y.setAmps > 0) * Math.min(1, 0.25 + 0.13 * (y.setAmps / SetCurrent)));
     this.hum('rotor', whole, y.set / turn);
     this.hum('whine', whole, (24 * y.set) / turn);
@@ -199,16 +202,20 @@ class TractionNoises extends Noises {
     this.hit('counterBuffer', y.w < -y.top - Traction.Runby, 'pit', 'bang', counter);
   }
   // The hoist motor, by how fast it turns and what it draws, and its worm.
-  hearMotor({ worm, current, make }) {
-    const turns = Math.abs(worm) / (2 * Math.PI), quick = Math.min(1, turns / 12);
+  hearMotor(y) {
+    const { worm, current, make } = y, turns = Math.abs(worm) / (2 * Math.PI), quick = Math.min(1, turns / 12), speed = this.speed(y);
+    this.hum('hauling', Math.min(1, speed), speed);
     this.hum('armature', quick * Math.min(1, 0.25 + 0.6 * Math.abs(current / make.current)), 60 + 26 * turns);
     this.hum('gears', quick, this.threads * turns);
   }
 
+  // How fast the machine turns, of what it is made for.
+  speed({ worm, make }) { return Math.min(1.2, (Math.abs(worm) * make.sheave) / (make.ratio * make.rated)); }
+
   // The brake's shoes off its drum, and back on it.
   hearBrake({ shoes, adjusted }) {
     const was = this.last('shoes', shoes);
-    if (was < 0.95 && shoes >= 0.95) this.strike('lift', 'brake');
+    if (was < 0.95 && shoes >= 0.95) this.strike('lift', 'brake', 1, 1, 0, { of: this.lifting });
     if (was > 0.05 && shoes <= 0.05) this.strike('set', 'brake', 1 - 0.55 * adjusted.soft);
   }
 }
@@ -217,11 +224,15 @@ class TractionNoises extends Noises {
 // hold it back, and its own fan goes round with it.
 class TwoSpeedNoises extends TractionNoises {
   threads = 1;
+  throwing = { 4: 'start', 3: 'shift' };
+  lifting = 'haul';
   hearSupply(y) {
     const turns = Math.abs(y.worm) / (2 * Math.PI), { fast, slow } = y.windings, slowly = y.winding === 'slow', w = slowly ? slow : fast, pull = y.on ? Math.min(1, 0.2 + 0.16 * (y.current / w.rated)) : 0;
     this.hum('motorHum', this.slipping(Math.min(Math.abs(y.worm), w.sync), w.sync, y.on) * pull);
     this.hum('growl', slowly && y.on ? Math.min(1, 0.15 + 0.2 * (y.current / w.rated)) : 0);
     this.hum('motorFan', Math.min(1, (turns / 27) ** 2), 180 + 15 * turns);
+    // Down at the slow winding's own speed, it sings with it.
+    this.hum('crawling', slowly && y.on ? Math.max(0, 1 - Math.abs(Math.abs(y.worm) / w.sync - 1) / 0.8) : 0, 1);
   }
 }
 
@@ -245,15 +256,17 @@ class GearlessNoises extends TractionNoises {
     this.hum('carrier', drive.gating ? 1 : 0, 1000 * drive.p.carrier);
     this.hum('driveFan', drive.gating ? 1 : 0);
   }
-  hearMotor({ drive, worm, current, make }) {
+  hearMotor(y) {
+    const { drive, worm, current, make } = y, speed = this.speed(y);
+    this.hum('drawing', Math.min(1, speed), speed);
     const hertz = (Math.abs(worm) * Inverter.Poles) / (4 * Math.PI);
     this.hum('magnets', Math.min(1, hertz / 8) * Math.min(1.2, 0.3 + 0.7 * Math.abs(current / make.current)) * (drive.gating || current ? 1 : 0), 6 * hertz);
   }
   hearBrake({ lifts, adjusted }) {
     lifts.forEach((lift, k) => {
       const was = this.last(`brake${k}`, lift), pitch = 1.55 + 0.12 * k;
-      if (was < 0.95 && lift >= 0.95) this.strike('lift', 'brake', 0.4, pitch);
-      if (was > 0.05 && lift <= 0.05) this.strike('set', 'brake', 0.5 - 0.27 * adjusted.soft, pitch);
+      if (was < 0.95 && lift >= 0.95) this.strike('lift', 'brake', 0.4, pitch, 0, { of: 'snapOff' });
+      if (was > 0.05 && lift <= 0.05) this.strike('set', 'brake', 0.5 - 0.27 * adjusted.soft, pitch, 0, { of: 'snapOn' });
     });
   }
 }

@@ -83,9 +83,10 @@ const NoiseTests = ({ test, check }) => {
         const heard = run(lift, noises, 26, [[0, `car${top}`], [9, (l) => l.configure(failing)], [14, (l) => l.set('fire', 'on')]], (steady) => {
           for (const [name, { loud, pitch }] of Object.entries(steady)) {
             names.add(name);
-            check(Sound.Steady[name], `${name} has no sound`);
-            check(loud > 0 && loud < 1.5 && (Sound.Steady[name].at || pitch >= 0), `${name}: ${loud} at ${pitch}`);
-            places.add(Sound.Steady[name].place);
+            const sound = Sound.Steady[name] || Sound.Filmed[name];
+            check(sound, `${name} has no sound`);
+            check(loud > 0 && loud < 1.5 && (sound.at || pitch >= 0), `${name}: ${loud} at ${pitch}`);
+            places.add(sound.place);
           }
         });
         for (const { name, place, loud, pitch, ago } of heard) {
@@ -123,5 +124,42 @@ const NoiseTests = ({ test, check }) => {
     const brake = heard.filter(({ place }) => place === 'brake').map(({ name }) => name).join();
     check(brake === 'lift,set', brake);
     check(quiet && !lift.running, 'it is never quiet again');
+  });
+
+  // ---- The recorded ones. ----
+
+  test('Each take on the tape has its own piece of it, is played as loud as it is meant, and something plays it', () => {
+    const { strikes, loops } = Recordings, pieces = [], of = new Set();
+    for (const Kind of [Lift, TractionLift, TwoSpeedLift, MrlLift]) {
+      const [lift, noises] = started(Kind);
+      for (const { name, of: kind } of run(lift, noises, 40, [[0, 'car2']])) {
+        const key = strikes[kind] ? kind : name;
+        check(!kind || strikes[kind], `there is no ${kind} on the tape`);
+        of.add(key);
+      }
+    }
+    for (const [name, takes] of Object.entries(strikes)) {
+      check(of.has(name), `nothing plays ${name}`);
+      check(Sound.scaleOf(name) > 0, `${name} has no scale`);
+      for (const [start, long, peak] of takes) { check(peak > 0.02 && Sound.scaleOf(name) * peak < 1, `${name} at ${peak}`); pieces.push([start, long, name]); }
+    }
+    for (const [name, [start, long, taped, filmed]] of Object.entries(loops)) { check(Sound.Filmed[name] && taped > 0 && filmed > 0, name); pieces.push([start, long, name]); }
+    for (const [name, { hushes }] of Object.entries(Sound.Filmed)) { check(loops[name], `${name} is not on the tape`); for (const other of Object.keys(hushes)) check(Sound.Steady[other], `there is no ${other} to hush`); }
+    pieces.sort((a, b) => a[0] - b[0]).reduce((end, [start, long, name]) => { check(start >= end, `${name} runs into the one before`); return start + long; }, Recordings.tick);
+    return `${pieces.length} pieces, ${pieces.reduce((sum, [, long]) => sum + long, 0).toFixed(0)} s`;
+  });
+
+  test('Two-speed AC: it starts on its fast winding, goes over to the slow one, and sings with that until it stands', () => {
+    const [lift, noises] = started(TwoSpeedLift), order = [];
+    let sung = 0, after = 0, stood = Infinity;
+    run(lift, noises, 40, [[0, 'car2']], (steady, { works: y }) => {
+      for (const { of, name } of noises.strikes) if (['start', 'haul', 'shift'].includes(of) || name === 'set') order.push(of || name);
+      if (order.includes('set')) stood = Math.min(stood, y.time);
+      if (steady.crawling) { check(order.includes('shift') && !order.includes('set'), `it sings after ${order}`); sung = Math.max(sung, steady.crawling.loud); }
+      if (y.time > stood + 0.5) after = Math.max(after, steady.hauling?.loud || 0, steady.crawling?.loud || 0);
+    });
+    check(order.join() === 'start,haul,shift,set', order.join());
+    check(sung > 0.8 && after < 0.05, `it sings at ${sung}, and runs on at ${after}`);
+    return order.join(', ');
   });
 };
