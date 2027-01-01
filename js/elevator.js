@@ -14,6 +14,7 @@ const Elevator = (() => {
   const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
   const Step = 1e-3, Fine = 10;  // the doors take ten steps for each of the rest's
   // What belongs to a hoistway door, in a mechanism.
+  const Ledge = 5.5 * 0.0254;    // the most anybody steps up or down through the doors
   const Hatch = ['hatch', 'hatchV', 'u', 'uV', 'pry', 'key'];
   // A door with no operator near it.
   const Still = { on: false, frequency: 0, torqueLimit: 0 };
@@ -180,7 +181,7 @@ const Elevator = (() => {
 
     get doorway() {
       const m = this.car;
-      return m.car[0] > 0.6 * m.entrance.travel && m.hatch[0] > 0.6 * m.entrance.travel && m.inZone;
+      return m.car[0] > 0.6 * m.entrance.travel && m.hatch[0] > 0.6 * m.entrance.travel && m.inZone && abs(m.z) < Ledge;
     }
     // Freight comes and goes only while the doors stand open. People see to
     // themselves.

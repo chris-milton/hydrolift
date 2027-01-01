@@ -963,11 +963,12 @@ const DriveBlocks = (() => {
     static CloseGap = 0.688 * Inch;
     static VaneOut = Blocks.OpenFace - Blocks.OpenGap;
     static VaneIn = Blocks.CloseFace + Blocks.CloseGap;
-    static VaneHalf = 6 * Inch;
+    // Two feet long, so that it still works the doors with the car a good way off level.
+    static VaneHalf = 12 * Inch;
     static VaneTip = 0.032;
     static VaneRound = 0.003;
     // How far off level the car may stand with the vane still full on both.
-    static Zone = 5.5 * Inch;
+    static Zone = Blocks.VaneHalf - 0.5 * Inch;
 
     // A block's tail comes down on its stop bolt, so far out from its pin.
     static TailUnder = 0.009;
@@ -5467,7 +5468,7 @@ const Scene = (() => {
         if (way < 0) for (let k = 0; k < s.faces.length; k += 3) [s.faces[k + 1], s.faces[k + 2]] = [s.faces[k + 2], s.faces[k + 1]];
         return s;
       };
-      const y0 = Hd - 0.18, y1 = Hd - 0.012, ear = 0.017, top = half + taper, end = 0.4 * (x1 - mid);
+      const y0 = BlockY - half + 0.028, y1 = Hd - 0.012, ear = 0.017, top = half + taper, end = 0.4 * (x1 - mid);
       const vane = (this.vane = new Part(door).at(0, BlockY));
       vane.put(Stainless, prism(channel, -half, half, { bevel: 0.0003 }), lead(1), lead(-1),
                plate([[x0 - ear, y0 - BlockY + 0.004], [x1 + ear, y0 - BlockY + 0.004], [x1 + ear, y1 - BlockY - 0.012], [x1, y1 - BlockY], [x1, half], [mid + end, top], [mid - end, top], [x0, half], [x0, y1 - BlockY], [x0 - ear, y1 - BlockY - 0.012]], web, back));
@@ -7075,6 +7076,7 @@ const Elevator = (() => {
   const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
   const Step = 1e-3, Fine = 10;  // the doors take ten steps for each of the rest's
   // What belongs to a hoistway door, in a mechanism.
+  const Ledge = 5.5 * 0.0254;    // the most anybody steps up or down through the doors
   const Hatch = ['hatch', 'hatchV', 'u', 'uV', 'pry', 'key'];
   // A door with no operator near it.
   const Still = { on: false, frequency: 0, torqueLimit: 0 };
@@ -7241,7 +7243,7 @@ const Elevator = (() => {
 
     get doorway() {
       const m = this.car;
-      return m.car[0] > 0.6 * m.entrance.travel && m.hatch[0] > 0.6 * m.entrance.travel && m.inZone;
+      return m.car[0] > 0.6 * m.entrance.travel && m.hatch[0] > 0.6 * m.entrance.travel && m.inZone && abs(m.z) < Ledge;
     }
     // Freight comes and goes only while the doors stand open. People see to
     // themselves.
@@ -18130,7 +18132,7 @@ class MrlBuilding extends TractionBuilding {
 
 // Which one this is. bin/build.py counts the builds: each that comes out other
 // than the last is the next one.
-const Version = { number: '1.0', build: 65 };
+const Version = { number: '1.0', build: 66 };
 </script>
 <script>
 'use strict';
