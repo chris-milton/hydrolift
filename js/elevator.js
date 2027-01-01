@@ -15,7 +15,7 @@ const Elevator = (() => {
   const Step = 1e-3, Fine = 10;  // the doors take ten steps for each of the rest's
   // What belongs to a hoistway door, in a mechanism.
   const Ledge = 5.5 * 0.0254;    // the most anybody steps up or down through the doors
-  const Hatch = ['hatch', 'hatchV', 'u', 'uV', 'pry', 'key'];
+  const Hatch = ['hatch', 'hatchV', 'u', 'uV', 'pry', 'key', 'closerShare', 'closerMass'];
   // A door with no operator near it.
   const Still = { on: false, frequency: 0, torqueLimit: 0 };
   // Center-opening panels go half as far as the others do. At the operator's
@@ -76,7 +76,8 @@ const Elevator = (() => {
     // Set up as another was that had more floors or fewer: loaded and adjusted
     // like it, but with nothing wrong.
     setLike(other) {
-      for (const name of ['advance', 'lightCurtain']) this.settings[name] = other.settings[name];
+      for (const name of ['advance', 'lightCurtain', 'closers']) this.settings[name] = other.settings[name];
+      this.closers = other.closers;
       this.works.settings.load = other.works.settings.load;
       this.traffic.settings = { ...other.traffic.settings };
       for (const name of ['turns', 'adjusted']) if (other.works[name]) this.works[name] = { ...other.works[name] };
@@ -91,6 +92,7 @@ const Elevator = (() => {
         m.z = m.zTarget = 0.3;
       }
       this.near = 0;
+      this.hangClosers();
       this.traffic.clear();
       this.pressed = {};   // buttons, by how long they are still in
       this.held = {};      // and those a hand is on
@@ -106,6 +108,17 @@ const Elevator = (() => {
       m.z = m.zTarget = z;
       this.hands();
     }
+    // Each hoistway door's closer, as strong as it was drawn to be, or all as they were
+    // designed. None is drawn until the page does.
+    hangClosers() {
+      const own = this.settings.closers && this.closers !== undefined;
+      this.floors.forEach((_, i) => this.at(i).hangCloser(own ? Closers.share(this.closers, i) : 1));
+    }
+    drawClosers(draw = Closers.draw()) {
+      this.closers = draw;
+      this.hangClosers();
+      this.wake();
+    }
     configureDoors(settings) {
       this.sim.mechanism.configure({ ...settings });
       for (const m of this.landings) m.configure({ ...settings });
@@ -113,6 +126,7 @@ const Elevator = (() => {
 
     set(name, value) {
       this.settings[name] = value;
+      if (name === 'closers') this.hangClosers();
       this.apply();
       this.hands();
       this.wake();

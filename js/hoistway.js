@@ -30,6 +30,7 @@ class Hoistway {
       for (const material of [Stainless, DialInk, Bright, WhitePlastic, ...['floor', 'up', 'doorOpen', 'doorClose', 'alarm'].map((name) => scene.cab.lamps[name])]) scene.cab.front.shapes.delete(material);
       scene.root.at(0, y);
       this.root.children.push(scene.root);
+      scene.nameFloor(String(floor + 1), !floor);
       // The buttons on the wall beside it, in place of the scene's own.
       scene.walls.shapes.delete(scene.lamps.call);
       const { lamps, hat, key } = Fixtures.hall(scene.walls, scene.callAt, 1.05, -0.262, this.hallCalls(floor), !floor);
@@ -553,7 +554,7 @@ class Hoistway {
     if (z > 0.55 && h - lift.h > Cab.Height - 0.1 && distance < 6) return this.topLabels(lift);
     if (floor !== lift.near) return [];
     const landing = eye[2] < -0.3;
-    return this.scenes[floor].labels(lift.doorsAt(floor), { close: distance < 1.6, landing, above: camera.now.rise > 0.7, walls: show.walls, cab: show.cab, hidden: !show.phantom && eye[2] > Scene.CarDoorFace })
+    return this.scenes[floor].labels(lift.doorsAt(floor), { close: distance < 1.6, landing, above: camera.now.rise > 0.7, aside: eye[0], walls: show.walls, cab: show.cab, hidden: !show.phantom && eye[2] > Scene.CarDoorFace })
       .filter(({ text }) => text !== 'car operating panel').map((l) => (l.text === 'hall lantern' ? { ...l, at: [this.scenes[floor].callAt, Hoistway.LanternAt, l.at[2]] } : l))
       .concat(show.cab && (!landing || lift.doorway) ? [{ text: 'riding lantern', at: this.riding.at[landing ? 1 : 0] }] : []).map((l) => ({ ...l, at: [l.at[0], l.at[1] + low, l.at[2]] }));
   }

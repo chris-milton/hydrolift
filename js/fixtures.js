@@ -14,7 +14,8 @@
 const Fixtures = (() => {
   const { box, disc, discAt, plate, rect, roundRect, circle, lathe, Shape } = Shapes;
   const { Paint, lamp } = Look, { Bright, CarStainless, Stainless } = Paint;
-  const { cos, sin, PI, hypot, abs, tan, acos, min, max } = Math;
+  const { words, wide, stroke, Letters, Between, Space } = Lettering;
+  const { cos, sin, PI, hypot, tan, acos, min, max } = Math;
 
   const Bezel = { color: [0.014, 0.014, 0.016], rough: 0.36 }, Red = { color: [0.42, 0.012, 0.016], rough: 0.34 }, Ink = { color: [0.05, 0.05, 0.065], rough: 0.6 };
   // Satin, so that it is as pale as the light on it even where it has nothing to mirror.
@@ -23,63 +24,8 @@ const Fixtures = (() => {
   // A lens, and the bar over the emergency light, with nothing lit behind them.
   const LensOff = [0.5, 0.52, 0.57], Lit = [1, 0.36, 0.04], Segment = [1, 0.055, 0.035], Diffuser = [0.68, 0.68, 0.7];
 
-  // ---- Lettering: engraved, or filled with paint, so flat, each letter a pen's strokes. ----
+  // ---- Lettering: engraved, or filled with paint, so flat. ----
 
-  // The pen's way, in letters one high: straight on from point to point, or round part of
-  // an oval, by its middle, half its width and height, and from which angle to which.
-  const round = (x, y, rx, ry, from, to) => Array.from({ length: Math.ceil(abs(to - from) / 24) + 1 }, (_, k, a = Math.ceil(abs(to - from) / 24)) => { const t = ((from + ((to - from) * k) / a) * PI) / 180; return [x + rx * cos(t), y + ry * sin(t)]; });
-  const Letters = {
-    A: [0.66, [[0, 0], [0.33, 1], [0.66, 0]], [[0.12, 0.33], [0.54, 0.33]]], B: [0.58, [[0, 0], [0, 1], ...round(0.31, 0.76, 0.22, 0.24, 90, -90), [0, 0.52]], [[0.3, 0.52], ...round(0.33, 0.26, 0.25, 0.26, 90, -90), [0, 0]]],
-    C: [0.64, round(0.34, 0.5, 0.34, 0.5, 48, 312)], D: [0.62, [[0, 0], [0, 1], ...round(0.25, 0.5, 0.37, 0.5, 90, -90), [0, 0]]],
-    E: [0.5, [[0.5, 1], [0, 1], [0, 0], [0.5, 0]], [[0, 0.52], [0.44, 0.52]]], F: [0.48, [[0.48, 1], [0, 1], [0, 0]], [[0, 0.52], [0.42, 0.52]]],
-    G: [0.67, [...round(0.34, 0.5, 0.34, 0.5, 48, 318), [0.66, 0.26], [0.66, 0.47], [0.38, 0.47]]], H: [0.6, [[0, 0], [0, 1]], [[0.6, 0], [0.6, 1]], [[0, 0.52], [0.6, 0.52]]],
-    I: [0, [[0, 0], [0, 1]]], K: [0.58, [[0, 0], [0, 1]], [[0.56, 1], [0, 0.4]], [[0.2, 0.6], [0.58, 0]]], L: [0.46, [[0, 1], [0, 0], [0.46, 0]]],
-    M: [0.74, [[0, 0], [0, 1], [0.37, 0.14], [0.74, 1], [0.74, 0]]], N: [0.6, [[0, 0], [0, 1], [0.6, 0], [0.6, 1]]], O: [0.72, round(0.36, 0.5, 0.36, 0.5, 0, 360)],
-    P: [0.55, [[0, 0], [0, 1], ...round(0.3, 0.74, 0.25, 0.26, 90, -90), [0, 0.48]]], R: [0.57, [[0, 0], [0, 1], ...round(0.3, 0.74, 0.25, 0.26, 90, -90), [0, 0.48]], [[0.3, 0.48], [0.57, 0]]],
-    S: [0.55, [...round(0.28, 0.745, 0.25, 0.255, 25, 270), ...round(0.28, 0.245, 0.27, 0.245, 90, -155)]], T: [0.56, [[0, 1], [0.56, 1]], [[0.28, 1], [0.28, 0]]],
-    U: [0.6, [[0, 1], ...round(0.3, 0.3, 0.3, 0.3, 180, 360), [0.6, 1]]], V: [0.64, [[0, 1], [0.32, 0], [0.64, 1]]], W: [0.92, [[0, 1], [0.23, 0], [0.46, 0.9], [0.69, 0], [0.92, 1]]],
-    X: [0.6, [[0, 0], [0.6, 1]], [[0, 1], [0.6, 0]]], Y: [0.62, [[0, 1], [0.31, 0.46], [0.62, 1]], [[0.31, 0.46], [0.31, 0]]],
-    0: [0.54, round(0.27, 0.5, 0.27, 0.5, 0, 360)], 1: [0.22, [[0, 0.8], [0.2, 1], [0.2, 0]]], 2: [0.54, [...round(0.27, 0.72, 0.26, 0.28, 165, -25), [0, 0], [0.54, 0]]],
-    3: [0.54, [...round(0.26, 0.755, 0.24, 0.245, 150, -90), ...round(0.26, 0.255, 0.27, 0.255, 90, -150)]], 4: [0.56, [[0.42, 0], [0.42, 1], [0, 0.3], [0.56, 0.3]]],
-    5: [0.54, [[0.48, 1], [0.09, 1], ...round(0.26, 0.32, 0.27, 0.32, 135, -150)]], 6: [0.55, round(0.28, 0.3, 0.27, 0.3, 0, 360), [...round(0.28, 0.5, 0.27, 0.5, 48, 180), [0.01, 0.3]]],
-    7: [0.52, [[0, 1], [0.52, 1], [0.16, 0]]], 8: [0.54, round(0.27, 0.75, 0.23, 0.25, 0, 360), round(0.27, 0.25, 0.27, 0.25, 0, 360)], 9: [0.54, round(0.27, 0.7, 0.27, 0.3, 0, 360), round(0.27, 0.5, 0.27, 0.5, 0, -130)],
-    '.': [0, [[0, 0], [0, 0.02]]], ',': [0, [[0, 0.03], [-0.04, -0.12]]], '’': [0, [[0, 1], [0, 0.78]]],
-  };
-  // A stroke so wide along those points. Where it turns hard it is squared off, and where
-  // it bends the two sides follow.
-  const stroke = (s, path, half, z) => {
-    const points = path.filter((p, k) => !k || hypot(p[0] - path[k - 1][0], p[1] - path[k - 1][1]) > 1e-7);
-    const way = points.slice(1).map((p, k) => { const [x, y] = [p[0] - points[k][0], p[1] - points[k][1]], l = hypot(x, y); return [x / l, y / l]; });
-    const end = (k, d, out) => { const [x, y] = points[k]; return [[x + d[0] * out - d[1] * half, y + d[1] * out + d[0] * half], [x + d[0] * out + d[1] * half, y + d[1] * out - d[0] * half]]; };
-    const vertex = ([x, y]) => s.vertex(x, y, z, 0, 0, 1);
-    let from = end(0, way[0], -half).map(vertex);
-    way.forEach((d, k) => {
-      const next = way[k + 1], turn = next ? acos(max(-1, min(1, d[0] * next[0] + d[1] * next[1]))) : PI;
-      let to;
-      if (turn < 0.75) {
-        const m = [d[0] + next[0], d[1] + next[1]], l = hypot(...m), [x, y] = points[k + 1], w = half / cos(turn / 2);
-        to = [[x - (m[1] / l) * w, y + (m[0] / l) * w], [x + (m[1] / l) * w, y - (m[0] / l) * w]].map(vertex);
-      } else to = end(k + 1, d, half * (next ? min(1, tan(turn / 2)) : 1)).map(vertex);
-      s.quad(from[0], from[1], to[1], to[0]);
-      from = turn < 0.75 || !next ? to : end(k + 1, next, -half * min(1, tan(turn / 2))).map(vertex);
-    });
-  };
-  const Between = 0.24, Space = 0.42;
-  const wide = (text, pen) => [...text].reduce((sum, c, k) => sum + (c === ' ' ? Space : Letters[c][0] + pen + (k ? Between : 0)), 0);
-  // Words about that place, so high, with a pen so wide for their height; squeezed across
-  // if they are to be narrower than they would be.
-  const words = (text, x, y, high, z, { pen = 0.13, most = Infinity } = {}) => {
-    const s = new Shape(), k = high / (1 + pen), long = wide(text, pen), squeeze = min(1, most / (long * k));
-    let at = -long / 2 + pen / 2;
-    [...text].forEach((c, i) => {
-      if (c === ' ') { at += Space; return; }
-      if (i) at += Between;
-      const [across, ...paths] = Letters[c];
-      for (const path of paths) stroke(s, path.map(([a, b]) => [x + (at + a) * k * squeeze, y + (b - 0.5) * k]), (pen * k) / 2, z);
-      at += across + pen;
-    });
-    return s;
-  };
   // Words round a circle, their middle at that angle: over the top with their feet
   // toward the middle, or along the bottom with their heads to it.
   const arched = (text, x, y, r, middle, high, z, { pen = 0.15, under = false } = {}) => {

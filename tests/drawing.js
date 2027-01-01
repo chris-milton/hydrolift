@@ -226,6 +226,14 @@ function DrawingTests({ test, check }) {
     check(ButtonLit[0] > 8 * ButtonLit[2] && Fixtures.LensOff[0] < Fixtures.LensOff[2], 'hardly different lit than not');
   });
 
+  test('Every landing says which it is on both jambs, and the first has the star', () => {
+    building.scenes.forEach((scene, k) => {
+      const ours = new Part();
+      JambPlate.put(ours, String(k + 1), { half: Entrance.Half, z: -0.158, main: !k });
+      check(scene.walls.shapes.get(JambPlate.Raised)?.points.join() === ours.shapes.get(JambPlate.Raised).points.join(), `floor ${k + 1} has another's, or none`);
+    });
+  });
+
   test('An adjuster backed out turns counterclockwise and comes toward whoever turns it', () => {
     const { room } = building;
     for (const [name, { screw }] of Object.entries(room.adjusters)) {

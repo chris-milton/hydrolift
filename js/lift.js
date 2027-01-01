@@ -35,6 +35,7 @@ const Lift = (() => {
     power: true, battery: true, carStop: false, topStop: false, pitStop: false,
     mode: 'auto',  // or independent, inspection, and access at the first floor, access1, or the top one
     fire: 'off', fire2: 'off', lightCurtain: true,
+    closers: true,   // each hoistway door's closer as strong as its own draw has it, or all alike
     advance: false,  // the doors open as soon as it is in the door zone
   };
 

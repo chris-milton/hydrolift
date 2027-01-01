@@ -20,6 +20,8 @@
   // The one chosen, its side of the page, and what is drawn of it. The others,
   // once they have been looked at, wait as they were left.
   let desk, lift, places;
+  // How strong each hoistway door's closer is, whichever elevator it is of.
+  const drawn = Closers.draw(asked.get('closers'));
   // Relays or a computer, as last asked for: it is kept for the next elevator, though
   // this one may have only the other.
   let controlled = 'relay';
@@ -205,6 +207,8 @@
     lift?.release();
     if (!fits) {
       const made = (desks[id] = new Side(doors.doors, stops, option));
+      made.lift.settings.closers = asked.get('closers') !== 'alike';
+      made.lift.drawClosers(drawn);
       if (was) {
         made.lift.setLike(was.lift);
         delete heard[id];

@@ -99,6 +99,7 @@ class Desk {
       ['Car door open', () => `${number(Math.max(0, this.doors.car[0]) / Inch, 1)} in.`],
       ['Hoistway doors open', () => { const open = lift.floors.map((_, i) => lift.at(i).hatch[0] / Inch), any = open.flatMap((v, i) => (v > 0.05 ? [`${Ordinals[i]} ${number(v, 1)} in.`] : [])); return any.join(', ') || 'none'; }],
       ['Interlocks', () => { const open = lift.floors.flatMap((_, i) => { const d = lift.at(i); return d.doorLock && d.hatchContact ? [] : [Ordinals[i]]; }); return open.length ? `${open.join(', ')} open` : 'all made'; }],
+      ['Closer at this landing', () => `${number(this.doors.closerMass / Traction.Pound, 1)} lb`],
       ['Clutch', () => this.clutch()],
     ];
   }
@@ -119,8 +120,13 @@ class Desk {
       ['Took the stairs', () => people(traffic.gaveUp)],
     ];
   }
+  // A new draw goes with having each its own again.
+  get ownClosers() {
+    const { lift } = this;
+    return ['Door closers each of their own strength', '', () => lift.settings.closers, (on) => { if (on) lift.closers = Closers.draw(); lift.set('closers', on); }];
+  }
   doorSwitches() {
-    return [['Advance door opening', '', ...this.setting('advance')], ['Light curtain', 'E', ...this.setting('lightCurtain')], ['Grit in the hoistway doors’ sills', '', ...this.doorFault('debris')], ['Gummed-up lock pivots', '', ...this.doorFault('stickyLock')]];
+    return [['Advance door opening', '', ...this.setting('advance')], ['Light curtain', 'E', ...this.setting('lightCurtain')], this.ownClosers, ['Grit in the hoistway doors’ sills', '', ...this.doorFault('debris')], ['Gummed-up lock pivots', '', ...this.doorFault('stickyLock')]];
   }
   stopSwitches() {
     return [['Power (the disconnect)', 'P', ...this.setting('power')], ['Stop switch, in the car', 'S', ...this.setting('carStop')], ['Stop switch, car top', '', ...this.setting('topStop')], ['Stop switch, pit', '', ...this.setting('pitStop')]];

@@ -1474,6 +1474,7 @@ const Mechanism = (() => {
     static Reduction = 36.0;
     static MotorPoles = 6;
     static RatedTorque = 3.12;
+    static CloserMass = CloserMass;
     static RatedCurrent = 2.2;
 
     // What works the car door: GAL's harmonic MOVFR, or its MONXT, with a belt.
@@ -1549,6 +1550,7 @@ const Mechanism = (() => {
     constructor() {
       this.time = 0;
       this.settings = Mechanism.defaults();
+      this.closerShare = 1;
       this.fit('center');
     }
 
@@ -1588,11 +1590,17 @@ const Mechanism = (() => {
     // How much of its travel the operator has gone, for its cams or encoder.
     get operatorShare() { return this.belt ? this.belt.share : this.crankFraction; }
 
+    // This door's own closer: so strong, as a share of what it was designed to be.
+    hangCloser(share) {
+      this.closerShare = share;
+      this.configure(this.settings);
+    }
+
     configure(settings) {
       this.settings = { ...settings };
       this.carMass = this.entrance.carPanel * Math.max(0.2, settings.carWeight);
       this.hatchMass = this.entrance.hatchPanel * Math.max(0.2, settings.hatchWeight);
-      this.closerMass = CloserMass * Math.max(0, settings.closer);
+      this.closerMass = this.closerShare * CloserMass * Math.max(0, settings.closer);
       this.clutch.setTiming(settings);
       // How far the lock release roller, or what does its work, goes to its stop.
       this.lockStroke = this.latch.stroke + (this.belt ? settings.rollerStop : 0);
@@ -2407,6 +2415,27 @@ class Simulation {
            && Math.abs(this.control.frequency - this.control.target) < 1e-6;
   }
 }
+</script>
+<script>
+'use strict';
+
+// How strong the closer on each hoistway door is, as a share of what it was designed
+// to be. In a real building no two are quite alike. The weakest still shuts its door from
+// standing still anywhere, and locks it. That takes about 0.6, and below it a door left
+// ajar stays so. The strongest doesn't slam it.
+const Closers = (() => {
+  const Weakest = 0.7, Strongest = 1.5;
+  // From one floor to the next the draw goes on by the golden section, so that however many
+  // floors there are they are spread over the whole range, and no two in a row are alike.
+  const Onward = (Math.sqrt(5) - 1) / 2;
+  return {
+    Weakest, Strongest,
+    // One number, from 0 to 1, has every door of a building in it: by chance, unless the
+    // page's address asks for the same again.
+    draw(asked) { const v = Number.parseFloat(asked); return v >= 0 && v < 1 ? v : Math.random(); },
+    share: (draw, floor = 0) => Weakest + (Strongest - Weakest) * ((draw + floor * Onward) % 1),
+  };
+})();
 </script>
 <script>
 'use strict';
@@ -3337,6 +3366,217 @@ const Renderer = (() => {
       return d.map((v) => v / l);
     }
   };
+})();
+</script>
+<script>
+'use strict';
+
+// Lettering: engraved, painted on or cut through a plate, so flat, or raised, each letter a
+// pen's strokes. It is seen from its front, x to the right and y up.
+const Lettering = (() => {
+  const { Shape, plate } = Shapes, { cos, sin, PI, hypot, abs, tan, acos, min, max } = Math;
+
+  // The pen's way, in letters one high: straight on from point to point, or round part of
+  // an oval, by its middle, half its width and height, and from which angle to which, in
+  // steps of so many degrees.
+  const alphabet = (step) => {
+    const round = (x, y, rx, ry, from, to) => Array.from({ length: Math.ceil(abs(to - from) / step) + 1 }, (_, k, a = Math.ceil(abs(to - from) / step)) => { const t = ((from + ((to - from) * k) / a) * PI) / 180; return [x + rx * cos(t), y + ry * sin(t)]; });
+    return {
+      A: [0.66, [[0, 0], [0.33, 1], [0.66, 0]], [[0.12, 0.33], [0.54, 0.33]]], B: [0.58, [[0, 0], [0, 1], ...round(0.31, 0.76, 0.22, 0.24, 90, -90), [0, 0.52]], [[0.3, 0.52], ...round(0.33, 0.26, 0.25, 0.26, 90, -90), [0, 0]]],
+      C: [0.64, round(0.34, 0.5, 0.34, 0.5, 48, 312)], D: [0.62, [[0, 0], [0, 1], ...round(0.25, 0.5, 0.37, 0.5, 90, -90), [0, 0]]],
+      E: [0.5, [[0.5, 1], [0, 1], [0, 0], [0.5, 0]], [[0, 0.52], [0.44, 0.52]]], F: [0.48, [[0.48, 1], [0, 1], [0, 0]], [[0, 0.52], [0.42, 0.52]]],
+      G: [0.67, [...round(0.34, 0.5, 0.34, 0.5, 48, 318), [0.66, 0.26], [0.66, 0.47], [0.38, 0.47]]], H: [0.6, [[0, 0], [0, 1]], [[0.6, 0], [0.6, 1]], [[0, 0.52], [0.6, 0.52]]],
+      I: [0, [[0, 0], [0, 1]]], K: [0.58, [[0, 0], [0, 1]], [[0.56, 1], [0, 0.4]], [[0.2, 0.6], [0.58, 0]]], L: [0.46, [[0, 1], [0, 0], [0.46, 0]]],
+      M: [0.74, [[0, 0], [0, 1], [0.37, 0.14], [0.74, 1], [0.74, 0]]], N: [0.6, [[0, 0], [0, 1], [0.6, 0], [0.6, 1]]], O: [0.72, round(0.36, 0.5, 0.36, 0.5, 0, 360)],
+      P: [0.55, [[0, 0], [0, 1], ...round(0.3, 0.74, 0.25, 0.26, 90, -90), [0, 0.48]]], R: [0.57, [[0, 0], [0, 1], ...round(0.3, 0.74, 0.25, 0.26, 90, -90), [0, 0.48]], [[0.3, 0.48], [0.57, 0]]],
+      S: [0.55, [...round(0.28, 0.745, 0.25, 0.255, 25, 270), ...round(0.28, 0.245, 0.27, 0.245, 90, -155)]], T: [0.56, [[0, 1], [0.56, 1]], [[0.28, 1], [0.28, 0]]],
+      U: [0.6, [[0, 1], ...round(0.3, 0.3, 0.3, 0.3, 180, 360), [0.6, 1]]], V: [0.64, [[0, 1], [0.32, 0], [0.64, 1]]], W: [0.92, [[0, 1], [0.23, 0], [0.46, 0.9], [0.69, 0], [0.92, 1]]],
+      X: [0.6, [[0, 0], [0.6, 1]], [[0, 1], [0.6, 0]]], Y: [0.62, [[0, 1], [0.31, 0.46], [0.62, 1]], [[0.31, 0.46], [0.31, 0]]],
+      0: [0.54, round(0.27, 0.5, 0.27, 0.5, 0, 360)], 1: [0.22, [[0, 0.8], [0.2, 1], [0.2, 0]]], 2: [0.54, [...round(0.27, 0.72, 0.26, 0.28, 165, -25), [0, 0], [0.54, 0]]],
+      3: [0.54, [...round(0.26, 0.755, 0.24, 0.245, 150, -90), ...round(0.26, 0.255, 0.27, 0.255, 90, -150)]], 4: [0.56, [[0.42, 0], [0.42, 1], [0, 0.3], [0.56, 0.3]]],
+      5: [0.54, [[0.48, 1], [0.09, 1], ...round(0.26, 0.32, 0.27, 0.32, 135, -150)]], 6: [0.55, round(0.28, 0.3, 0.27, 0.3, 0, 360), [...round(0.28, 0.5, 0.27, 0.5, 48, 180), [0.01, 0.3]]],
+      7: [0.52, [[0, 1], [0.52, 1], [0.16, 0]]], 8: [0.54, round(0.27, 0.75, 0.23, 0.25, 0, 360), round(0.27, 0.25, 0.27, 0.25, 0, 360)], 9: [0.54, round(0.27, 0.7, 0.27, 0.3, 0, 360), round(0.27, 0.5, 0.27, 0.5, 0, -130)],
+      '.': [0, [[0, 0], [0, 0.02]]], ',': [0, [[0, 0.03], [-0.04, -0.12]]], '’': [0, [[0, 1], [0, 0.78]]],
+      J: [0.42, [[0.42, 1], [0.42, 0.28], ...round(0.2, 0.26, 0.21, 0.26, 0, -160)]], '-': [0.34, [[0, 0.5], [0.34, 0.5]]],
+    };
+  };
+  const Letters = alphabet(24), Finer = alphabet(12);
+  // Big enough to see it, the bar between the bowls of a 3 has a square end, the tail of a 9
+  // comes from its bowl, and what starts on another stroke doesn't show on its other side.
+  Finer[3][1].splice(21, 0, [0.15, 0.51]);
+  Finer[9][2].unshift([0.53, 0.7]);
+  Finer.K[2][1] = [0.06, 0.464];
+  Finer.R[2][0] = [0.34, 0.41];
+  // A stroke so wide along those points. Where it turns hard it is squared off, and where
+  // it bends the two sides follow.
+  const stroke = (s, path, half, z) => {
+    const points = path.filter((p, k) => !k || hypot(p[0] - path[k - 1][0], p[1] - path[k - 1][1]) > 1e-7);
+    const way = points.slice(1).map((p, k) => { const [x, y] = [p[0] - points[k][0], p[1] - points[k][1]], l = hypot(x, y); return [x / l, y / l]; });
+    const end = (k, d, out) => { const [x, y] = points[k]; return [[x + d[0] * out - d[1] * half, y + d[1] * out + d[0] * half], [x + d[0] * out + d[1] * half, y + d[1] * out - d[0] * half]]; };
+    const vertex = ([x, y]) => s.vertex(x, y, z, 0, 0, 1);
+    let from = end(0, way[0], -half).map(vertex);
+    way.forEach((d, k) => {
+      const next = way[k + 1], turn = next ? acos(max(-1, min(1, d[0] * next[0] + d[1] * next[1]))) : PI;
+      let to;
+      if (turn < 0.75) {
+        const m = [d[0] + next[0], d[1] + next[1]], l = hypot(...m), [x, y] = points[k + 1], w = half / cos(turn / 2);
+        to = [[x - (m[1] / l) * w, y + (m[0] / l) * w], [x + (m[1] / l) * w, y - (m[0] / l) * w]].map(vertex);
+      } else to = end(k + 1, d, half * (next ? min(1, tan(turn / 2)) : 1)).map(vertex);
+      s.quad(from[0], from[1], to[1], to[0]);
+      from = turn < 0.75 || !next ? to : end(k + 1, next, -half * min(1, tan(turn / 2))).map(vertex);
+    });
+  };
+  const Between = 0.24, Space = 0.42;
+  // How wide words are with such a pen, where a letter is one high.
+  const wide = (text, pen) => [...text].reduce((sum, c, k) => sum + (c === ' ' ? Space : Letters[c][0] + pen + (k ? Between : 0)), 0);
+  // Words about that place, so high, with a pen so wide for their height; squeezed across
+  // if they are to be narrower than they would be.
+  const words = (text, x, y, high, z, { pen = 0.13, most = Infinity, lean = 0 } = {}) => {
+    const s = new Shape(), k = high / (1 + pen), long = wide(text, pen), squeeze = min(1, most / (long * k));
+    let at = -long / 2 + pen / 2;
+    [...text].forEach((c, i) => {
+      if (c === ' ') { at += Space; return; }
+      if (i) at += Between;
+      const [across, ...paths] = Letters[c];
+      for (const path of paths) stroke(s, path.map(([a, b]) => [x + (at + a + lean * (b - 0.5)) * k * squeeze, y + (b - 0.5) * k]), (pen * k) / 2, z);
+      at += across + pen;
+    });
+    return s;
+  };
+
+  // Raised ones, for what is big enough to see it: solid, from z0 to z1, their corners sharp,
+  // and cut off level at the top and the foot of the line.
+  const raised = (text, x, y, high, z0, z1, { pen = 0.15 } = {}) => {
+    const s = new Shape(), k = high / (1 + pen), half = pen / 2;
+    // What of an outline is on one side of a level.
+    const cut = (outline, level, way) => outline.flatMap((p, i) => {
+      const q = outline[(i + 1) % outline.length], [a, b] = [way * (level - p[1]), way * (level - q[1])], on = a >= 0 ? [p] : [];
+      return a > 0 && b < 0 || a < 0 && b > 0 ? [...on, [p[0] + ((q[0] - p[0]) * a) / (a - b), level]] : on;
+    });
+    const parted = [];
+    // A path without points that are the same, and in two where it turns back so sharply that
+    // its sides would meet farther along it than it goes.
+    const apart = (path) => {
+      const points = path.filter((p, n) => !n || hypot(p[0] - path[n - 1][0], p[1] - path[n - 1][1]) > 1e-7);
+      const back = points.findIndex((p, n) => {
+        const o = points[n - 1], q = points[n + 1];
+        if (!o || !q) return false;
+        const a = hypot(p[0] - o[0], p[1] - o[1]), b = hypot(q[0] - p[0], q[1] - p[1]), turn = acos(max(-1, min(1, ((p[0] - o[0]) * (q[0] - p[0]) + (p[1] - o[1]) * (q[1] - p[1])) / (a * b))));
+        return half * tan(turn / 2) > min(a, b);
+      });
+      if (back < 0) return [points];
+      parted.push(points[back]);
+      return [points.slice(0, back + 1), ...apart(points.slice(back))];
+    };
+    let at = -wide(text, pen) / 2 + half;
+    [...text].forEach((c, i) => {
+      if (c === ' ') { at += Space; return; }
+      if (i) at += Between;
+      const [across, ...paths] = Finer[c];
+      for (const points of paths.flatMap(apart)) {
+        const way = points.slice(1).map((p, n) => { const [u, v] = [p[0] - points[n][0], p[1] - points[n][1]], l = hypot(u, v); return [u / l, v / l]; });
+        // The two sides of it at a point: on past an end, far enough to be cut off if it
+        // leans, but not where it was parted; and where it turns to where its sides meet.
+        const last = points.length - 1, round = hypot(points[0][0] - points[last][0], points[0][1] - points[last][1]) < 1e-7;
+        const sides = points.map(([u, v], n) => {
+          const [d, e] = [way[n - 1] || (round && way[last - 1]), way[n] || (round && way[0])];
+          if (d && e) { const m = [d[0] + e[0], d[1] + e[1]], l = hypot(...m), w = half / ((d[0] * m[0] + d[1] * m[1]) / l); return [[u - (m[1] / l) * w, v + (m[0] / l) * w], [u + (m[1] / l) * w, v - (m[0] / l) * w]]; }
+          const [a, b] = d || e, on = parted.includes(points[n]) ? 0 : (d ? 1 : -1) * ((v === 0 || v === 1) && abs(b) > 0.5 ? (half * (1 + abs(a))) / abs(b) : half);
+          return [[u + a * on - b * half, v + b * on + a * half], [u + a * on + b * half, v + b * on - a * half]];
+        });
+        way.forEach((_, n) => {
+          const outline = cut(cut([sides[n][1], sides[n + 1][1], sides[n + 1][0], sides[n][0]], 1 + half, 1), -half, -1);
+          s.add(plate(outline.map(([u, v]) => [x + (at + u) * k, y + (v - 0.5) * k]), z0, z1, { bevel: 0 }));
+        });
+      }
+      at += across + pen;
+    });
+    return s;
+  };
+
+  return { words, raised, wide, stroke, Letters, Between, Space };
+})();
+</script>
+<script>
+'use strict';
+
+// The plates on the jambs of an entrance that say which floor it is, one on either side,
+// each facing the other, for fingers as well as for eyes: the floor in raised characters and
+// under it in braille, and a star before it at the main one.
+//
+// The sizes are those of the 2010 ADA Standards, 407.2.3.1 and 703.2 to 703.4: characters 2
+// in. high that stand out 1/32 in., the braille at least 3/8 in. under them, and all of it
+// where a hand finds it. The middle of the characters is 60 in. up, as the rule before it had
+// it, which puts their feet an inch under the most that this one allows.
+const JambPlate = (() => {
+  const { Shape, plate, roundRect, lathe } = Shapes, Inch = 0.0254;
+  const Face = { color: [0.013, 0.013, 0.015], rough: 0.42 }, Raised = { color: [0.82, 0.82, 0.8], rough: 0.5 };
+
+  const Up = 60 * Inch, High = 2 * Inch, Pen = 0.15, Out = Inch / 32;
+  const Thick = 0.0016, Tall = 4 * Inch, Least = 4 * Inch, Margin = 0.5 * Inch, Apart = 0.42 * Inch;
+  // Braille's own: a dot's foot and height, from one to the next in a cell, and from one cell
+  // to the next.
+  const Dot = { r: 0.00078, high: 0.0007, pitch: 0.0024, cell: 0.0066 };
+  const Under = 0.44 * Inch;
+
+  // ---- Braille, each cell by its dots: 1 to 3 down its left side, 4 to 6 down its right. ----
+
+  const Cells = Object.fromEntries('A1 B12 C14 D145 E15 F124 G1245 H125 I24 J245 K13 L123 M134 N1345 O135 P1234 Q12345 R1235 S234 T2345 U136 V1236 W2456 X1346 Y13456 Z1356'.split(' ').map((s) => [s[0], s.slice(1)]));
+  const Number = '3456', Capital = '6', Letter = '56';
+  // Figures are the letters A to J after the sign for a number. Capitals have their sign,
+  // twice for more than one; and a letter all by itself, which would stand for a word, has
+  // another before that, but for those that don't.
+  const braille = (text) => (text.match(/\d+|[A-Z]+/g) || []).flatMap((run) => {
+    if (/\d/.test(run)) return [Number, ...[...run].map((c) => Cells['JABCDEFGHI'[c]])];
+    return [...(text.length === 1 && !'AIO'.includes(text) ? [Letter] : []), ...(run.length > 1 ? [Capital, Capital] : [Capital]), ...[...run].map((c) => Cells[c])];
+  });
+  // What is under the star: main, in three cells.
+  const Main = ['134', '1', '35'];
+
+  // ---- One plate, from its front: x to the reader's right, y up, its back at z = 0. ----
+
+  const dots = (cells, x, y) => {
+    const s = new Shape(), { r, high, pitch, cell } = Dot, z = Thick, left = x - ((cells.length - 1) * cell + pitch) / 2;
+    cells.forEach((of, k) => {
+      for (const d of of) s.add(lathe([[0, z - 0.0002], [r, z - 0.0002], [r, z], [0.72 * r, z + 0.7 * high], [0, z + high]], 10, 1.2).move(left + k * cell + (d > 3 ? pitch : 0), y - ((d - 1) % 3) * pitch));
+    });
+    return s;
+  };
+  const star = (x, y) => {
+    const r = High / (1 + Math.cos(Math.PI / 5)), at = y + High / 2 - r;
+    return plate(Array.from({ length: 10 }, (_, k) => { const a = Math.PI / 2 + (k * Math.PI) / 5, q = k % 2 ? 0.42 * r : r; return [x + q * Math.cos(a), at + q * Math.sin(a)]; }), Thick - 0.0002, Thick + Out, { bevel: 0 });
+  };
+  const StarWide = (2 * High * Math.sin((2 * Math.PI) / 5)) / (1 + Math.cos(Math.PI / 5));
+
+  // Its two shapes, the plate and what stands out of it, and how wide it is. The middle of
+  // its characters is at y = 0.
+  const face = (text, main = false) => {
+    const long = (Lettering.wide(text, Pen) * High) / (1 + Pen), all = long + (main ? StarWide + Apart : 0), wide = Math.max(Least, all + 2 * Margin);
+    const raised = new Shape(), foot = -High / 2 - Under, x = (all - long) / 2, middle = (foot - 2 * Dot.pitch + High / 2) / 2;
+    raised.add(Lettering.raised(text, x, 0, High, Thick - 0.0002, Thick + Out, { pen: Pen }), dots(braille(text), x, foot));
+    if (main) raised.add(star((StarWide - all) / 2, 0), dots(Main, (StarWide - all) / 2, foot));
+    return { plate: plate(roundRect(-wide / 2, middle - Tall / 2, wide / 2, middle + Tall / 2, 0.0032, 4), 0, Thick, { bevel: 0.0005 }), raised, wide };
+  };
+
+  // One on either jamb of an opening that is so far to each side, x = 0 its middle and y = 0
+  // its floor, where its jambs are about z deep. They are read by whoever stands between
+  // them; `backward`, in a part that is drawn as its likeness in a mirror. Gives back where
+  // their names go, over the characters.
+  const put = (part, text, { half, z, main = false, backward = false }) => {
+    const made = face(text, main), way = backward ? -1 : 1, at = [];
+    for (const side of [-1, 1]) {
+      const turned = (shape) => {
+        const s = new Shape().add(shape).map(([a, b, c]) => [side * (half - c), Up + b, z + side * way * a], ([a, b, c]) => [-side * c, b, side * way * a]);
+        if (backward) for (let k = 0; k < s.faces.length; k += 3) [s.faces[k + 1], s.faces[k + 2]] = [s.faces[k + 2], s.faces[k + 1]];
+        return s;
+      };
+      part.put(Face, turned(made.plate)).put(Raised, turned(made.raised));
+      at.push([side * (half - Thick), Up + High / 2 + 0.005, z]);
+    }
+    return at;
+  };
+
+  return { put, face, braille, Main, Face, Raised, Up, High, Out };
 })();
 </script>
 <script>
@@ -4954,6 +5194,9 @@ const Scene = (() => {
       floor.put(GrayPaint, box(s0, -0.2, -0.076 - back, s1, -0.036, -0.07 - back), box(s0, -0.2, -0.07 - back, s1, -0.194, -0.02));
     }
 
+    // Which floor it is, on a plate on either jamb.
+    nameFloor(text, main = false) { this.jambs = JambPlate.put(this.walls, text, { half: H, z: -0.158, main }); }
+
     // The hoistway door: its header and track, the panels on their hangers,
     // the relating cable that drives the one without the interlock, and the
     // closer.
@@ -4978,15 +5221,15 @@ const Scene = (() => {
       }
 
       // The closer: a sash weight in an open channel at the end of the
-      // header, on a cable over a sheave to the leading panel.
-      const sheaveY = Hd + 0.12, cz = -0.02, foot = Hd - 0.319 - kind.bumper;
+      // header, on a cable over a sheave to the leading panel. It is as long as it is heavy.
+      const sheaveY = Hd + 0.12, cz = -0.02, foot = Hd - 0.439 - kind.bumper;
       header.put(HeaderPaint, box(CloserX - 0.03, Hd + 0.08, -0.05, CloserX + 0.055, sheaveY + 0.03, -0.044));
       header.put(Zinc, box(CloserX + 0.002, foot, -0.046, CloserX + 0.046, sheaveY - 0.03, -0.044), box(CloserX + 0.002, foot, -0.046, CloserX + 0.004, sheaveY - 0.03, 0.004),
                  box(CloserX + 0.044, foot, -0.046, CloserX + 0.046, sheaveY - 0.03, 0.004), box(CloserX + 0.002, foot - 0.002, -0.046, CloserX + 0.046, foot, 0.004));
       header.put(Nylon, at(sheave(CloserSheave, cz), CloserX, sheaveY));
       header.put(Zinc, bolt(CloserX, sheaveY, cz + 0.006, 0.006), discAt(CloserX, sheaveY, 0.005, -0.046, cz));
       this.weight = new Part(header);
-      this.weight.put(GrayPaint, at(disc(0.0155, 0, 0.2, { bevel: 0.003 }).alongY(), CloserX + CloserSheave, -0.2, cz));
+      this.weight.put(GrayPaint, disc(0.0155, 0, 0.2, { bevel: 0.003 }).map(([x, y, l]) => [x, y, l / 0.2]).alongX().move(0, 0, cz));
       this.weightCable = new Part(header).put(Zinc, strut(0.0012, cz - 0.0012, cz + 0.0012));
       this.closerCable = new Part(header).put(Zinc, strut(0.0012, cz - 0.0012, cz + 0.0012));
 
@@ -5547,7 +5790,7 @@ const Scene = (() => {
       this.hatch[0].at(S + xh, 0);
       this.hatch[1]?.at(other(m.hatch[1]), 0);
       const weightTop = Hd - 0.079 - kind.bumper + xh, sheaveY = Hd + 0.12;
-      this.weight.at(0, weightTop);
+      this.weight.stretch([CloserX + CloserSheave, weightTop, 0], [CloserX + CloserSheave, weightTop - clamp((0.2 * m.closerMass) / Mechanism.CloserMass, 0.02, 0.33)]);
       this.weightCable.stretch([CloserX + CloserSheave, sheaveY, 0], [CloserX + CloserSheave, weightTop]);
       this.closerCable.stretch([S + xh + PW - 0.03, sheaveY + CloserSheave, 0], [CloserX, sheaveY + CloserSheave]);
       this.key.at(...this.keyAt, 0, m.key ? -0.7 : 0);
@@ -5673,7 +5916,7 @@ const Scene = (() => {
     // The parts' names and where each stands: from afar the assemblies,
     // close up their parts, and from the landing what shows there. Hidden is
     // whether the car door, solid, stands before the clutch.
-    labels(doors, { close, landing, above, walls, hidden, cab }) {
+    labels(doors, { close, landing, above, aside, walls, hidden, cab }) {
       const { HubX, RollerY, LockX, PickupX, LinkX, BeakPivotX, KeeperFace, LockBox, LockPivot, CamRollerX } = this.places;
       const m = doors.mechanism, z = m.z, { kind, strike: S, slow, behind } = this, PW = kind.width, xh = S + m.hatch[0], xc = S + m.car[0];
       const out = [];
@@ -5688,6 +5931,7 @@ const Scene = (() => {
         add('hall lantern', 0.1, Hd + 0.27, -0.276 - behind);
         add('call button', this.callAt, 1.05, -0.276 - behind);
         add('landing sill', 0.35, 0, -0.09 - behind);
+        if (this.jambs) { const [x, y, depth] = this.jambs[aside < 0 ? 1 : 0]; add('braille plate', x, y, depth - behind); }
         return out;
       }
       const fromCar = !landing && !above, k = m.clutch, { arm } = this;
@@ -7077,7 +7321,7 @@ const Elevator = (() => {
   const Step = 1e-3, Fine = 10;  // the doors take ten steps for each of the rest's
   // What belongs to a hoistway door, in a mechanism.
   const Ledge = 5.5 * 0.0254;    // the most anybody steps up or down through the doors
-  const Hatch = ['hatch', 'hatchV', 'u', 'uV', 'pry', 'key'];
+  const Hatch = ['hatch', 'hatchV', 'u', 'uV', 'pry', 'key', 'closerShare', 'closerMass'];
   // A door with no operator near it.
   const Still = { on: false, frequency: 0, torqueLimit: 0 };
   // Center-opening panels go half as far as the others do. At the operator's
@@ -7138,7 +7382,8 @@ const Elevator = (() => {
     // Set up as another was that had more floors or fewer: loaded and adjusted
     // like it, but with nothing wrong.
     setLike(other) {
-      for (const name of ['advance', 'lightCurtain']) this.settings[name] = other.settings[name];
+      for (const name of ['advance', 'lightCurtain', 'closers']) this.settings[name] = other.settings[name];
+      this.closers = other.closers;
       this.works.settings.load = other.works.settings.load;
       this.traffic.settings = { ...other.traffic.settings };
       for (const name of ['turns', 'adjusted']) if (other.works[name]) this.works[name] = { ...other.works[name] };
@@ -7153,6 +7398,7 @@ const Elevator = (() => {
         m.z = m.zTarget = 0.3;
       }
       this.near = 0;
+      this.hangClosers();
       this.traffic.clear();
       this.pressed = {};   // buttons, by how long they are still in
       this.held = {};      // and those a hand is on
@@ -7168,6 +7414,17 @@ const Elevator = (() => {
       m.z = m.zTarget = z;
       this.hands();
     }
+    // Each hoistway door's closer, as strong as it was drawn to be, or all as they were
+    // designed. None is drawn until the page does.
+    hangClosers() {
+      const own = this.settings.closers && this.closers !== undefined;
+      this.floors.forEach((_, i) => this.at(i).hangCloser(own ? Closers.share(this.closers, i) : 1));
+    }
+    drawClosers(draw = Closers.draw()) {
+      this.closers = draw;
+      this.hangClosers();
+      this.wake();
+    }
     configureDoors(settings) {
       this.sim.mechanism.configure({ ...settings });
       for (const m of this.landings) m.configure({ ...settings });
@@ -7175,6 +7432,7 @@ const Elevator = (() => {
 
     set(name, value) {
       this.settings[name] = value;
+      if (name === 'closers') this.hangClosers();
       this.apply();
       this.hands();
       this.wake();
@@ -7362,6 +7620,7 @@ const Lift = (() => {
     power: true, battery: true, carStop: false, topStop: false, pitStop: false,
     mode: 'auto',  // or independent, inspection, and access at the first floor, access1, or the top one
     fire: 'off', fire2: 'off', lightCurtain: true,
+    closers: true,   // each hoistway door's closer as strong as its own draw has it, or all alike
     advance: false,  // the doors open as soon as it is in the door zone
   };
 
@@ -8877,6 +9136,7 @@ const TractionLift = (() => {
     power: true, carStop: false, topStop: false, pitStop: false,
     mode: 'auto',  // or independent, inspection, and access at the first floor, access1, or the top one
     fire: 'off', fire2: 'off', lightCurtain: true,
+    closers: true,   // each hoistway door's closer as strong as its own draw has it, or all alike
     advance: false,  // the doors open as soon as it is in the door zone
   };
 
@@ -13049,7 +13309,8 @@ class People {
 const Fixtures = (() => {
   const { box, disc, discAt, plate, rect, roundRect, circle, lathe, Shape } = Shapes;
   const { Paint, lamp } = Look, { Bright, CarStainless, Stainless } = Paint;
-  const { cos, sin, PI, hypot, abs, tan, acos, min, max } = Math;
+  const { words, wide, stroke, Letters, Between, Space } = Lettering;
+  const { cos, sin, PI, hypot, tan, acos, min, max } = Math;
 
   const Bezel = { color: [0.014, 0.014, 0.016], rough: 0.36 }, Red = { color: [0.42, 0.012, 0.016], rough: 0.34 }, Ink = { color: [0.05, 0.05, 0.065], rough: 0.6 };
   // Satin, so that it is as pale as the light on it even where it has nothing to mirror.
@@ -13058,63 +13319,8 @@ const Fixtures = (() => {
   // A lens, and the bar over the emergency light, with nothing lit behind them.
   const LensOff = [0.5, 0.52, 0.57], Lit = [1, 0.36, 0.04], Segment = [1, 0.055, 0.035], Diffuser = [0.68, 0.68, 0.7];
 
-  // ---- Lettering: engraved, or filled with paint, so flat, each letter a pen's strokes. ----
+  // ---- Lettering: engraved, or filled with paint, so flat. ----
 
-  // The pen's way, in letters one high: straight on from point to point, or round part of
-  // an oval, by its middle, half its width and height, and from which angle to which.
-  const round = (x, y, rx, ry, from, to) => Array.from({ length: Math.ceil(abs(to - from) / 24) + 1 }, (_, k, a = Math.ceil(abs(to - from) / 24)) => { const t = ((from + ((to - from) * k) / a) * PI) / 180; return [x + rx * cos(t), y + ry * sin(t)]; });
-  const Letters = {
-    A: [0.66, [[0, 0], [0.33, 1], [0.66, 0]], [[0.12, 0.33], [0.54, 0.33]]], B: [0.58, [[0, 0], [0, 1], ...round(0.31, 0.76, 0.22, 0.24, 90, -90), [0, 0.52]], [[0.3, 0.52], ...round(0.33, 0.26, 0.25, 0.26, 90, -90), [0, 0]]],
-    C: [0.64, round(0.34, 0.5, 0.34, 0.5, 48, 312)], D: [0.62, [[0, 0], [0, 1], ...round(0.25, 0.5, 0.37, 0.5, 90, -90), [0, 0]]],
-    E: [0.5, [[0.5, 1], [0, 1], [0, 0], [0.5, 0]], [[0, 0.52], [0.44, 0.52]]], F: [0.48, [[0.48, 1], [0, 1], [0, 0]], [[0, 0.52], [0.42, 0.52]]],
-    G: [0.67, [...round(0.34, 0.5, 0.34, 0.5, 48, 318), [0.66, 0.26], [0.66, 0.47], [0.38, 0.47]]], H: [0.6, [[0, 0], [0, 1]], [[0.6, 0], [0.6, 1]], [[0, 0.52], [0.6, 0.52]]],
-    I: [0, [[0, 0], [0, 1]]], K: [0.58, [[0, 0], [0, 1]], [[0.56, 1], [0, 0.4]], [[0.2, 0.6], [0.58, 0]]], L: [0.46, [[0, 1], [0, 0], [0.46, 0]]],
-    M: [0.74, [[0, 0], [0, 1], [0.37, 0.14], [0.74, 1], [0.74, 0]]], N: [0.6, [[0, 0], [0, 1], [0.6, 0], [0.6, 1]]], O: [0.72, round(0.36, 0.5, 0.36, 0.5, 0, 360)],
-    P: [0.55, [[0, 0], [0, 1], ...round(0.3, 0.74, 0.25, 0.26, 90, -90), [0, 0.48]]], R: [0.57, [[0, 0], [0, 1], ...round(0.3, 0.74, 0.25, 0.26, 90, -90), [0, 0.48]], [[0.3, 0.48], [0.57, 0]]],
-    S: [0.55, [...round(0.28, 0.745, 0.25, 0.255, 25, 270), ...round(0.28, 0.245, 0.27, 0.245, 90, -155)]], T: [0.56, [[0, 1], [0.56, 1]], [[0.28, 1], [0.28, 0]]],
-    U: [0.6, [[0, 1], ...round(0.3, 0.3, 0.3, 0.3, 180, 360), [0.6, 1]]], V: [0.64, [[0, 1], [0.32, 0], [0.64, 1]]], W: [0.92, [[0, 1], [0.23, 0], [0.46, 0.9], [0.69, 0], [0.92, 1]]],
-    X: [0.6, [[0, 0], [0.6, 1]], [[0, 1], [0.6, 0]]], Y: [0.62, [[0, 1], [0.31, 0.46], [0.62, 1]], [[0.31, 0.46], [0.31, 0]]],
-    0: [0.54, round(0.27, 0.5, 0.27, 0.5, 0, 360)], 1: [0.22, [[0, 0.8], [0.2, 1], [0.2, 0]]], 2: [0.54, [...round(0.27, 0.72, 0.26, 0.28, 165, -25), [0, 0], [0.54, 0]]],
-    3: [0.54, [...round(0.26, 0.755, 0.24, 0.245, 150, -90), ...round(0.26, 0.255, 0.27, 0.255, 90, -150)]], 4: [0.56, [[0.42, 0], [0.42, 1], [0, 0.3], [0.56, 0.3]]],
-    5: [0.54, [[0.48, 1], [0.09, 1], ...round(0.26, 0.32, 0.27, 0.32, 135, -150)]], 6: [0.55, round(0.28, 0.3, 0.27, 0.3, 0, 360), [...round(0.28, 0.5, 0.27, 0.5, 48, 180), [0.01, 0.3]]],
-    7: [0.52, [[0, 1], [0.52, 1], [0.16, 0]]], 8: [0.54, round(0.27, 0.75, 0.23, 0.25, 0, 360), round(0.27, 0.25, 0.27, 0.25, 0, 360)], 9: [0.54, round(0.27, 0.7, 0.27, 0.3, 0, 360), round(0.27, 0.5, 0.27, 0.5, 0, -130)],
-    '.': [0, [[0, 0], [0, 0.02]]], ',': [0, [[0, 0.03], [-0.04, -0.12]]], '’': [0, [[0, 1], [0, 0.78]]],
-  };
-  // A stroke so wide along those points. Where it turns hard it is squared off, and where
-  // it bends the two sides follow.
-  const stroke = (s, path, half, z) => {
-    const points = path.filter((p, k) => !k || hypot(p[0] - path[k - 1][0], p[1] - path[k - 1][1]) > 1e-7);
-    const way = points.slice(1).map((p, k) => { const [x, y] = [p[0] - points[k][0], p[1] - points[k][1]], l = hypot(x, y); return [x / l, y / l]; });
-    const end = (k, d, out) => { const [x, y] = points[k]; return [[x + d[0] * out - d[1] * half, y + d[1] * out + d[0] * half], [x + d[0] * out + d[1] * half, y + d[1] * out - d[0] * half]]; };
-    const vertex = ([x, y]) => s.vertex(x, y, z, 0, 0, 1);
-    let from = end(0, way[0], -half).map(vertex);
-    way.forEach((d, k) => {
-      const next = way[k + 1], turn = next ? acos(max(-1, min(1, d[0] * next[0] + d[1] * next[1]))) : PI;
-      let to;
-      if (turn < 0.75) {
-        const m = [d[0] + next[0], d[1] + next[1]], l = hypot(...m), [x, y] = points[k + 1], w = half / cos(turn / 2);
-        to = [[x - (m[1] / l) * w, y + (m[0] / l) * w], [x + (m[1] / l) * w, y - (m[0] / l) * w]].map(vertex);
-      } else to = end(k + 1, d, half * (next ? min(1, tan(turn / 2)) : 1)).map(vertex);
-      s.quad(from[0], from[1], to[1], to[0]);
-      from = turn < 0.75 || !next ? to : end(k + 1, next, -half * min(1, tan(turn / 2))).map(vertex);
-    });
-  };
-  const Between = 0.24, Space = 0.42;
-  const wide = (text, pen) => [...text].reduce((sum, c, k) => sum + (c === ' ' ? Space : Letters[c][0] + pen + (k ? Between : 0)), 0);
-  // Words about that place, so high, with a pen so wide for their height; squeezed across
-  // if they are to be narrower than they would be.
-  const words = (text, x, y, high, z, { pen = 0.13, most = Infinity } = {}) => {
-    const s = new Shape(), k = high / (1 + pen), long = wide(text, pen), squeeze = min(1, most / (long * k));
-    let at = -long / 2 + pen / 2;
-    [...text].forEach((c, i) => {
-      if (c === ' ') { at += Space; return; }
-      if (i) at += Between;
-      const [across, ...paths] = Letters[c];
-      for (const path of paths) stroke(s, path.map(([a, b]) => [x + (at + a) * k * squeeze, y + (b - 0.5) * k]), (pen * k) / 2, z);
-      at += across + pen;
-    });
-    return s;
-  };
   // Words round a circle, their middle at that angle: over the top with their feet
   // toward the middle, or along the bottom with their heads to it.
   const arched = (text, x, y, r, middle, high, z, { pen = 0.15, under = false } = {}) => {
@@ -13495,6 +13701,7 @@ class Hoistway {
       for (const material of [Stainless, DialInk, Bright, WhitePlastic, ...['floor', 'up', 'doorOpen', 'doorClose', 'alarm'].map((name) => scene.cab.lamps[name])]) scene.cab.front.shapes.delete(material);
       scene.root.at(0, y);
       this.root.children.push(scene.root);
+      scene.nameFloor(String(floor + 1), !floor);
       // The buttons on the wall beside it, in place of the scene's own.
       scene.walls.shapes.delete(scene.lamps.call);
       const { lamps, hat, key } = Fixtures.hall(scene.walls, scene.callAt, 1.05, -0.262, this.hallCalls(floor), !floor);
@@ -14018,7 +14225,7 @@ class Hoistway {
     if (z > 0.55 && h - lift.h > Cab.Height - 0.1 && distance < 6) return this.topLabels(lift);
     if (floor !== lift.near) return [];
     const landing = eye[2] < -0.3;
-    return this.scenes[floor].labels(lift.doorsAt(floor), { close: distance < 1.6, landing, above: camera.now.rise > 0.7, walls: show.walls, cab: show.cab, hidden: !show.phantom && eye[2] > Scene.CarDoorFace })
+    return this.scenes[floor].labels(lift.doorsAt(floor), { close: distance < 1.6, landing, above: camera.now.rise > 0.7, aside: eye[0], walls: show.walls, cab: show.cab, hidden: !show.phantom && eye[2] > Scene.CarDoorFace })
       .filter(({ text }) => text !== 'car operating panel').map((l) => (l.text === 'hall lantern' ? { ...l, at: [this.scenes[floor].callAt, Hoistway.LanternAt, l.at[2]] } : l))
       .concat(show.cab && (!landing || lift.doorway) ? [{ text: 'riding lantern', at: this.riding.at[landing ? 1 : 0] }] : []).map((l) => ({ ...l, at: [l.at[0], l.at[1] + low, l.at[2]] }));
   }
@@ -18132,7 +18339,7 @@ class MrlBuilding extends TractionBuilding {
 
 // Which one this is. bin/build.py counts the builds: each that comes out other
 // than the last is the next one.
-const Version = { number: '1.0', build: 66 };
+const Version = { number: '1.0', build: 73 };
 </script>
 <script>
 'use strict';
@@ -18481,6 +18688,7 @@ class Desk {
       ['Car door open', () => `${number(Math.max(0, this.doors.car[0]) / Inch, 1)} in.`],
       ['Hoistway doors open', () => { const open = lift.floors.map((_, i) => lift.at(i).hatch[0] / Inch), any = open.flatMap((v, i) => (v > 0.05 ? [`${Ordinals[i]} ${number(v, 1)} in.`] : [])); return any.join(', ') || 'none'; }],
       ['Interlocks', () => { const open = lift.floors.flatMap((_, i) => { const d = lift.at(i); return d.doorLock && d.hatchContact ? [] : [Ordinals[i]]; }); return open.length ? `${open.join(', ')} open` : 'all made'; }],
+      ['Closer at this landing', () => `${number(this.doors.closerMass / Traction.Pound, 1)} lb`],
       ['Clutch', () => this.clutch()],
     ];
   }
@@ -18501,8 +18709,13 @@ class Desk {
       ['Took the stairs', () => people(traffic.gaveUp)],
     ];
   }
+  // A new draw goes with having each its own again.
+  get ownClosers() {
+    const { lift } = this;
+    return ['Door closers each of their own strength', '', () => lift.settings.closers, (on) => { if (on) lift.closers = Closers.draw(); lift.set('closers', on); }];
+  }
   doorSwitches() {
-    return [['Advance door opening', '', ...this.setting('advance')], ['Light curtain', 'E', ...this.setting('lightCurtain')], ['Grit in the hoistway doors’ sills', '', ...this.doorFault('debris')], ['Gummed-up lock pivots', '', ...this.doorFault('stickyLock')]];
+    return [['Advance door opening', '', ...this.setting('advance')], ['Light curtain', 'E', ...this.setting('lightCurtain')], this.ownClosers, ['Grit in the hoistway doors’ sills', '', ...this.doorFault('debris')], ['Gummed-up lock pivots', '', ...this.doorFault('stickyLock')]];
   }
   stopSwitches() {
     return [['Power (the disconnect)', 'P', ...this.setting('power')], ['Stop switch, in the car', 'S', ...this.setting('carStop')], ['Stop switch, car top', '', ...this.setting('topStop')], ['Stop switch, pit', '', ...this.setting('pitStop')]];
@@ -19889,6 +20102,8 @@ class Page {
   // The one chosen, its side of the page, and what is drawn of it. The others,
   // once they have been looked at, wait as they were left.
   let desk, lift, places;
+  // How strong each hoistway door's closer is, whichever elevator it is of.
+  const drawn = Closers.draw(asked.get('closers'));
   // Relays or a computer, as last asked for: it is kept for the next elevator, though
   // this one may have only the other.
   let controlled = 'relay';
@@ -20074,6 +20289,8 @@ class Page {
     lift?.release();
     if (!fits) {
       const made = (desks[id] = new Side(doors.doors, stops, option));
+      made.lift.settings.closers = asked.get('closers') !== 'alike';
+      made.lift.drawClosers(drawn);
       if (was) {
         made.lift.setLike(was.lift);
         delete heard[id];

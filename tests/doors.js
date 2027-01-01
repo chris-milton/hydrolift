@@ -262,4 +262,29 @@ const DoorTests = ({ test, check }) => {
         for (const { text, at } of [...building.labels(lift), ...building.topLabels(lift)]) check(text && at.every(Number.isFinite), `the label ${text} is nowhere`);
       }
     });
+
+  // What the closer at each landing weighs.
+  const weighed = (lift) => lift.floors.map((_, k) => lift.at(k).closerMass);
+  for (const which of Object.keys(Lifts))
+    test(`${which}: every landing keeps a closer of its own as the car goes by, and the doors open, shut and lock at each`, () => {
+      for (const [draw, kind, fits] of [[0, 'two', 'the E5A'], [0.999, 'center', 'the MONXT']]) {
+        const lift = fitted(which, kind, fits), alike = weighed(lift)[0];
+        check(weighed(lift).every((v) => v === alike), 'not alike before they were drawn');
+        lift.drawClosers(draw);
+        const own = weighed(lift), same = (what) => check(weighed(lift).every((v, k) => v === own[k]), `${what}: ${weighed(lift)}, not ${own}`);
+        check(own.every((v, k) => Math.abs(v / alike - Closers.share(draw, k)) < 1e-9), `${own}`);
+        for (const floor of [lift.floors.length - 1, 0, 1, 2]) {
+          go(lift, floor);
+          same(`at floor ${floor + 1}`);
+          until(lift, 'the doors to shut', shut);
+        }
+        check(lift.control.stalls === 0 && lift.faults.length === 0, `${lift.control.stalls} stalls, ${lift.faults}`);
+        lift.reset(); same('after a reset');
+        lift.restore(); same('as installed');
+        const other = fitted(which, kind, fits); other.setLike(lift);
+        check(weighed(other).every((v, k) => v === own[k]), 'others in the one that took its place');
+        lift.set('closers', false);
+        check(weighed(lift).every((v) => v === alike), 'not alike again');
+      }
+    });
 };
