@@ -428,11 +428,12 @@ h3 { margin: 12px 0 4px; font-size: 14px; font-weight: 650; }
       <select id="operator" aria-label="Door operator">
         <option value="movfr">GAL MOVFR, with a crank and arms</option>
         <option value="monxt">GAL MONXT, with a belt</option>
+        <option value="master">Westinghouse Master type, of 1956</option>
       </select>
       <select id="interlock" aria-label="Clutch and interlock">
         <option value="gal">GAL LWZ-2 clutch and interlock</option>
         <option value="e5a">Westinghouse E5A, with a fixed vane</option>
-        <option value="block">Early Westinghouse block, with a retiring cam</option>
+        <option value="block">Westinghouse B-2, with a retiring cam</option>
         <option value="nxt" disabled>GAL NXT, the MONXT’s own</option>
       </select>
       <select id="obstruction" aria-label="In the doorway">
@@ -444,7 +445,7 @@ h3 { margin: 12px 0 4px; font-size: 14px; font-weight: 650; }
       <div id="doors-switches"></div>
       <div id="hands"></div>
       <div class="row"><button type="button" data-hold="push" title="Hold to push at the car door from inside">Push the car door open, from inside</button></div>
-      <p class="note">Hold the key to unlock a hoistway door, then pry it open. While there is power the operator holds the car door shut against a push. Without it the door gives at a landing. Between floors the LWZ-2 clutch locks it, and the E5A and the block do not; and with the MONXT only the belt unlocks it. Another kind of doors, operator or interlock starts over at the first floor.</p></section>
+      <p class="note">Hold the key to unlock a hoistway door, then pry it open. While there is power the operator holds the car door shut against a push. Without it the door gives at a landing. Between floors the LWZ-2 clutch locks it, and the E5A and the B-2 do not; and with the MONXT only the belt unlocks it. Another kind of doors, operator or interlock starts over at the first floor.</p></section>
   </div>
 </template>
 
@@ -559,8 +560,9 @@ class DriveArm {
   };
   static LinkShut = 20 * Degree;
 
+  // One of those, or one made otherwise (master.js).
   constructor(kind = 'clutch') {
-    const k = DriveArm.Kinds[kind];
+    const k = (this.made = DriveArm.Kinds[kind] || kind);
     this.kind = kind;
     for (const name of ['crank', 'lower', 'upper', 'clutchLink', 'hubAt']) this[name] = k[name] * Inch;
     this.pivot = k.pivot.map((v) => v * Inch);
@@ -592,17 +594,23 @@ class DriveArm {
     this.turn(0);
   }
 
-  // The crank so far round from shut: where that puts the door and the clutch
-  // link, and how fast each moves with it.
-  turn(psi) {
-    const { crank, lower, upper, clutchLink, pivot, pulley, link } = this;
+  // How the arm leans with the crank so far round from shut, and how fast that
+  // changes with it.
+  leans(psi) {
+    const { crank, upper, pivot, pulley, link } = this;
     const phi = this.crankShut + this.way * psi, cosPhi = Math.cos(phi), sinPhi = Math.sin(phi);
     const kx = pulley[0] + crank * cosPhi, ky = pulley[1] + crank * sinPhi;
     const dx = kx - pivot[0], dy = ky - pivot[1], d = Math.hypot(dx, dy);
     const lean = Math.atan2(dy, dx) - Math.acos((upper * upper + d * d - link * link) / (2 * upper * d));
     const c = Math.cos(lean), s = Math.sin(lean);
     const ex = pivot[0] + upper * c - kx, ey = pivot[1] + upper * s - ky;
-    const leanRate = (this.way * crank * (ey * cosPhi - ex * sinPhi)) / (upper * (ey * c - ex * s));
+    return [lean, (this.way * crank * (ey * cosPhi - ex * sinPhi)) / (upper * (ey * c - ex * s))];
+  }
+
+  // Where that puts the door and the clutch link, and how fast each moves with
+  // the crank.
+  turn(psi) {
+    const { lower, clutchLink, pivot } = this, [lean, leanRate] = this.leans(psi), c = Math.cos(lean), s = Math.sin(lean);
     const rise = (pivot[1] - lower * s + this.hubDown) / clutchLink;
     this.angle = Math.asin(rise);
     const across = Math.cos(this.angle);
@@ -910,6 +918,70 @@ const TabStiffness = 5e4, TabDamping = 40;
 const LockStiffness = 1.2e6, LockDamping = 4000;
 
 return { DriveArm, Clutch };
+})();
+</script>
+<script>
+'use strict';
+
+// The drive arms of Westinghouse's “Master Type” door operator, as it was in 1956: a motor
+// and a worm gear on the car's header, and on the gear's shaft one crank, which swings one
+// drive arm by a link. On center-opening doors that arm has the other one with it: a long
+// bar goes across the doorway from over the first one's pivot to under the other's, and so
+// that one swings the other way.
+//
+// It is after the picture of one in Westinghouse's buyer's guide of 1956, which gives no
+// measures and shows none for side-opening doors. So the arms are hung on the door just as
+// GAL's are (clutch.js), for the same clutches, blocks and vanes to fit, and the crank, the
+// link and the bar's pins are set here for the door to go as far for each turn of the crank
+// as the MOVFR has it. On a side-opening door the link takes the arm below its pivot, as
+// the MOVFR's does. The bar isn't quite true: between the ends the other panel is up to
+// 7/8 in. behind.
+//
+// Lengths are meters, angles radians, and across and up as in clutch.js.
+const Master = (() => {
+  const Inch = 0.0254, { clutch, side } = DriveArm.Kinds;
+
+  // In inches and degrees, as the others.
+  const Near = { ...clutch, crank: 5.375, upper: 12, pulley: [13, 19.5], crankShut: 11.5 };
+  const Side = { ...side, crank: 5.75, upper: -12, pulley: [12, 18.2], crankShut: 179 };
+
+  // The arm across the doorway, which has the bar and no crank. Its across is out to the
+  // left.
+  class FarArm extends DriveArm {
+    // Where the bar is pinned: so far over the first one's pivot, and under this one's.
+    static Pins = [5, 4.845].map((v) => v * Inch);
+
+    constructor(near) { super({ ...Near, near }); }
+
+    // The bar's two ends, with the arms leaning so.
+    ends(near, far) {
+      const [px, py] = this.pivot, [a, b] = FarArm.Pins;
+      return [[-px - a * Math.cos(near), py + a * Math.sin(near)], [px - b * Math.cos(far), py - b * Math.sin(far)]];
+    }
+    // As long as the two arms ask of it, standing alike with the door shut.
+    get bar() {
+      if (!this.long) {
+        const shut = this.made.near.turn(0).lean, [p, q] = this.ends(shut, shut);
+        this.long = Math.hypot(q[0] - p[0], q[1] - p[1]);
+      }
+      return this.long;
+    }
+    leans(psi) {
+      const [near, rate] = this.made.near.leans(psi), [a, b] = FarArm.Pins, [px, py] = this.pivot, [[qx, qy]] = this.ends(near, 0);
+      const dx = px - qx, dy = py - qy, d = Math.hypot(dx, dy);
+      const lean = Math.atan2(dy, dx) + Math.acos((b * b + d * d - this.bar * this.bar) / (2 * b * d));
+      const ex = px - b * Math.cos(lean) - qx, ey = py - b * Math.sin(lean) - qy;
+      return [lean, (rate * a * (ex * Math.sin(near) + ey * Math.cos(near))) / (b * (ex * Math.sin(lean) - ey * Math.cos(lean)))];
+    }
+  }
+
+  // Its arms for a kind of entrance, the one with the crank first.
+  const arms = (entrance) => {
+    if (entrance.side) return [new DriveArm(Side)];
+    const near = new DriveArm(Near);
+    return [near, new FarArm(near)];
+  };
+  return { arms, FarArm };
 })();
 </script>
 <script>
@@ -1619,7 +1691,8 @@ const Freight = (() => {
     static End = 0.1;
     static Slant = 0.045;
 
-    constructor() { this.reset(); }
+    // All the way down it has an interlock's roller in so far.
+    constructor(push = BiParting.Throw) { this.throw = push; this.reset(); }
     // Down, as it is wherever the car stands. Its motor lifts it only for the car to run.
     reset() {
       this.rise = 0;
@@ -1637,7 +1710,7 @@ const Freight = (() => {
     push(above) {
       const C = RetiringCam, off = abs(above) - C.Flat;
       if (off > C.End) return -1;
-      return BiParting.Throw - this.back - max(0, off) * (C.Slant / C.End);
+      return this.throw - this.back - max(0, off) * (C.Slant / C.End);
     }
 
     step(dt, on, load = 0) {
@@ -1753,24 +1826,25 @@ class FreightMechanism {
 <script>
 'use strict';
 
-// The drive block of early Westinghouse hoistway doors: a solid block with a
-// notch in it, where the pickup rollers of a clutch would be, that has no moving
-// parts, and the vane fixed to the car door that stands in the notch. It only drives. The door is locked by
-// an interlock of its own, over it, whose roller is off to the side where a
-// retiring cam on the car can push it.
+// The Westinghouse B-2 interlock and the drive block that goes with it. The block,
+// where the pickup rollers of a clutch would be, is solid, with a slot in it and no
+// moving parts, and a vane fixed to the car door stands in the slot. It only drives.
+// The door is locked by a latch on its hanger, whose nose drops in behind the low end
+// wall of a box on the header, and a retiring cam on the car is what lifts that.
 //
-// To open, the cam is let down. It pushes the roller in, and a bell crank and a
-// rod along the header lift the hook off its keeper. A switch the cam works then
-// lets the operator start. The vane crosses what play it has in the notch and
-// takes the door along by one side of it; closing, by the other, or the closer
-// brings the door after it. Shut, it stays unlocked while the car stands there. The
-// cam's motor lifts it away only for the car to run, and the hook drops then.
+// To open, the cam is let down. It pushes a roller in, whose arm is clamped on a
+// shaft along the header. That turns, and a pin across it, inside the box, rocks a
+// lever, whose lip lifts the latch's nose clear of the wall. A switch the cam works
+// then lets the operator start. The vane crosses what play it has in the slot and takes
+// the door along by one side of it; closing, by the other, or the closer brings the
+// door after it. Shut, it stays unlocked while the car stands there. The cam's motor
+// lifts it away only for the car to run, and the latch drops then.
 //
-// The block is after a photograph of one: a thick molded block with a square
-// notch, bolted through slots in an angle on the door. Its measures are reckoned
-// from the bolts in that. How a lock on the header is worked by a cam, a roller, a
-// lever and a rod is from a patent for one; that cam, and the order of things,
-// are the freight doors' (freight.js). Everything else is this simulation's own.
+// The lock's parts, and how they go together, are after the exploded view in a parts
+// catalog, and so are the block's length and its slot; how it is mounted is after a
+// photograph of one. The catalog gives no measures of the lock: they are reckoned from
+// the picture, by the door hanger's roller in it. The cam, and the order of things, are
+// the freight doors' (freight.js). Everything else is this simulation's own.
 //
 // Lengths are meters. Across is outward from the leading edge of the door, and
 // what the lock does is reckoned at its roller, which the cam pushes toward the
@@ -1783,38 +1857,47 @@ const SolidBlock = (() => {
   const Stiffness = 5e5, Damping = 350;
 
   return class SolidBlock {
-    // The block: how long it lies along the door, and how thick it is.
+    // The block on its base, the longest of the four there were: how long it lies along
+    // the door, how long its base, and how thick it is.
     static Long = 7.5 * Inch;
+    static Base = 10 * Inch;
     static Thick = 1 * Inch;
-    // Its notch, and the vane in the middle of that.
-    static Notch = 1.75 * Inch;
-    static VaneWide = 1.125 * Inch;
-    static Gap = (SolidBlock.Notch - SolidBlock.VaneWide) / 2;
+    // Its slot, and the vane in the middle of that.
+    static Slot = 1.625 * Inch;
+    static VaneWide = 1 * Inch;
+    static Gap = (SolidBlock.Slot - SolidBlock.VaneWide) / 2;
     // The vane is two feet long, and has the block as far as that goes.
     static VaneHalf = 12 * Inch;
     static VaneZone = SolidBlock.VaneHalf - SolidBlock.Thick / 2;
     // The cam, dropped, unlocks the door not quite so far off level.
-    static Zone = Freight.RetiringCam.Flat + 0.012;
+    static Zone = Freight.RetiringCam.Flat + 0.008;
 
-    // The lock: from the bell crank's pin to the roller, and to the rod; and from
-    // the hook's pin to that, and to the hook's nose.
-    static RollerArm = 0.105;
-    static RodArm = 0.045;
-    static HookDrop = 0.045;
-    static HookArm = 0.0766;
-    static Throw = Freight.BiParting.Throw;
-    static turnAt(pushed) { return Math.asin(pushed / SolidBlock.RollerArm); }
+    // The lock: the roller's arm, and how far that leans out toward the car; the pin
+    // across the shaft; the lever, from its own pin to the eye that one is in and to the
+    // lip; and the latch, from its pin to the back of its nose and to where the lip is
+    // under that.
+    static Arm = 0.112;
+    static Lean = 0.051;
+    static Pin = 0.026;
+    static Lever = { eye: 0.046, lip: 0.054 };
+    static Latched = { nose: 0.065, lip: 0.074 };
+    // How far the cam pushes the roller in, and how far that turns the shaft.
+    static Throw = 0.03;
+    static turnAt(pushed) { const { Arm, Lean } = SolidBlock; return Math.asin(Lean / Arm) - Math.asin((Lean - Math.min(Math.max(pushed, -0.01), 0.045)) / Arm); }
+    // The pin is as far up at one end of that as it is down at the other.
+    static PinUp = SolidBlock.turnAt(SolidBlock.Throw) / 2;
+    static eyeAt(pushed) { return SolidBlock.Pin * Math.sin(SolidBlock.PinUp - SolidBlock.turnAt(pushed)); }
     static Latch = {
-      stroke: SolidBlock.Throw + 0.0012, lift: (SolidBlock.HookArm / SolidBlock.HookDrop) * (SolidBlock.RodArm / SolidBlock.RollerArm),
-      depth: 0.0095, play: 0.0016, contact: 0.0064,
-      // The keeper is 16 mm across and the hook's foot 4; the hook's sloped nose
-      // is the ramp.
-      top: 0.02, ramp: 0.018,
-      mass: 1.3, weight: 14, rate: 300, damping: 20, stopDamping: 250, sticky: 21,
-      wall: 1e6, wallDamping: 4000,
+      stroke: SolidBlock.Throw + 0.0012,
+      lift: ((2 * SolidBlock.Pin * Math.sin(SolidBlock.PinUp)) / SolidBlock.Throw) * (SolidBlock.Lever.lip / SolidBlock.Lever.eye) * (SolidBlock.Latched.nose / SolidBlock.Latched.lip),
+      // The wall is 2.5 mm thick, and the nose 24 long underneath; the slope before that
+      // is the ramp, gentle enough for the weakest closer to bring the latch up over the wall.
+      depth: 0.0061, play: 0.0016, contact: 0.0042, top: 0.0265, ramp: 0.014,
+      mass: 0.3, weight: 1.6, rate: 15, damping: 4, stopDamping: 120, sticky: 5,
+      wall: 4e6, wallDamping: 9000,
     };
     // As with any fixed vane, the operator is set to slow the doors no quicker than
-    // the closer can, or the door would run on ahead across the notch and knock.
+    // the closer can, or the door would run on ahead across the slot and knock.
     static Speeds = {
       center: { highOpen: 28, openAccel: 45, openDecel: 26, mediumOpen: 16 },
       single: { highOpen: 22, openAccel: 45, openDecel: 20, mediumOpen: 16 },
@@ -1832,17 +1915,17 @@ const SolidBlock = (() => {
       this.setTiming(settings);
     }
 
-    // The adjustment: the block moved along the door in its angle's slots, outward.
+    // The adjustment: the block moved along the door by the slots in its base, outward.
     setTiming({ blockSet = 0 }) { this.blockSet = blockSet; }
 
-    // What is open on either side of the vane, the outer side of the notch first.
+    // What is open on either side of the vane, the outer side of the slot first.
     get gaps() { const ahead = this.across - this.blockSet; return [SolidBlock.Gap - ahead, SolidBlock.Gap + ahead]; }
 
     get locked() { return false; }
     get atRest() { return true; }
 
     // Leaves what the vane pushes on the block, and the block on the vane, the
-    // doors where they are. The vane comes up or down into the notch only where
+    // doors where they are. The vane comes up or down into the slot only where
     // it has room to.
     step(dt, car, carV, hatch, hatchV, lock, lockV, inZone) {
       this.across = car - hatch;
@@ -1959,8 +2042,9 @@ const Mechanism = (() => {
     static RatedTorque = 3.12;
     static RatedCurrent = 2.2;
 
-    // What works the car door: GAL's harmonic MOVFR, or its MONXT, with a belt.
-    static Operators = ['movfr', 'monxt'];
+    // What works the car door: GAL's harmonic MOVFR, or its MONXT, with a belt, or
+    // Westinghouse's Master type of 1956, with a worm gear.
+    static Operators = ['movfr', 'monxt', 'master'];
 
     // The clutch and interlock.
     static RollerRadius = 0.0159;
@@ -1980,7 +2064,7 @@ const Mechanism = (() => {
 
     // What couples the doors and locks the hoistway door: GAL's clutch on the
     // car door, to rollers and an interlock on the other; the Westinghouse E5A's
-    // drive blocks, worked by a fixed vane; or an early Westinghouse block with no
+    // drive blocks, worked by a fixed vane; or the block of its older B-2, with no
     // moving parts, with such a vane, and a retiring cam for the lock. The MONXT
     // comes with its own, 'nxt', and takes no other.
     static Interlocks = ['gal', 'e5a', 'block'];
@@ -2051,15 +2135,15 @@ const Mechanism = (() => {
       const { travel, bumper, ratio } = this.entrance;
       this.carTravel = [travel, travel / ratio];
       this.hatchTravel = [bumper, bumper / ratio];
-      // The MOVFR's drive arms: the one with the clutch, and on a center
-      // opening another for the left panel.
-      this.arms = operator === 'monxt' ? [] : this.entrance.arms.map((kind) => new DriveArm(kind));
+      // The drive arms of the MOVFR, or of the Master type: the one with the
+      // clutch, and on a center opening another for the left panel.
+      this.arms = operator === 'monxt' ? [] : operator === 'master' ? Master.arms(this.entrance) : this.entrance.arms.map((kind) => new DriveArm(kind));
       const [arm] = this.arms;
       this.clutch = operator === 'monxt' ? new Nxt(this.entrance) : interlock === 'e5a' ? new DriveBlocks() : interlock === 'block' ? new SolidBlock() : new Clutch(arm);
       this.latch = this.clutch.constructor.Latch || Mechanism.Latch;
       this.belt = operator === 'monxt' ? this.clutch : null;
       // The car's retiring cam, where the lock is one that it works.
-      this.cam = this.interlock === 'block' ? new Freight.RetiringCam() : null;
+      this.cam = this.interlock === 'block' ? new Freight.RetiringCam(SolidBlock.Throw) : null;
       // Spread, the MONXT's clutch has the car door just where the hoistway door
       // is, and both stop together.
       if (this.belt) this.carTravel = [...this.hatchTravel];
@@ -2113,6 +2197,7 @@ const Mechanism = (() => {
       this.cam?.reset();
       this.u = this.cam ? Math.min(this.lockStroke, Math.max(0, this.cam.push(z) + this.settings.camSet)) : 0;
       this.uV = 0;
+      this.shaft = this.u;
       this.z = this.zTarget = z;
       this.obstruction = 'none';
       this.obstructionIn = false;
@@ -2330,6 +2415,9 @@ const Mechanism = (() => {
         const reach = this.cam.push(this.z) + this.settings.camSet, push = stop(reach - this.u, -this.uV, SolidBlock.RollerStiffness, SolidBlock.RollerDamping);
         this.cam.step(dt, drive.cam, push);
         fu += push;
+        // Its shaft goes as far as the cam has it, or the latch leans on it: the key, and the
+        // wall the nose rides over, lift the latch alone.
+        this.shaft = Math.max(Math.min(this.shaft, this.u), Math.min(this.u, reach));
       }
 
       // The hook on its keeper.
@@ -2818,7 +2906,7 @@ class Simulation {
     const { mechanism, boards } = this, { lightCurtain } = this.control.settings;
     mechanism.fit(entrance, interlock, operator);
     if (boards[mechanism.operator]) boards[mechanism.operator].fit(mechanism);
-    else boards[mechanism.operator] = new BeltControl(mechanism);
+    else boards[mechanism.operator] = new (mechanism.belt ? BeltControl : Control)(mechanism);
     this.control = boards[mechanism.operator];
     this.control.configure({ ...this.control.settings, lightCurtain });
     this.reset();
@@ -4411,6 +4499,7 @@ const Look = (() => {
     RollerRed: { color: [0.42, 0.018, 0.018], rough: 0.35 },
     Copper: { color: [0.85, 0.42, 0.26], metal: 1, rough: 0.25 },
     Casting: { color: [0.028, 0.029, 0.031], rough: 0.5, metal: 0.25 },
+    MachineGray: { color: [0.092, 0.098, 0.105], rough: 0.4 },  // the Master type operator
     BlackSteel: { color: [0.02, 0.021, 0.023], rough: 0.36 },
     Insulator: { color: [0.012, 0.012, 0.012], rough: 0.32 },
     // The clutch's base, which stands between the car and the rollers.
@@ -4631,9 +4720,8 @@ const Movfr = (() => {
       this.way = kind.side ? 1 : -1;
       this.center = [kind.strike + first.pulley[0], Hd + first.pulley[1]];
       this.lamps = {};
-      this.header = new Part(car);
       this.op = new Part(car).at(...this.center);
-      this.buildHeader();
+      Movfr.buildHeader(new Part(car), kind, this.center[1] + Header);
       this.buildFrame();
       this.buildWheels(mechanism);
       this.buildChain();
@@ -4645,12 +4733,12 @@ const Movfr = (() => {
 
     lampFor(name, color) { return (this.lamps[name] = lamp(color)); }
 
-    // The header: a plate along the track, stepped back at its top to pass
-    // the wheels, and carrying the operator.
-    buildHeader() {
-      const { kind } = this, shelf = Movfr.shelf(kind), top = this.center[1] + Header, [x0, x1] = Movfr.span(kind);
+    // The car's header: a plate along the track, stepped back at its top to pass
+    // the wheels, and carrying the operator. The other operator is on one like it.
+    static buildHeader(header, kind, top) {
+      const shelf = Movfr.shelf(kind), [x0, x1] = Movfr.span(kind);
       const back = kind.panels > 1 && kind.side ? 0.226 : 0.172;
-      this.header.put(CarPaint, box(x0, Hd + 0.165, 0.112, x1, shelf + 0.006, 0.118), box(x0, shelf, 0.118, x1, shelf + 0.006, back),
+      header.put(CarPaint, box(x0, Hd + 0.165, 0.112, x1, shelf + 0.006, 0.118), box(x0, shelf, 0.118, x1, shelf + 0.006, back),
                       box(x0, shelf + 0.006, 0.166, x1, top, 0.172), box(x0, top - 0.006, 0.172, x1, top, 0.21));
     }
     // From end to end of the car door's track.
@@ -4981,6 +5069,161 @@ const Movfr = (() => {
 
     // For the tests.
     static Sizes = { ChainRadius, SprocketRadius, ShaftsApart, ChainPairs, Wrap, StopAt, StopRadius, StopHalf };
+  };
+})();
+</script>
+<script>
+'use strict';
+
+// The Master type operator, drawn on the car's header: a motor and a worm gear, on the
+// gear's shaft one crank, flat bars, and behind it the box its cams, resistors and relays
+// are in. master.js says how one thing moves the next, and what it is after.
+//
+// The gear is toward the first drive arm, and everything is drawn about its shaft.
+const MasterParts = (() => {
+  const { box, disc, discAt, lathe, hull, plate, rect, tube } = Shapes;
+  const { Paint, at } = Look;
+  const { Zinc, Bright, Brass, BlackSteel, Casting, MachineGray, CarBracket, CarZinc, CarPaint } = Paint;
+  const { cos, sin, PI, atan2 } = Math;
+  const Hd = Entrance.Height;
+
+  // How deep things stand, from the links back to the gear's wheel, whose worm is over it,
+  // and the box. The arms and links are where the MOVFR's are.
+  const Z = { link: Movfr.Link, arm: Movfr.Arm, cover: 0.1045, gear: [0.12, 0.27], wheel: 0.195, box: [0.292, 0.47] };
+  // The header's top under the shaft; the worm over it; the motor along that.
+  const Foot = -0.127, Worm = 0.098, MotorAt = 0.262, MotorRadius = 0.072, GearRadius = 0.096;
+  // The flat bars, by half their width.
+  const Wide = { arm: 0.028, link: 0.021, bar: 0.0235 };
+
+  // A flat bar along from one pin to another, a little beyond both.
+  const flat = (x0, x1, half, z0, z1) => plate(rect(x0, -half, x1, half), z0, z1, { bevel: 0.0008 });
+  const ring = (n, r, each) => Array.from({ length: n }, (_, k) => each(r * cos((2 * PI * (k + 0.5)) / n), r * sin((2 * PI * (k + 0.5)) / n)));
+
+  return class MasterParts {
+    constructor(car, kind, mechanism) {
+      const { arms } = mechanism, [near] = arms;
+      this.kind = kind;
+      this.center = [kind.strike + near.pulley[0], Hd + near.pulley[1]];
+      this.op = new Part(car).at(...this.center);
+      Movfr.buildHeader(new Part(car), kind, this.center[1] + Foot);
+      this.buildGear();
+      this.buildMotor();
+      this.buildBox();
+      this.buildCrank(car, near);
+      this.swings = arms.map((arm, i) => this.buildArm(car, arm, i ? -1 : 1));
+      const far = arms[1], [l0, l1] = Z.link;
+      if (far) this.bar = new Part(car).put(MachineGray, flat(-0.026, far.bar + 0.026, Wide.bar, l0, l1)).put(Zinc, discAt(0.5 * far.bar, 0, 0.005, l0 - 0.002, l0));
+    }
+
+    // The gear's case: round over the wheel, a foot under it, and a tube over it for the
+    // worm, closed at its end.
+    buildGear() {
+      const { op } = this, [g0, g1] = Z.gear, mid = Z.wheel, along = (shape) => at(shape.alongX(), 0, Worm, mid);
+      op.put(MachineGray, plate(hull([[0, 0, GearRadius], [-0.055, Foot + 0.02, 0.012], [0.055, Foot + 0.02, 0.012]], 64), g0, g1, { bevel: 0.004 }), box(-0.115, Foot, 0.114, 0.115, Foot + 0.012, g1 + 0.02, 0.002));
+      op.put(MachineGray, disc(GearRadius - 0.004, 0.113, g0, { bevel: 0.003, segments: 64 }), disc(0.062, 0.1085, 0.113, { bevel: 0.002, segments: 48 }), disc(0.04, Z.cover, 0.1085, { bevel: 0.001, segments: 40 }));
+      op.put(Zinc, ...ring(8, 0.0815, (x, y) => discAt(x, y, 0.0065, 0.1085, 0.113, { segments: 6 })), ...[-0.098, 0.098].flatMap((x) => [0.135, 0.25].map((z) => at(disc(0.0075, 0, 0.006, { segments: 6 }).alongY(), x, Foot + 0.012, z))));
+      op.put(MachineGray, along(disc(0.041, -0.125, 0.085, { bevel: 0.003, segments: 40 })), along(disc(0.049, 0.085, 0.097, { bevel: 0.002, segments: 40 })), along(disc(0.046, -0.137, -0.125, { bevel: 0.002, segments: 40 })),
+             box(-0.07, 0.05, mid - 0.032, 0.07, Worm, mid + 0.032, 0.003));
+      op.put(Zinc, ...ring(6, 0.036, (y, z) => at(disc(0.0045, -0.141, -0.137, { segments: 6 }).alongX(), 0, Worm + y, mid + z)));
+      op.put(Brass, at(disc(0.007, 0, 0.02).alongY(), -0.06, Worm + 0.039, mid), box(-0.02, -0.088, 0.1115, 0.02, -0.068, 0.1135, 0.0003));
+    }
+
+    // Its motor: a round frame with an end bell at either end, held by the gear's flange
+    // and on a block. And the coupling between them, which turns.
+    buildMotor() {
+      const { op } = this, mid = Z.wheel, motor = (shape) => at(shape.alongX(), MotorAt, Worm, mid), R = MotorRadius;
+      op.put(BlackSteel, motor(disc(R, -0.085, 0.1, { bevel: 0.004, segments: 48 })), motor(lathe([[0, 0.1], [R - 0.003, 0.1], [R - 0.006, 0.13], [0.04, 0.15], [0, 0.15]], 40)),
+             motor(lathe([[0, -0.118], [0.046, -0.118], [R - 0.006, -0.1], [R - 0.003, -0.085], [0, -0.085]], 40)));
+      op.put(Bright, motor(disc(R + 0.0012, 0.036, 0.046, { segments: 48 })));
+      op.put(MachineGray, box(MotorAt - 0.05, Foot, mid - 0.045, MotorAt + 0.05, Worm - R + 0.008, mid + 0.045, 0.003));
+      op.put(Brass, box(MotorAt - 0.05, Worm - 0.012, mid - R - 0.0012, MotorAt - 0.005, Worm + 0.014, mid - R + 0.004, 0.0003));
+      this.coupling = new Part(op);
+      this.coupling.put(Bright, disc(0.011, 0.09, MotorAt - 0.11).alongX()).put(Casting, disc(0.03, 0.106, 0.134, { bevel: 0.002 }).alongX());
+      for (let k = 0; k < 4; ++k) this.coupling.put(Zinc, at(disc(0.005, 0.102, 0.138, { segments: 6 }).alongX(), 0, 0.02 * cos((k * PI) / 2), 0.02 * sin((k * PI) / 2)));
+    }
+
+    // The box behind it, on a plate back from the header, and three flexible pipes out of
+    // its end and down through that.
+    buildBox() {
+      const { op } = this, [b0, b1] = [-0.235, 0.33], [k0, k1] = Z.box, high = 0.2;
+      op.put(CarPaint, box(b0 - 0.13, Foot - 0.006, 0.2, b1 + 0.02, Foot, k1 + 0.01));
+      op.put(CarBracket, ...[b0 + 0.04, b1 - 0.04].map((x) => plate([[Foot - 0.006, 0.2105], [Foot - 0.006, k1 - 0.02], [Foot - 0.05, 0.2105]], x - 0.003, x + 0.003).alongX()));
+      op.put(MachineGray, box(b0, Foot, k0, b1, high, k1, 0.003), box(b0 - 0.004, high - 0.022, k0 - 0.004, b1 + 0.004, high + 0.003, k1 + 0.004, 0.002));
+      op.put(Zinc, ...[b0 + 0.03, b1 - 0.03].flatMap((x) => [Foot + 0.03, high - 0.045].map((y) => discAt(x, y, 0.005, k0 - 0.003, k0))));
+      [0.13, 0.035, -0.06].forEach((y, k) => {
+        const z = 0.335 + 0.04 * k, x = b0 - 0.11 + 0.028 * k;
+        op.put(Zinc, at(disc(0.017, b0 - 0.014, b0, { segments: 6 }).alongX(), 0, y, z), at(disc(0.017, Foot, Foot + 0.012, { segments: 6 }).alongY(), x, 0, z));
+        op.put(Bright, tube([[b0 - 0.012, y, z], [b0 - 0.05, y, z], [x, y - 0.05, z], [x, Foot + 0.01, z]], 0.0115, 14));
+      });
+    }
+
+    // The crank, a flat bar from the gear's shaft out to a pin, and the link from there, of
+    // two pieces bolted together to set its length. The shaft goes on back into the box, to
+    // the cams.
+    buildCrank(car, near) {
+      const [c0, c1] = Z.arm, [l0, l1] = Z.link, tip = [near.crank, 0], splice = near.link - 0.115;
+      this.crank = new Part(this.op).put(Bright, disc(0.0175, c0 - 0.004, Z.box[0] + 0.01));
+      this.crank.put(MachineGray, plate(hull([[0, 0, 0.027], [-0.2 * tip[0], 0, 0.024], [...tip, 0.021]]), c0, c1, { bevel: 0.0008 }), disc(0.03, c1, Z.cover));
+      this.crank.put(Zinc, disc(0.0125, c0 - 0.009, c0 - 0.003, { segments: 6 }), discAt(-0.17 * tip[0], 0, 0.007, c0 - 0.0045, c0, { segments: 6 }), discAt(...tip, 0.0065, l0 - 0.002, c1 + 0.0025), discAt(...tip, 0.013, l1, c0));
+      this.crank.put(Brass, discAt(...tip, 0.0095, l0 - 0.006, l0 - 0.0004, { segments: 6 }));
+      this.link = new Part(car).put(MachineGray, flat(-0.024, splice + 0.035, Wide.link, l0, l0 + 0.003), flat(splice - 0.035, near.link + 0.024, Wide.link, l0 + 0.003, l1));
+      this.link.put(Zinc, ...[-0.018, 0.018].map((d) => discAt(splice + d, 0, 0.006, l0 - 0.004, l0, { segments: 6 })));
+    }
+
+    // One drive arm: a flat bar on a square bracket on the header, which has ribs from its
+    // corners in to the pin's boss. A side-opening door's is so high up that the bracket is
+    // on a post.
+    buildArm(car, arm, way) {
+      const { side } = this.kind, px = this.kind.strike + way * arm.pivot[0], py = Hd + arm.pivot[1], [z0, z1] = Z.arm, [l0, l1] = Z.link, bracket = new Part(car), wide = 0.082, tall = 0.072;
+      if (side) {
+        const base = this.center[1] + Foot;
+        bracket.put(MachineGray, box(px - wide, base, 0.1695, px + wide, py + tall, 0.175), box(px - wide, base, 0.175, px + wide, base + 0.006, 0.2), plate([[base + 0.006, 0.175], [base + 0.006, 0.2], [py, 0.175]], px - 0.004, px + 0.004).alongX());
+      }
+      const back = side ? 0.1695 : 0.112, face = back - 0.0045, corners = [-1, 1].flatMap((a) => [-1, 1].map((b) => [px + a * (wide - 0.014), py + b * (tall - 0.014)]));
+      bracket.put(side ? MachineGray : CarBracket, plate(rect(px - wide, py - tall, px + wide, py + tall), face, back, { bevel: 0.0008 }), ...corners.map(([x, y]) => plate(hull([[px, py, 0.009], [x, y, 0.0045]]), face - 0.004, face, { bevel: 0.0006 })), discAt(px, py, 0.023, z1, face));
+      bracket.put(side ? Zinc : CarZinc, ...corners.map(([x, y]) => discAt(x, y, 0.0075, face - 0.006, face, { segments: 6 })));
+
+      const swing = new Part(car), crossed = way < 0, pins = crossed ? [-Master.FarArm.Pins[1]] : side ? [arm.upper] : [Master.FarArm.Pins[0], arm.upper];
+      swing.put(MachineGray, flat(-arm.lower - 0.022, crossed || side ? 0.058 : arm.upper + 0.026, Wide.arm, z0, z1));
+      swing.put(Zinc, disc(0.016, z0 - 0.0045, z0), ...pins.flatMap((u) => [discAt(u, 0, 0.0065, l0 - 0.002, z1 + 0.0025), discAt(u, 0, 0.013, l1, z0)]));
+      swing.put(Brass, discAt(-arm.lower, 0, 0.011, z0 - 0.0006, z1 + 0.0006), disc(0.0095, z0 - 0.0085, z0 - 0.0045, { segments: 6 }), ...pins.map((u) => discAt(u, 0, 0.0095, l0 - 0.006, l0 - 0.0004, { segments: 6 })));
+      return { arm, way, swing, pivot: [px, py] };
+    }
+
+    // Everything as the mechanism has it.
+    pose(m) {
+      const S = this.kind.strike, turn = Mechanism.Reduction * m.crankAngle, c = cos(turn), s = sin(turn);
+      this.crank.at(0, 0, 0, m.crankAngle);
+      this.coupling.local = [1, 0, 0, 0, 0, c, s, 0, 0, -s, c, 0, 0, Worm, Z.wheel, 1];
+      for (const { arm, way, swing, pivot } of this.swings) {
+        arm.turn(m.psi);
+        swing.at(...pivot, 0, way > 0 ? arm.lean : PI - arm.lean);
+      }
+      const [{ arm, pivot }, other] = this.swings, [cx, cy] = this.center;
+      const tip = [cx + arm.crank * cos(m.crankAngle), cy + arm.crank * sin(m.crankAngle)], top = [pivot[0] + arm.upper * cos(arm.lean), pivot[1] + arm.upper * sin(arm.lean)];
+      this.link.at(...tip, 0, atan2(top[1] - tip[1], top[0] - tip[0]));
+      this.middles = { link: [0.4 * tip[0] + 0.6 * top[0], 0.4 * tip[1] + 0.6 * top[1]] };
+      if (!other) return;
+      // The far arm reckons across out to the left.
+      const [a, b] = other.arm.ends(arm.lean, other.arm.lean);
+      this.bar.at(S - a[0], Hd + a[1], 0, atan2(b[1] - a[1], a[0] - b[0]));
+      this.middles.bar = [S - 0.5 * (a[0] + b[0]), Hd + 0.5 * (a[1] + b[1])];
+    }
+
+    // The names of its parts, from afar and close up. From the car, what is before its
+    // header goes unnamed.
+    labels(add, m, { close, fromCar }) {
+      const [cx, cy] = this.center, { link, bar } = this.middles, [{ arm, pivot }] = this.swings, { z } = m;
+      add('motor', cx + MotorAt, cy + Worm + 0.05 + z, 0.15);
+      add('worm gear', cx - 0.06, cy + 0.06 + z, Z.gear[0]);
+      add('its cams, resistors and relays', cx + 0.2, cy + 0.2 + z, Z.box[0] + 0.06);
+      add('drive arm', pivot[0] - 0.62 * arm.lower * cos(arm.lean), pivot[1] - 0.62 * arm.lower * sin(arm.lean) + z, Z.arm[1]);
+      if (fromCar) return;
+      add('crank', cx + 0.5 * arm.crank * cos(m.crankAngle), cy + 0.5 * arm.crank * sin(m.crankAngle) + z, Z.arm[0]);
+      add('link to the arm', link[0], link[1] + z, Z.link[0]);
+      if (bar) add('bar to the other arm', bar[0], bar[1] + z, Z.link[0]);
+      if (close) add('pivot', pivot[0], pivot[1] + z, Z.arm[1]);
+    }
   };
 })();
 </script>
@@ -5835,24 +6078,20 @@ class Cab {
 <script>
 'use strict';
 
-// A retiring cam drawn: its face on two links, and the motor that lifts it back
-// by a belt, a crank and a rod. Freight.RetiringCam has how it moves. Freight
-// doors have one, and so do sliding doors that are driven by a solid block.
-class CamParts {
+// A retiring cam drawn: its face on two links, in a channel on the car. Freight.RetiringCam has
+// how it moves, and is handed to it.
+class CamFace {
   // On the car, before a roller that stands so far across and up; its face so far
-  // from the landing when it is down, and the crank at its own height and depth. Its
-  // motor is to the left of it, or to the right, over the doors, if that is where there
-  // is room. What holds it all is the car's own.
-  constructor(car, { x, y, face, crank, inward = false }) {
-    const { box, disc, circle, hull } = Shapes, { at, sidePlate, sideDisc, sideHull } = Look;
-    const { GrayPaint, Rubber, SillSteel, Zinc, Bright, MotorPaint, Casting } = Look.Paint, { cos, sin, PI, max } = Math;
-    const C = Freight.RetiringCam, half = 0.02, still = new Part(car), pin = face + 0.018, back = pin + C.Link * cos(C.Dropped);
-    Object.assign(this, { x, y, face, crankAt: crank, back });
+  // from the landing when it is down. What holds it all is the car's own.
+  constructor(car, { x, y, face }, moves) {
+    const { box, disc } = Shapes, { at, sidePlate, sideDisc, sideHull } = Look, { GrayPaint, Rubber, SillSteel, Zinc, Bright } = Look.Paint;
+    const C = moves, out = C.Link * (Math.cos(C.Dropped) - Math.cos(C.Lifted)), half = CamFace.Half, still = (this.still = new Part(car)), pin = face + 0.018, back = pin + C.Link * Math.cos(C.Dropped);
+    Object.assign(this, { moves, x, y, face, pin, back });
 
     // The channel its links are in, and the rubber it comes back against.
     still.put(GrayPaint, box(x - half, y - 0.21, back - 0.012, x - half + 0.004, y + 0.2, back + 0.012), box(x + half - 0.004, y - 0.21, back - 0.012, x + half, y + 0.2, back + 0.012));
-    const rest = back - 0.0125 - (pin + C.Out + 0.004);
-    still.put(Rubber, at(disc(0.012, 0, max(0.006, rest)), x, y - 0.04, pin + C.Out + 0.004));
+    const rest = back - 0.0125 - (pin + out + 0.004);
+    still.put(Rubber, at(disc(0.012, 0, Math.max(0.006, rest)), x, y - 0.04, pin + out + 0.004));
 
     const plate = (this.plate = new Part(car)), flat = C.Flat, end = flat + C.End;
     const line = (d) => [[-end, face + C.Slant + d], [-flat, face + d], [flat, face + d], [end, face + C.Slant + d]];
@@ -5861,80 +6100,161 @@ class CamParts {
     this.pins = [-0.16, 0.14];
     this.links = this.pins.map(() => new Part(car).put(Zinc, sideHull([[0, 0, 0.0095], [0, -C.Link, 0.0095]], x - 0.008, x + 0.008)).put(Bright, sideDisc(0, 0, 0.005, x - half - 0.003, x + half + 0.003), sideDisc(0, -C.Link, 0.005, x - half + 0.002, x + half - 0.002)));
 
+  }
+
+  // As wide as its channel is to either side of its middle.
+  static Half = 0.02;
+
+  // Where the mechanism has it.
+  pose(cam) {
+    const { y, back, moves: C } = this;
+    this.plate.at(0, cam.rise, cam.back);
+    this.links.forEach((part, k) => Look.tilt(part, 0, y + this.pins[k] - C.Link * Math.sin(C.Dropped), back, cam.angle));
+  }
+}
+
+// One that a motor lifts back by a belt, a crank and a rod, as freight doors have.
+class CamParts extends CamFace {
+  // Its crank is at a height and depth of its own, and its motor to the left of it.
+  constructor(car, { x, y, face, crank }) {
+    super(car, { x, y, face }, Freight.RetiringCam);
+    const { box, circle, hull } = Shapes, { sidePlate, sideDisc, sideHull } = Look;
+    const { GrayPaint, Rubber, Zinc, Bright, MotorPaint, Casting } = Look.Paint, { cos, sin, PI } = Math, { still, plate, moves: C } = this;
+    this.crankAt = crank;
+
     // The motor, its belt to the big wheel, and the crank on that.
-    const { y: u, z } = crank, out = CamParts.Motor;
-    // From the motor's bracket, a and b toward the cam.
-    const from = (a, b) => (inward ? [x + out - b, x + out - a] : [x - out + a, x - out + b]);
-    const block = ([a, b], y0, z0, y1, z1, bevel) => box(a, y0, z0, b, y1, z1, bevel);
-    // The motor sits on a shelf above the big wheel, or lower and behind it, its terminal
-    // box on top or at its front.
-    const [my, mz] = inward ? [u + 0.145, z + 0.12] : [u + 0.19, z];
-    if (inward) still.put(GrayPaint, block(from(0, 0.005), u - 0.1, 0.216, u + 0.215, z + 0.2), block(from(0, 0.19), my - 0.088, z + 0.078, my - 0.08, z + 0.2), block(from(0, 0.065), u + 0.094, z - 0.05, u + 0.1, z - 0.012), block(from(0.06, 0.065), u - 0.06, z - 0.05, u + 0.1, z + 0.03));
-    else still.put(GrayPaint, block(from(0, 0.005), u - 0.1, 0.216, u + 0.25, z + 0.07), block(from(0, 0.19), u + 0.1, z - 0.06, u + 0.106, z + 0.07), block(from(0.06, 0.065), u - 0.06, z - 0.05, u + 0.1, z + 0.05));
-    still.put(MotorPaint, sideDisc(my, mz, 0.08, ...from(0.045, 0.19), { bevel: 0.008, segments: 40 }), inward ? block(from(0.07, 0.17), my - 0.045, mz - 0.11, my + 0.045, mz - 0.065, 0.002) : block(from(0.07, 0.17), my + 0.065, mz - 0.045, my + 0.125, mz + 0.045, 0.002));
-    still.put(Zinc, sideDisc(my, mz, 0.02, ...from(0.015, 0.035)), sideDisc(u, z, 0.008, ...from(0.005, out + 0.002)));
-    still.put(Rubber, sidePlate(hull([[my, mz, 0.0235], [u, z, 0.0885]], 56), ...from(0.02, 0.03), { holes: [hull([[my, mz, 0.0195], [u, z, 0.0845]], 56)] }));
+    const x0 = x - CamParts.Motor, { y: u, z } = crank;
+    still.put(GrayPaint, box(x0, u - 0.1, 0.216, x0 + 0.005, u + 0.25, z + 0.07), box(x0, u + 0.1, z - 0.06, x0 + 0.19, u + 0.106, z + 0.07), box(x0 + 0.06, u - 0.06, z - 0.05, x0 + 0.065, u + 0.1, z + 0.05));
+    still.put(MotorPaint, sideDisc(u + 0.19, z, 0.08, x0 + 0.045, x0 + 0.19, { bevel: 0.008, segments: 40 }), box(x0 + 0.07, u + 0.255, z - 0.045, x0 + 0.17, u + 0.315, z + 0.045, 0.002));
+    still.put(Zinc, sideDisc(u + 0.19, z, 0.02, x0 + 0.015, x0 + 0.035), sideDisc(u, z, 0.008, x0 + 0.005, x + 0.002));
+    still.put(Rubber, sidePlate(hull([[u + 0.19, z, 0.0235], [u, z, 0.0885]], 56), x0 + 0.02, x0 + 0.03, { holes: [hull([[u + 0.19, z, 0.0195], [u, z, 0.0845]], 56)] }));
     const spokes = Array.from({ length: 4 }, (_, k) => circle(0.05 * cos((PI * k) / 2), 0.05 * sin((PI * k) / 2), 0.019));
-    this.crank = new Part(car).put(Casting, sidePlate(circle(0, 0, 0.084, 48), ...from(0.018, 0.032), { holes: spokes })).put(Zinc, sideHull([[0, 0, 0.016], [-C.Lift, 0, 0.012]], ...from(out - 0.012, out - 0.004)), sideDisc(-C.Lift, 0, 0.0055, ...from(out - 0.014, out + 0.01)));
+    this.crank = new Part(car).put(Casting, sidePlate(circle(0, 0, 0.084, 48), x0 + 0.018, x0 + 0.032, { holes: spokes })).put(Zinc, sideHull([[0, 0, 0.016], [-C.Lift, 0, 0.012]], x - 0.012, x - 0.004), sideDisc(-C.Lift, 0, 0.0055, x - 0.014, x + 0.01));
     this.rod = new Part(car).put(Bright, box(-0.004, 0, -0.004, 0.004, 1, 0.004, 0.0005));
-    this.rodFoot = [y + 0.215, pin];
+    this.rodFoot = [y + 0.215, this.pin];
     plate.put(Bright, sideDisc(...this.rodFoot, 0.006, x - 0.014, x + 0.014));
   }
 
   // How far its motor's bracket stands to the side of it.
   static Motor = 0.162;
 
-  // Where the mechanism has it, and the crank and rod that lift it.
+  // And the crank and rod that lift it.
   pose(cam) {
-    const C = Freight.RetiringCam, { tilt, span } = Look, { sin, cos, acos, min, max } = Math, { x, y, back, crankAt: { y: u, z } } = this;
-    this.plate.at(0, cam.rise, cam.back);
-    this.links.forEach((part, k) => tilt(part, 0, y + this.pins[k] - C.Link * sin(C.Dropped), back, cam.angle));
+    super.pose(cam);
+    const { tilt, span } = Look, { sin, cos, acos, min, max } = Math, { x, moves: C, crankAt: { y: u, z } } = this;
     const turn = acos(min(1, max(-1, 1 - cam.rise / C.Lift)));
     tilt(this.crank, 0, u, z, turn);
     span(this.rod, x, [this.rodFoot[0] + cam.rise, this.rodFoot[1] + cam.back], [u - C.Lift * cos(turn), z - C.Lift * sin(turn)]);
+  }
+}
+
+// One with its motor upright over it, which draws a plunger up into itself, as the B-2
+// interlock's is in the maker's picture of a car's door operator: a can on an upright at the
+// end of the header, its terminal box on top, and a boot round the plunger under it.
+class PlungerCam extends CamFace {
+  // The upright is to the right of it, from that deep, where the header's straps are.
+  constructor(car, { x, y, face, strap }, moves) {
+    super(car, { x, y, face }, moves);
+    const { box, disc, lathe, tube } = Shapes, { at, sideDisc } = Look;
+    const { GrayPaint, Galvanized, Rubber, Zinc, Bright, MotorPaint } = Look.Paint, { still, plate, back } = this;
+    const z = (this.z = face + 0.118), foot = y + PlungerCam.Can, round = (shape, up) => at(shape.alongY(), x, up, z), side = x + 0.056;
+
+    // The upright, with a strap to the channel at either end, and two bands round the can.
+    const plated = back + 0.012;
+    still.put(Galvanized, box(side, y - 0.2, Math.min(strap, plated - 0.03), side + 0.006, foot + 0.13, plated + 0.03), ...[-0.2, 0.15].map((v) => box(x - 0.022, y + v, plated, side, y + v + 0.04, plated + 0.005)));
+    still.put(Zinc, ...[-0.18, 0.17].flatMap((v) => [sideDisc(y + v, plated + 0.018, 0.0065, side - 0.0055, side, { segments: 6 }), at(disc(0.005, plated - 0.0045, plated, { segments: 6 }), x + 0.036, y + v, 0)]));
+    for (const v of [0.062, 0.118]) {
+      still.put(Galvanized, round(disc(0.0525, 0, 0.016, { bore: 0.0495 }), foot + v), box(x + 0.0505, foot + v, z - 0.014, side + 0.0005, foot + v + 0.016, z + 0.014));
+      still.put(Zinc, sideDisc(foot + v + 0.008, z, 0.006, side + 0.006, side + 0.011, { segments: 6 }));
+    }
+    // The can, drawn in toward the plunger, and its terminal box.
+    still.put(MotorPaint, round(lathe([[0, 0], [0.027, 0], [0.027, 0.012], [0.05, 0.055], [0.05, 0.142], [0.054, 0.143], [0.054, 0.153], [0.05, 0.154], [0, 0.154]], 40), foot));
+    still.put(GrayPaint, box(x - 0.032, foot + 0.154, z - 0.032, x + 0.032, foot + 0.222, z + 0.032, 0.002));
+    // Its wires, in a flexible pipe down to the header.
+    still.put(Zinc, at(disc(0.013, 0.03, 0.046, { segments: 6 }), x, foot + 0.19, z));
+    still.put(Bright, tube([[x, foot + 0.19, z + 0.04], [x, foot + 0.19, z + 0.075], [x + 0.008, foot + 0.15, z + 0.096], [x + 0.03, foot + 0.02, z + 0.09], [x + 0.05, foot - 0.13, z + 0.06], [x + 0.1, foot - 0.2, z + 0.03], [x + 0.2, foot - 0.215, z + 0.024]], 0.0085, 14));
+
+    // A lug behind the cam's face, the link from it, and the plunger with its boot.
+    const [up, deep] = (this.lug = [y + 0.25, face + 0.07]);
+    plate.put(GrayPaint, box(x - 0.004, up - 0.045, face + 0.0078, x + 0.004, up + 0.012, deep + 0.01, 0.001)).put(Bright, sideDisc(up, deep, 0.0055, x - 0.0125, x + 0.0125));
+    this.headAt = this.head({ rise: 0, back: 0 });
+    this.plunger = new Part(car).put(Zinc, box(x - 0.0125, this.headAt - 0.011, z - 0.0085, x - 0.0085, this.headAt + 0.016, z + 0.0085), box(x + 0.0085, this.headAt - 0.011, z - 0.0085, x + 0.0125, this.headAt + 0.016, z + 0.0085), box(x - 0.0125, this.headAt + 0.011, z - 0.0085, x + 0.0125, this.headAt + 0.017, z + 0.0085))
+      .put(Bright, sideDisc(this.headAt, z, 0.005, x - 0.0145, x + 0.0145), round(disc(0.0075, 0, 0.1), this.headAt + 0.017));
+    const folds = 8, pleats = Array.from({ length: 2 * folds + 1 }, (_, k) => [k % 2 ? 0.0165 : 0.0115, k / (2 * folds)]);
+    this.boot = new Part(car).put(Rubber, lathe([[0, 0], ...pleats, [0, 1]], 24).alongY());
+    this.rod = new Part(car).put(Zinc, ...[-1, 1].map((s) => box(Math.min(s * 0.0045, s * 0.008), -0.08, -0.007, Math.max(s * 0.0045, s * 0.008), 1.08, 0.007, 0.0005)));
+  }
+
+  // How far over the roller the can begins; and how long the link to its plunger is.
+  static Can = 0.43;
+  static Link = 0.09;
+
+  // How high the plunger's head is, the cam so far up and back.
+  head({ rise, back }) { return this.lug[0] + rise + Math.sqrt(PlungerCam.Link ** 2 - (this.z - this.lug[1] - back) ** 2); }
+
+  // And the plunger and link that lift it.
+  pose(cam) {
+    super.pose(cam);
+    const { x, y, z, lug } = this, up = this.head(cam), low = up + 0.017;
+    this.plunger.at(0, up - this.headAt);
+    this.boot.local = [1, 0, 0, 0, 0, y + PlungerCam.Can - low + 0.002, 0, 0, 0, 0, 1, 0, x, low, z, 1];
+    Look.span(this.rod, x, [lug[0] + cam.rise, lug[1] + cam.back], [up, z]);
   }
 }
 </script>
 <script>
 'use strict';
 
-// The solid drive block drawn, with its vane, the lock over the door and the
-// retiring cam that works it. solidblock.js has what moves, and by how much.
+// The Westinghouse B-2 interlock drawn, with its solid drive block, the vane in that, and
+// the retiring cam that works it. solidblock.js has what moves, and by how much.
 //
-// The block is on the hoistway door's leading panel, on an angle, just where GAL's
-// pickup rollers would be, and the vane that stands in its notch on the car door's. On the hoistway header, over
-// where that door shuts, a box has the hook in it. What lifts that is a rod along
-// the header, from a bell crank off to the side with the roller on it; and before
-// the roller, on the end of the car's own header, is the cam. All of the lock that
-// is over the doors stops short of the car's sill, and only the roller, beyond the
-// end of that, comes out farther.
+// The block is on the hoistway door's leading panel, just where GAL's pickup rollers
+// would be, and the vane that stands in its slot on the car door's. The latch is on that
+// panel's first hanger, and drops in behind the low end wall of a box on the header. In
+// that a lever lifts it, rocked by a shaft along the header; and off to the side, on the
+// shaft's end, is an arm with the roller, and before that, on the end of the car's own
+// header, the cam. All of the lock that is over the doors stops short of the car's sill,
+// and only the roller, beyond the end of that, comes out farther.
 const BlockParts = (() => {
-  const { box, disc, discAt, rect, hull, plate, tube, coil, bolt } = Shapes;
-  const { Paint, Lit, lamp, at, prism, arc, swung, sideDisc } = Look;
+  const { box, disc, discAt, circle, rect, hull, plate, tube, coil, bolt } = Shapes;
+  const { Paint, Lit, lamp, at, prism, arc, tilt, sidePlate, sideDisc, sideHull } = Look;
   const { Zinc, Bright, CarZinc, GrayPaint, Galvanized, Rubber, Nylon, Brass, Olive, Copper, Casting, Insulator, Stainless, HeaderPaint } = Paint;
   const { cos, sin, PI, asin, min, max } = Math;
   const B = SolidBlock, Hd = Entrance.Height;
-  const Molded = { color: [0.05, 0.034, 0.024], rough: 0.55, pattern: 4 }, AngleSteel = { color: [0.19, 0.155, 0.13], metal: 0.5, rough: 0.55, pattern: 4 };
+  const Molded = { color: [0.036, 0.027, 0.021], rough: 0.55, pattern: 4 }, Micarta = { color: [0.3, 0.12, 0.045], rough: 0.5 }, BaseSteel = { color: [0.12, 0.088, 0.068], metal: 0.5, rough: 0.55, pattern: 4 };
 
   // ---- Where things stand. ----
 
   // The block and its vane, how deep: short of the car's sill, and of the landing's.
-  const Block = { back: 0.004, front: 0.0445, notch: 0.0245 };
+  const Block = { back: 0.004, front: 0.0445, slot: 0.0245 };
   const Vane = { tip: 0.0285, r: 0.003, back: 0.058, half: B.VaneHalf, taper: 0.026, thick: 0.0032 };
 
-  // The lock, from where the door's leading edge stands shut: the rod's height,
-  // the hook's pin, its nose behind the keeper, and that.
-  const RodY = Hd + 0.275, RodZ = 0.02;
-  const HookPin = [-0.045, B.HookDrop], L = B.Latch;
-  const Keeper = { left: 0.012, right: 0.028, top: -0.005 }, Nose = Keeper.right + L.play, Foot = Nose + 0.004, NoseLow = Keeper.top - L.depth;
-  const Box = { left: -0.085, right: 0.066, bottom: -0.035, top: 0.075, back: -0.0065, front: 0.034 };
-  // The contact: a bridge on the door, beside the keeper, and two fingers on the
-  // hook, that reach it only with the door shut and the hook down.
-  const Bridge = { at: -0.0015, top: -0.0088, half: 0.0105 }, FingerZ = [[0.0118, 0.014], [0.017, 0.0192]];
-  const FingerLong = 0.0128 + (L.depth - L.contact) * ((Bridge.at - HookPin[0]) / B.HookArm);
+  // The lock, from where the door's leading edge stands shut and the shaft's middle: how
+  // high that is, and how deep; and the cam's middle, level with the roller.
+  const ShaftY = Hd + 0.0565, ShaftZ = 0.029, ShaftR = 0.00635, CamY = ShaftY + 0.105, L = B.Latch;
+  const Box = { left: -0.096, right: 0.03, bottom: -0.0125, top: 0.058, back: -0.005, front: 0.042, wall: 0.0025 };
+  // The end wall that is the keeper, and behind it the latch's nose; the latch's pin and
+  // the stop its arm rests on, both on the hanger; and its arm, over the wall.
+  const Keeper = { right: Box.right, left: Box.right - Box.wall, top: 0.014 };
+  const Nose = Keeper.left - L.play, NoseLow = Keeper.top - L.depth, Arm = { low: 0.0165, high: 0.025 };
+  const LatchPin = [Nose + B.Latched.nose, 0.0205], Stop = { x: LatchPin[0] - 0.042, y: 0.006, r: 0.0103 }, LatchZ = [0.009, 0.0225];
+  const Hanger = 0.084;
+  // The finger round under that stop, and the key's rod under it: how high that is there,
+  // the latch swung so far.
+  const ClawIn = Stop.r + 0.0056, ClawOut = ClawIn + 0.005, KeyX = Stop.x + 0.0112;
+  const clawLow = (swing) => {
+    const dx = Stop.x - LatchPin[0], dy = Stop.y - LatchPin[1], x = LatchPin[0] + dx * cos(swing) - dy * sin(swing), y = LatchPin[1] + dx * sin(swing) + dy * cos(swing);
+    return y - Math.sqrt(ClawOut * ClawOut - (KeyX - x) * (KeyX - x));
+  };
+  // The lever, its lip under the nose and its eye on the shaft's pin.
+  const LeverPin = [LatchPin[0] - B.Latched.lip - B.Lever.lip, 0], EyeX = LeverPin[0] - B.Lever.eye, LipUp = NoseLow - 0.0005 + (B.eyeAt(0) * B.Lever.lip) / B.Lever.eye;
+  // The contact: a copper strip under a block on the nose, that comes down on two fingers.
+  const Strip = { left: -0.019, right: -0.0115, low: 0.0233 }, FingerZ = [[0.0102, 0.0142], [0.0188, 0.0228]];
+  const Finger = { x: -0.066, y: 0.0225, long: 0.0512 }, StripArm = LatchPin[0] - (Strip.left + Strip.right) / 2;
+  const fingerFree = Strip.low + (StripArm * (L.depth - L.contact)) / B.Latched.nose;
 
-  // The bell crank, out of the way of the car's platform, and the roller on it.
-  const PinZ = 0.065, RollerZ = 0.08, RollerR = 0.025, CamFace = RollerZ + RollerR - B.Throw;
+  // The roller on its arm, out of the way of the car's platform.
+  const RollerZ = ShaftZ + B.Lean, RollerR = 0.02, CamFace = RollerZ + RollerR - B.Throw, LeanBack = asin(B.Lean / B.Arm);
   const rollerX = (kind) => (kind.side ? -0.925 : -1.33);
 
   return class BlockParts {
@@ -5942,8 +6262,7 @@ const BlockParts = (() => {
       const { kind, strike } = scene;
       Object.assign(this, { scene, kind, strike });
       this.rollerX = rollerX(kind);
-      this.pinX = this.rollerX + B.RollerArm;
-      // The middle of the notch, in from the door's leading edge and up from the sill: as
+      // The middle of the slot, in from the door's leading edge and up from the sill: as
       // the pair of rollers is, between them, and level with them.
       const { LockX, PickupX, RollerY } = scene.places;
       this.at = (LockX + PickupX) / 2;
@@ -5951,92 +6270,107 @@ const BlockParts = (() => {
       this.vaneSides = [this.at - B.VaneWide / 2, this.at + B.VaneWide / 2];
       this.buildBlock(scene.hatch[0]);
       this.buildLock(scene.root);
-      this.buildKeeper(scene.hatch[0]);
+      this.buildLatch(scene.hatch[0]);
     }
 
-    // On the door a formed strip, on that an angle, and under the angle's slotted
-    // leg the block.
+    // On the door a formed strip, and bolted to that, upright, the block's steel base with
+    // the block standing out from it.
     buildBlock(door) {
-      const mount = new Part(door).at(this.at, this.up), half = B.Long / 2, top = B.Thick / 2, end = half + 0.014;
-      mount.put(GrayPaint, box(-end, top - 0.004, 0, end, top + 0.052, 0.0025), box(-end, top + 0.012, 0.0025, end, top + 0.0205, 0.0065, 0.0015), box(-end, top + 0.0345, 0.0025, end, top + 0.043, 0.0065, 0.0015));
-      const slots = [-0.066, 0.066], deep = 0.0145;
-      mount.put(AngleSteel, box(-end, top + 0.004, 0.0065, end, top + 0.04, 0.0105),
-                prism([[-end, 0.0065], [end, 0.0065], [end, 0.0245], [-end, 0.0245]], top, top + 0.004, { holes: slots.map((x) => Shapes.roundRect(deep - 0.0036, x - 0.0135, deep + 0.0036, x + 0.0135, 0.0035)) }));
-      for (const x of [-0.045, 0.045]) mount.put(Zinc, discAt(x, top + 0.0275, 0.0055, 0.0105, 0.0142, { segments: 6 }));
-
-      const { back, front, notch } = Block, wide = B.Notch / 2, round = 0.021;
+      const mount = new Part(door).at(this.at, this.up), half = B.Long / 2, top = B.Thick / 2, end = B.Base / 2, z = Block.back + 0.0065;
+      const low = -top - 0.007, high = top + 0.031, row = top + 0.0165, slots = [-0.101, 0.101];
+      mount.put(GrayPaint, box(-end - 0.01, low - 0.004, 0, end + 0.01, high + 0.006, 0.0025), ...[low + 0.002, high - 0.014].map((y) => box(-end - 0.01, y, 0.0025, end + 0.01, y + 0.012, z, 0.0015)));
+      this.block = new Part(mount).put(BaseSteel, plate(rect(-end, low, end, high), z, z + 0.004, { holes: slots.map((x) => Shapes.roundRect(x - 0.0155, row - 0.0042, x + 0.0155, row + 0.0042, 0.0041)) }));
+      const { front, slot } = Block, back = z + 0.004, wide = B.Slot / 2, round = 0.021;
       const corner = (x, from, to) => arc(round, from, to, 10).map(([a, b]) => [x + a, front - round + b]);
-      const outline = [[-half, back], [half, back], ...corner(half - round, 0, PI / 2), [wide, front], [wide, notch + 0.002], [wide - 0.002, notch], [-wide + 0.002, notch], [-wide, notch + 0.002], [-wide, front], ...corner(-half + round, PI / 2, PI)];
-      this.block = new Part(mount).put(Molded, prism(outline, -top, top, { bevel: 0.0014 }));
-      // Its bolts go along with it in the slots.
-      for (const x of slots) {
-        this.block.put(Zinc, at(disc(0.0092, top + 0.004, top + 0.0054, { segments: 24 }).alongY(), x, 0, deep), at(disc(0.0075, top + 0.0054, top + 0.0112, { segments: 6 }).alongY(), x, 0, deep));
-      }
+      const outline = [[-half, back], [half, back], ...corner(half - round, 0, PI / 2), [wide, front], [wide, slot + 0.002], [wide - 0.002, slot], [-wide + 0.002, slot], [-wide, slot + 0.002], [-wide, front], ...corner(-half + round, PI / 2, PI)];
+      this.block.put(Molded, prism(outline, -top, top, { bevel: 0.0014 }));
+      // Its bolts stay where they are, and it goes along by the slots.
+      for (const x of slots) mount.put(Zinc, discAt(x, row, 0.0098, back, back + 0.0014, { segments: 24 }), discAt(x, row, 0.0078, back + 0.0014, back + 0.0072, { segments: 6 }));
     }
 
-    // On the door's top the keeper, a lug on a strap, with the contact's bridge; and
-    // the rod the unlocking device pushes up under the hook's nose.
-    buildKeeper(door) {
-      const part = new Part(door).at(0, RodY), { left, right, top } = Keeper, foot = Hd - 0.045 - RodY, keyed = this.scene.keyAt[1] + 0.026 - RodY;
-      part.put(Zinc, plate([[0.008, foot], [0.046, foot], [0.046, foot + 0.05], [right, -0.06], [right, top], [left, top], [left, -0.06], [0.008, foot + 0.05]], 0.0002, 0.005), box(left, -0.02, 0.005, right, top, 0.0125, 0.0008));
-      for (const y of [foot + 0.012, foot + 0.034]) part.put(Zinc, bolt(0.027, y, 0.005, 0.0045));
-      const { at: x, top: high, half } = Bridge;
-      part.put(Insulator, box(x - half - 0.002, high - 0.0135, 0.0105, x + half + 0.002, high - 0.0016, 0.0205, 0.0005));
-      part.put(Zinc, box(x + half - 0.004, high - 0.0135, 0.0045, left + 0.002, high - 0.0035, 0.0105));
-      part.put(Copper, box(x - half, high - 0.0016, 0.0111, x + half, high, 0.0199, 0.0003));
+    // On the door's first hanger the latch's pin, the stop, and the latch: a hub, an arm
+    // over the box's wall, its nose in an insulating shoe, and a finger that goes round
+    // under the stop, so that it lifts only so far. On the nose the contact's bridge. And
+    // the rod the unlocking device pushes up under that finger.
+    buildLatch(door) {
+      const part = new Part(door).at(0, ShaftY), [px, py] = LatchPin, [z0, z1] = LatchZ, own = (o) => o.map(([x, y]) => [x - px, y - py]);
+      part.put(Zinc, discAt(px, py, 0.0048, 0.005, z1 + 0.0038, { segments: 20 }), discAt(px, py, 0.0085, 0.0052, z0 - 0.0004, { segments: 24 }), discAt(Stop.x, Stop.y, 0.0042, 0.005, 0.0212, { segments: 20 }), discAt(Stop.x, Stop.y, 0.0078, 0.0195, 0.0206, { segments: 24 }));
+      part.put(Rubber, discAt(Stop.x, Stop.y, Stop.r, 0.0062, 0.0192, { bore: 0.0042, bevel: 0.001 }));
+      part.put(Bright, at(disc(0.0009, -0.0072, 0.0072, { segments: 8 }).alongY(), px, py, z1 + 0.0022));
 
-      const tip = NoseLow - 0.0012, x0 = 0.06, x1 = Nose + 0.002;
-      this.keyRod = new Part(part).put(Bright, at(disc(0.002, keyed, tip - 0.016, { segments: 14 }).alongY(), x0, 0, 0.0128), box(x0 - 0.005, keyed - 0.002, 0.004, x0 + 0.005, keyed + 0.001, 0.0148),
-        box(x1 - 0.002, tip - 0.0185, 0.0068, x0 + 0.002, tip - 0.0155, 0.0148), box(x1 - 0.002, tip - 0.0185, 0.0068, x1 + 0.002, tip, 0.0098));
+      const latch = (this.latch = new Part(part)), slope = Nose - (L.top - Box.wall), tip = slope - L.ramp, split = Nose - 0.0195;
+      const inner = ClawIn, outer = ClawOut, curl = (r, from, to) => arc(r, from, to, 16).map(([a, b]) => [Stop.x + a, Stop.y + b]);
+      latch.put(GrayPaint, discAt(0, 0, 0.0098, z0, z1, { bevel: 0.001 }), plate(own([[Nose - 0.001, Arm.low], [px, Arm.low], [px, Arm.high + 0.0015], [px - 0.014, Arm.high], [Nose - 0.001, Arm.high]]), z0, z1, { bevel: 0.001 }));
+      latch.put(GrayPaint, plate(own([[split, NoseLow], [Nose, NoseLow], [Nose, Arm.high], [split, Arm.high]]), z0, z1, { bevel: 0.0006 }));
+      latch.put(GrayPaint, plate(own([...curl(outer, -0.72 * PI, 0), [Stop.x + outer, Arm.low + 0.002], [Stop.x + inner, Arm.low + 0.002], ...curl(inner, -0.72 * PI, 0).reverse()]), z0, 0.0172, { bevel: 0.0008 }));
+      // A tab under its hub, with two holes in it.
+      latch.put(GrayPaint, plate(own([[px - 0.0052, 0.016], [px - 0.0044, -0.0045], [px + 0.0044, -0.0045], [px + 0.0052, 0.016]]), z0, z0 + 0.0048, { holes: [0.0015, 0.0078].map((y) => circle(0, y - py, 0.0014, 12)) }));
+      latch.put(Insulator, plate(own([[split + 0.0008, NoseLow], [split + 0.0075, Arm.high + 0.0004], [tip, Arm.high + 0.0004], [tip, NoseLow + L.depth], [slope, NoseLow]]), z0 - 0.0009, z1 + 0.0009, { bevel: 0.0005 }));
+      latch.put(Micarta, box(Strip.left - 0.002 - px, Strip.low + 0.0018 - py, z0 - 0.0005, 0.02 - px, Strip.low + 0.0064 - py, z1 + 0.002, 0.0006));
+      latch.put(Copper, box(Strip.left - px, Strip.low - py, z0, Strip.right - px, Strip.low + 0.0018 - py, z1 + 0.0015, 0.0002));
+      for (const [x, z] of [[0.0125, 0.0122], [0.0125, 0.0192], [(Strip.left + Strip.right) / 2, 0.0157]]) latch.put(Zinc, at(disc(0.0026, 0, 0.0016, { segments: 16 }).alongY(), x - px, Strip.low + 0.0064 - py, z));
+
+      const keyed = this.scene.keyAt[1] + 0.026 - ShaftY, x = KeyX;
+      this.keyRod = new Part(part).put(Bright, at(disc(0.002, keyed, clawLow(0) - 0.0006, { segments: 14 }).alongY(), x, 0, 0.0128), box(x - 0.005, keyed - 0.002, 0.004, x + 0.005, keyed + 0.001, 0.0148));
     }
 
-    // The box on the header with the hook, the rod to it, and the bell crank.
+    // The box on the header, its cover off: the lever, the contact's fingers on their base,
+    // and the shaft, out through its other end to the roller's arm.
     buildLock(root) {
-      const { strike: S, pinX, kind } = this, { slow, behind } = this.scene, still = new Part(root).at(S, RodY), b = Box;
-      const face = -0.068 - behind, near = slow ? -0.0347 : -0.068;
+      const { strike: S, kind } = this, { behind } = this.scene, still = new Part(root).at(S, ShaftY), b = Box, w = b.wall;
+      const face = -0.068 - behind, bore = circle(0, ShaftZ, 0.0078);
       this.box = still;
-      still.put(Zinc, box(b.left, b.bottom, b.back, b.right, b.top, b.back + 0.0015), box(b.left, b.top - 0.0015, b.back, b.right, b.top, b.front), box(b.left, b.bottom, b.back, -0.024, b.bottom + 0.0015, b.front),
-                box(b.left, b.bottom, b.back, b.left + 0.0015, -0.011, b.front), box(b.left, 0.011, b.back, b.left + 0.0015, b.top, b.front));
-      for (const x of [-0.066, 0.03]) still.put(HeaderPaint, box(x, 0.032, near, x + 0.024, 0.07, b.back));
-      for (const x of [-0.054, 0.042]) still.put(Zinc, bolt(x, 0.0635, b.back + 0.0015, 0.0045));
-      still.put((this.scene.lampFor('doorLock', Lit.Red)), box(-0.079, -0.03, 0.01, -0.067, -0.018, 0.02, 0.002));
-      still.put(Zinc, tube([[-0.066, b.top - 0.002, 0.014], [-0.066, b.top + 0.03, 0.014], [-0.066, b.top + 0.046, 0.007], [-0.066, b.top + 0.053, -0.01], [-0.066, b.top + 0.053, -0.079 - behind]], 0.0062, 14), at(disc(0.0095, 0, 0.008, { segments: 6 }).alongY(), -0.066, b.top, 0.014));
+      still.put(GrayPaint, box(b.left, b.bottom, b.back, b.right, b.top, b.back + 0.0015), box(b.left, b.top - 0.0015, b.back, b.right, b.top, b.front), box(b.left, b.bottom, b.back, b.right, b.bottom + 0.0015, b.front),
+                sidePlate(rect(b.bottom, b.back, b.top, b.front), b.left, b.left + w, { holes: [bore] }), sidePlate(rect(b.bottom, b.back, Keeper.top, b.front), Keeper.left, Keeper.right, { holes: [bore], bevel: 0.0004 }));
+      still.put(Brass, ...[[b.left - 0.0016, b.left + w + 0.002], [Keeper.left - 0.002, Keeper.right + 0.0016]].map(([x0, x1]) => sideDisc(0, ShaftZ, 0.0078, x0, x1, { bore: ShaftR })), sideDisc(0, ShaftZ, 0.0094, b.left + w, b.left + w + 0.0016, { bore: ShaftR }), sideDisc(0, ShaftZ, 0.0094, Keeper.left - 0.0016, Keeper.left, { bore: ShaftR }));
+      // Two brackets hold it to the header, under the tracks.
+      for (const x of [-0.083, 0.002]) {
+        still.put(HeaderPaint, box(x, b.top - 0.0045, face, x + 0.024, b.top - 0.001, b.back), box(x, 0.02, face, x + 0.024, b.top - 0.001, face + 0.0035), box(x, 0.03, b.back - 0.0035, x + 0.024, b.top - 0.001, b.back));
+        still.put(Zinc, bolt(x + 0.012, 0.044, b.back + 0.0015, 0.004), bolt(x + 0.012, 0.036, face + 0.0035, 0.0045));
+      }
+      still.put((this.scene.lampFor('doorLock', Lit.Red)), box(b.left + 0.005, 0.04, 0.02, b.left + 0.017, 0.052, 0.03, 0.002));
+      still.put(Zinc, tube([[-0.079, b.top - 0.002, 0.012], [-0.079, 0.315, 0.012], [-0.079, 0.336, 0.006], [-0.079, 0.3465, -0.01], [-0.079, 0.3465, -0.079 - behind]], 0.0062, 14), at(disc(0.0095, 0, 0.008, { segments: 6 }).alongY(), -0.079, b.top, 0.012));
 
-      // The hook: an arm from its pin out over the keeper, its nose sloped to ride
-      // up over that, and a tail down to the rod.
-      const [hx, hy] = HookPin, own = (o) => o.map(([x, y]) => [x - hx, y - hy]), z = [0.004, 0.01], up = NoseLow + L.depth;
-      still.put(Zinc, discAt(hx, hy, 0.0095, b.back + 0.0015, z[0] - 0.0002), discAt(hx, hy, 0.0055, b.back, z[1] + 0.0042), discAt(hx, hy, 0.0088, z[1] + 0.0002, z[1] + 0.0022, { segments: 6 }));
-      this.hook = new Part(still);
-      this.hook.put(Olive, plate(hull([[0, 0, 0.0125], [0.031 - hx, 0.019 - hy, 0.0085]]), ...z), plate(hull([[0, 0, 0.0115], [0, -B.HookDrop, 0.0075]]), ...z),
-                    plate(own([[Nose, 0.024], [Nose, NoseLow], [Foot, NoseLow], [Foot + L.ramp, up], [Foot + L.ramp, up + 0.008], [0.0405, 0.0245]]), ...z));
-      this.hook.put(Insulator, box(-0.0115 - hx, 0.004 - hy, z[1], 0.0085 - hx, 0.03 - hy, 0.0205, 0.0008));
-      this.hook.put(Zinc, discAt(0, -B.HookDrop, 0.0035, z[0], RodZ + 0.0055, { segments: 18 }), ...[-0.0065, 0.0035].map((x) => discAt(Bridge.at - hx + x + 0.0015, 0.022 - hy, 0.0024, 0.0205, 0.0215, { segments: 14 })));
-      this.fingers = new Part(still).put(Copper, ...FingerZ.map(([z0, z1]) => box(-0.0032, 0, z0, 0.0032, 1, z1, 0.0003)));
+      // The lever, on a pin from the back of the box.
+      const [lx, ly] = LeverPin, lip = B.Lever.lip, eye = -B.Lever.eye, lever = (this.lever = new Part(still));
+      still.put(Bright, discAt(lx, ly, 0.0036, b.back + 0.001, 0.0138, { segments: 20 }));
+      lever.put(Zinc, discAt(0, 0, 0.0076, -0.0022, 0.0122, { bore: 0.0036, bevel: 0.0008 }), discAt(eye, 0, 0.0056, -0.0022, 0.0108, { bore: 0.0026, bevel: 0.0008 }));
+      lever.put(Zinc, plate([[eye + 0.003, -0.0036], [-0.004, -0.0046], [-0.004, 0.0034], [eye + 0.003, 0.0028]], -0.0015, 0.0102, { bevel: 0.0008 }),
+                plate([[0.004, -0.0046], [lip - 0.002, -0.0036], [lip + 0.0032, 0.0016], [lip + 0.0032, LipUp - 0.0012], [lip + 0.001, LipUp], [lip - 0.002, LipUp - 0.0006], [lip - 0.0032, 0.0042], [lip - 0.008, 0.0026], [0.004, 0.0034]], -0.0015, 0.0205, { bevel: 0.0008 }));
 
-      // The rod, a clevis at either end, and round it by the bell crank the spring
-      // that has the hook down and the roller out.
-      const far = pinX - S, guide = far + 0.125;
-      this.rod = new Part(still);
-      this.rod.put(Bright, at(disc(0.0038, 0.008, hx - 0.008 - far, { segments: 18 }).alongX(), far, 0, RodZ));
-      for (const x of [far, hx]) this.rod.put(Zinc, box(x - 0.011, -0.0065, RodZ - 0.0045, x + 0.011, 0.0065, RodZ + 0.0045, 0.0012));
-      this.rod.put(Brass, at(disc(0.0092, 0, 0.005, { segments: 6 }).alongX(), far + 0.06, 0, RodZ));
-      this.springAt = [far + 0.065, guide - 0.002 - far - 0.065];
-      this.spring = new Part(still).put(Bright, coil(0.0068, 0.0009, 1, 9).alongX());
+      // The contact's base, on a lug off the back, its two fingers between its ribs, each
+      // with a screw and a spring over it and a braid to its terminal.
+      still.put(GrayPaint, box(-0.076, 0.0118, b.back + 0.001, -0.05, 0.0195, 0.0062));
+      still.put(Insulator, box(-0.0835, 0.0115, 0.0058, -0.0345, 0.0148, 0.0262, 0.0006), ...[[0.0058, 0.0078], [0.0155, 0.0175], [0.0242, 0.0262]].map(([z0, z1]) => box(-0.0835, 0.0115, z0, -0.0345, 0.0245, z1, 0.0005)), box(-0.0835, 0.0115, 0.0058, -0.0745, 0.0215, 0.0262, 0.0006));
+      this.fingers = new Part(still).at(Finger.x, Finger.y);
+      for (const [z0, z1] of FingerZ) {
+        const z = (z0 + z1) / 2, up = (x, r, y0, y1, n = 18) => at(disc(r, y0, y1, { segments: n }).alongY(), x, 0, z);
+        this.fingers.put(Bright, box(0, -0.0016, z0, Finger.long + 0.004, -0.0003, z1, 0.0002)).put(Copper, at(disc(0.0019, -0.0005, 0, { segments: 14 }).alongY(), Finger.long, 0, z));
+        still.put(Zinc, up(-0.044, 0.0011, 0.0148, 0.0365), up(-0.044, 0.0032, 0.0365, 0.0392), up(-0.079, 0.0034, 0.0215, 0.0238, 6), up(-0.079, 0.0016, 0.0238, 0.0268));
+        still.put(Bright, at(coil(0.0024, 0.0004, 0.0095, 6).alongY(), -0.044, 0.0268, z));
+        still.put(Copper, tube([[-0.079, 0.0242, z], [-0.074, 0.0285, z], [-0.068, 0.0268, z], [-0.0645, 0.0232, z]], 0.0008, 7));
+      }
 
-      // What holds the bell crank, on the header and on the wall beyond its end.
-      const x0 = far - 0.055, x1 = kind.side ? 0.0 - 0.06 : guide + 0.01, deep = PinZ + 0.014;
-      still.put(Galvanized, box(x0, -0.045, face, x1, 0.045, face + 0.005));
-      if (kind.side) still.put(Galvanized, box(x0, -0.045, -0.078 - behind, -0.105, 0.045, face));
-      for (const x of [x0 + 0.014, ...(kind.side ? [-0.13] : [guide - 0.03])]) for (const y of [-0.033, 0.033]) still.put(Zinc, bolt(x, y, face + 0.005, 0.006));
-      still.put(Casting, ...[-0.0235, 0.0185].map((y) => box(far - 0.017, y, face + 0.005, far + 0.017, y + 0.005, deep, 0.0012)), box(far + 0.0125, -0.0235, face + 0.005, far + 0.017, 0.0235, -0.004));
-      for (const x of [guide, ...(kind.side ? [] : [-0.6])]) still.put(Galvanized, box(x - 0.002, -0.013, face, x + 0.002, 0.013, RodZ + 0.013, 0.0005), ...(x === guide ? [] : [box(x - 0.018, -0.013, face, x + 0.018, 0.013, face + 0.003)]));
-      for (const x of [guide, ...(kind.side ? [] : [-0.6])]) still.put(Nylon, at(disc(0.0075, -0.0045, 0.0045, { segments: 20 }).alongX(), x, 0, RodZ));
+      // The shaft, with the pin across it for the lever's eye, and on its far end the arm:
+      // a strap bent back on itself round the shaft and clamped, and the roller at its top.
+      const far = this.rollerX - S, shaft = (this.shaft = new Part(still));
+      shaft.put(Bright, sideDisc(0, 0, ShaftR, far - 0.024, Keeper.right + 0.005, { segments: 24 }));
+      const pin = new Part(shaft);
+      tilt(pin, 0, 0, 0, B.PinUp);
+      shaft.put(Zinc, sideDisc(0, 0, 0.0088, b.left - 0.0066, b.left - 0.0018, { segments: 24 }));
+      pin.put(Zinc, discAt(EyeX, 0, 0.0024, -B.Pin - 0.0045, 0.0092, { segments: 16 }));
+      const arm = (this.arm = new Part(shaft)), out = far - 0.0165;
+      tilt(arm, 0, 0, 0, LeanBack);
+      arm.put(Zinc, sideHull([[0, 0, 0.0115], [B.Arm, 0, 0.0098]], out, out + 0.0028), sideHull([[0, 0, 0.0115], [0.016, 0, 0.0115]], out + 0.0118, out + 0.0146), box(out, -0.0143, -0.0088, out + 0.0146, -0.0112, 0.0088, 0.0008), sideDisc(0, 0, 0.0092, out + 0.0028, out + 0.0118, { segments: 24 }));
+      arm.put(Bright, sideDisc(0.0178, 0, 0.0028, out - 0.006, out + 0.0185), sideDisc(0.0178, 0, 0.0058, out - 0.0036, out, { segments: 6 }), sideDisc(0.0178, 0, 0.0056, out + 0.0146, out + 0.0168));
+      this.roller = new Part(arm).put(Rubber, sideDisc(B.Arm, 0, RollerR, far - 0.0095, far + 0.0075, { bore: 0.0118, bevel: 0.0035 })).put(Zinc, sideDisc(B.Arm, 0, 0.0118, far - 0.0088, far + 0.0068));
+      arm.put(Bright, sideDisc(B.Arm, 0, 0.0038, out - 0.0062, far + 0.0085), sideDisc(B.Arm, 0, 0.0072, far + 0.0072, far + 0.0122, { segments: 6 }), sideDisc(B.Arm, 0, 0.0062, out - 0.0042, out, { segments: 6 }));
 
-      this.bell = new Part(still);
-      const upright = (circles, y0, y1) => prism(hull(circles), y0, y1, { bevel: 0.0012 }), rz = RollerZ - PinZ, rx = -B.RollerArm;
-      this.bell.put(Casting, upright([[0, 0, 0.0145], [rx + 0.026, rz, 0.0105]], -0.0055, 0.0055), upright([[0, 0, 0.0145], [0, -B.RodArm, 0.0095]], -0.0055, 0.0055), disc(0.0145, -0.0178, 0.0178).alongY(), sideDisc(0, rz, 0.0115, rx + 0.0165, rx + 0.032));
-      this.bell.put(Bright, at(disc(0.0035, -0.011, 0.011, { segments: 18 }).alongY(), 0, 0, -B.RodArm), disc(0.005, -0.0275, 0.0275, { segments: 20 }).alongY(), sideDisc(0, rz, 0.0048, rx - 0.0145, rx + 0.02));
-      this.roller = new Part(this.bell).put(Rubber, sideDisc(0, rz, RollerR, rx - 0.01, rx + 0.0105, { bore: 0.0105, bevel: 0.002 })).put(Brass, sideDisc(0, rz, 0.011, rx - 0.0108, rx + 0.0113));
+      // What else the shaft turns in, by the arm, on the header's end or the wall.
+      const held = far + 0.07, [back, foot] = kind.side ? [-0.078 - behind, -0.03] : [face, 0.022];
+      still.put(Galvanized, box(held - 0.002, foot, back, held + 0.03, foot + 0.045, back + 0.004), box(held - 0.002, min(foot + 0.01, -0.0135), 0.012, held + 0.002, foot + 0.045, ShaftZ + 0.0135, 0.0005), box(held - 0.002, foot, back, held + 0.002, foot + 0.045, 0.014, 0.0005));
+      for (const y of [foot + 0.011, foot + 0.034]) still.put(Zinc, bolt(held + 0.017, y, back + 0.004, 0.0045));
+      still.put(Nylon, sideDisc(0, ShaftZ, 0.0105, held - 0.0055, held + 0.0055, { bore: ShaftR }));
     }
 
     // On the car door's leading panel, the vane, on two brackets; and on the end of
@@ -6054,34 +6388,25 @@ const BlockParts = (() => {
         vane.put(Zinc, ...[-0.013, 0.013].map((v) => discAt((x0 + x1) / 2, y + v, 0.005, back - thick - 0.0042, back - thick, { segments: 6 })));
       }
 
-      const x = this.rollerX, crank = { y: RodY + 0.37, z: 0.262 };
-      // Its motor is over the doors: beyond them it would be in the way of whatever the
-      // hoistway has there.
-      this.cam = new CamParts(car, { x, y: RodY, face: CamFace, crank, inward: true });
-      const plated = this.cam.back + 0.012, far = x + CamParts.Motor, end = Movfr.span(this.kind)[0], up = RodY + 0.06;
+      // The cam, its motor upright over it, and the straps from its upright to the header.
+      const x = this.rollerX, strap = 0.172, end = Movfr.span(this.kind)[0], up = Hd + 0.335, side = x + 0.056;
+      this.cam = new PlungerCam(car, { x, y: CamY, face: CamFace, strap }, Freight.RetiringCam);
       const held = new Part(car);
-      // An upright beside the cam, with a strap to the channel at either end, and an
-      // angle from there to the header.
-      held.put(Galvanized, box(x + 0.034, RodY - 0.2, plated, far, crank.y + 0.1, plated + 0.005), ...[-0.2, 0.15].map((y) => box(x - 0.022, RodY + y, plated, x + 0.05, RodY + y + 0.04, plated + 0.005)));
-      held.put(Galvanized, box(x + 0.04, up, 0.172, end + 0.06, up + 0.04, 0.1765), box(x + 0.04, up, 0.172, end + 0.06, up + 0.0045, plated), box(far - 0.005, crank.y + 0.06, plated, far, crank.y + 0.1, 0.23));
-      held.put(Zinc, ...[-0.18, 0.17].map((y) => discAt(x + 0.041, RodY + y, 0.0065, plated + 0.005, plated + 0.0105, { segments: 6 })));
-      held.put(Zinc, ...[0.014, 0.045].map((d) => discAt(end + d, up + 0.022, 0.0065, 0.1765, 0.182, { segments: 6 })));
+      held.put(Galvanized, box(side, up, strap, end + 0.06, up + 0.04, strap + 0.0045), box(side, up, strap, end + 0.06, up + 0.0045, this.cam.back + 0.012));
+      held.put(Zinc, ...[0.014, 0.045].map((d) => discAt(end + d, up + 0.022, 0.0065, strap + 0.0045, 0.182, { segments: 6 })));
     }
 
     pose(m) {
-      const { u } = m, turn = asin(min(1, max(-1, u / B.RollerArm))), lift = B.HookArm * sin(turn) * (B.RodArm / B.HookDrop), along = B.RodArm * sin(turn);
       this.block.at(m.clutch.blockSet, 0);
-      swung(this.bell, this.pinX - this.strike, 0, PinZ, turn);
-      this.rod.at(along, 0);
-      const swing = asin(along / B.HookDrop);
-      this.hook.at(...HookPin, 0, swing);
-      const [from, long] = this.springAt;
-      this.spring.local = [long - along, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, from + along, 0, RodZ, 1];
-      // The fingers bear on the bridge while it is under them.
-      const high = 0.004 + (Bridge.at - HookPin[0]) * sin(swing), free = high - FingerLong, over = Math.abs(m.hatch[0]) < Bridge.half;
-      const low = over ? max(free, min(Bridge.top, high - 0.002)) : free;
-      this.fingers.local = [1, 0, 0, 0, 0, high - low + 0.002, 0, 0, 0, 0, 1, 0, Bridge.at, low, 0, 1];
-      this.keyRod.at(0, m.key ? lift + 0.0008 : 0);
+      // The lever only pushes the latch up, which may be higher than that has it.
+      const swing = -asin(m.hookLift / B.Latched.nose);
+      tilt(this.shaft, 0, 0, ShaftZ, -B.turnAt(m.shaft));
+      this.lever.at(...LeverPin, 0, -asin(B.eyeAt(m.shaft) / B.Lever.eye));
+      this.latch.at(...LatchPin, 0, swing);
+      // The strip bears on the fingers while it is over them.
+      const low = Strip.low + StripArm * sin(-swing), over = Math.abs(m.hatch[0]) < 0.008;
+      this.fingers.at(Finger.x, Finger.y, 0, asin(((over ? min(low, fingerFree) : fingerFree) - Finger.y) / Finger.long));
+      this.keyRod.at(0, m.key ? clawLow(swing) - clawLow(0) + 0.0004 : 0);
       this.cam.pose(m.cam);
     }
 
@@ -6092,39 +6417,42 @@ const BlockParts = (() => {
       if (!close) {
         add('drive block', xh + this.at + B.Long / 2 - 0.02, this.up, Block.front);
         if (!hidden) add('vane', xc + this.at, this.up + z + 0.2, Vane.tip);
-        add('interlock', S + Box.left + 0.02, RodY + 0.05, Box.front);
-        add(told, camX, RodY + z - 0.2 + cam.rise, CamFace + cam.back, 'car');
-        add('the cam’s motor', camX + 0.05, RodY + 0.5 + z, 0.42, 'car');
+        add('interlock', S + Box.left + 0.02, ShaftY + 0.05, Box.front);
+        add(told, camX, CamY + z - 0.2 + cam.rise, CamFace + cam.back, 'car');
+        add('the cam’s motor', camX, CamY + PlungerCam.Can + 0.11 + z, this.cam.z - 0.05, 'car');
         return;
       }
+      const lean = LeanBack + asin(this.shaft.local[6]), up = (r) => [ShaftY + r * cos(lean), ShaftZ + r * sin(lean)];
       add('drive block', xh + this.at + B.Long / 2 - 0.016, this.up, Block.front);
-      add('its notch', xh + this.at + B.Notch / 2 + m.clutch.blockSet, this.up, Block.front - 0.008);
-      add('angle, slotted to set it', xh + this.at - B.Long / 2 - 0.004, deep + 0.003, 0.0245);
+      add('its slot', xh + this.at + B.Slot / 2 + m.clutch.blockSet, this.up, Block.front - 0.008);
+      add('base, slotted to set it', xh + this.at - B.Base / 2 + 0.006, deep + 0.024, 0.0145);
       if (!hidden) add('fixed vane', xc + this.vaneSides[1], this.up + z + 0.15, Vane.tip + 0.012);
       if (!m.coupledHere) add('vane clear of the block', xc + this.at, this.up + z + (z > 0 ? -1 : 1) * B.VaneHalf, 0.05, 'open');
-      add(told, camX, RodY + z - 0.16 + cam.rise, CamFace + cam.back, 'car');
-      add('the cam’s links', camX, RodY + z + 0.16, this.cam.back - 0.03, 'car');
-      add('the cam’s rod', camX, RodY + z + 0.29, 0.2, 'car');
-      add('the cam’s motor', camX + 0.05, RodY + 0.5 + z, 0.42, 'car');
-      if (!m.inZone) add('car too far off for its cam to unlock the door', camX, RodY + z + (z > 0 ? -0.3 : 0.3), CamFace + 0.03, 'open');
-      add('roller', camX, RodY + 0.018, RollerZ + RollerR - m.u);
-      add('bell crank', this.pinX - 0.05, RodY, PinZ + 0.012);
-      add('rod’s spring', this.pinX + 0.09, RodY + 0.006, RodZ);
-      add('rod', (this.pinX + 0.13 + S) / 2, RodY, RodZ + 0.004);
-      add('hook', S + 0.034, RodY + 0.018 + m.hookLift, 0.01);
-      add('hook’s pin', S + HookPin[0], RodY + HookPin[1], 0.0142);
-      add('keeper', xh + Keeper.right - 0.004, RodY + Keeper.top - 0.006, 0.0125);
-      add('lock box', S + Box.left + 0.006, RodY + Box.top - 0.004, Box.front);
-      add(m.doorLock ? 'door lock contact: made' : 'door lock contact: open', S + Bridge.at - 0.004, RodY + Bridge.top + 0.004, 0.0195, m.doorLock ? 'made' : 'open');
+      add(told, camX, CamY + z - 0.16 + cam.rise, CamFace + cam.back, 'car');
+      add('the cam’s links', camX, CamY + z + 0.16, this.cam.back - 0.03, 'car');
+      add('the cam’s rod', camX, CamY + z + 0.29, 0.2, 'car');
+      add('the cam’s motor', camX, CamY + PlungerCam.Can + 0.11 + z, this.cam.z - 0.05, 'car');
+      if (!m.inZone) add('car too far off for its cam to unlock the door', camX, CamY + z + (z > 0 ? -0.3 : 0.3), CamFace + 0.03, 'open');
+      add('roller', camX, up(B.Arm + 0.014)[0], up(B.Arm)[1] + 0.012);
+      add('roller arm', camX - 0.016, ...up(0.06));
+      add('shaft', (camX + S + Box.left) / 2, ShaftY, ShaftZ + ShaftR);
+      add('lever', S + LeverPin[0] + B.Lever.lip, ShaftY + LipUp - 0.003, 0.0205);
+      add('pin across the shaft', S + EyeX, ShaftY - 0.004, ShaftZ + 0.008);
+      add('latch, on the door’s hanger', xh + LatchPin[0] - 0.016, ShaftY + Arm.high, LatchZ[1]);
+      add('latch’s stop', xh + Stop.x, ShaftY + Stop.y, 0.0206);
+      add('end wall, the keeper', S + Keeper.right, ShaftY - 0.003, Box.front);
+      add('interlock box', S + Box.left + 0.006, ShaftY + Box.top - 0.004, Box.front);
+      add(m.doorLock ? 'door lock contact: made' : 'door lock contact: open', S + Strip.left, ShaftY + Strip.low + 0.004, LatchZ[1] + 0.002, m.doorLock ? 'made' : 'open');
     }
 
-    // Where to look for it, from the address bar: the lock with its rod and cam.
-    get view() { return [[this.strike + (this.kind.side ? -0.22 : -0.66), RodY, 0.06], this.kind.side ? 1.1 : 1.8, 0.45, -0.12]; }
+    // Where to look for it, from the address bar: the lock with its shaft and cam.
+    get view() { return [[this.strike + (this.kind.side ? -0.22 : -0.66), ShaftY + 0.05, 0.06], this.kind.side ? 1.1 : 1.8, 0.45, -0.12]; }
     get blockView() { return [[this.strike + this.at, this.up + 0.02, 0.03], 0.75, -0.5, 0.45]; }
 
     static Molded = Molded;
     static CarDoor = 0.125;
-    static Places = { RodY, RodZ, RollerZ, RollerR, CamFace, PinZ, HookPin, Keeper, Nose, NoseLow, Foot, Bridge, Block, Vane, Box };
+    static Hanger = Hanger;
+    static Places = { ShaftY, ShaftZ, CamY, RollerZ, RollerR, CamFace, Keeper, Nose, NoseLow, LatchPin, LeverPin, EyeX, LipUp, Strip, Block, Vane, Box };
   };
 })();
 </script>
@@ -6246,7 +6574,7 @@ const Scene = (() => {
       // The MONXT comes with its own clutch and interlocks.
       this.belt = operator === 'monxt';
       this.gal = interlock === 'gal' && !this.belt;
-      const solid = interlock === 'block' && !this.belt;
+      const solid = (this.solid = interlock === 'block' && !this.belt);
       this.root = new Part();
       this.lamps = {};
       const mechanism = new Mechanism();
@@ -6358,7 +6686,7 @@ const Scene = (() => {
         for (const x of [0.09, PW - 0.09]) door.put(Nylon, box(along(x - 0.03), -0.012, -0.0205, along(x + 0.03), 0.01, -0.0115));
         // The leading panel's inner one stands farther out, clear of the lock
         // box, or of the E5A, or behind the MONXT's roller release.
-        for (const from of [i ? 0.16 : this.belt ? 0.225 : this.gal ? 0.2 : 0.262, PW - 0.13]) {
+        for (const from of [i ? (this.solid ? 0.175 : 0.16) : this.belt ? 0.225 : this.gal ? 0.2 : this.solid ? BlockParts.Hanger : 0.262, PW - 0.13]) {
           const x = along(from), part = new Part(door);
           part.put(HeaderPaint, hanger(x, Hd - 0.035, HatchRail + WheelRadius + 0.034, 0.0002, 0.0052));
           part.put(Nylon, at(wheel(WheelRadius - 0.004, -0.033, -0.015), x, HatchRail + WheelRadius - 0.004));
@@ -6828,7 +7156,7 @@ const Scene = (() => {
     // The operator on the car's header, and the links from its arms to the
     // panels without a clutch.
     buildOperator(mechanism) {
-      this.movfr = new Movfr(this.car, this.kind, mechanism, Control.camsFor(mechanism));
+      this.operator = mechanism.operator === 'master' ? new MasterParts(this.car, this.kind, mechanism) : new Movfr(this.car, this.kind, mechanism, Control.camsFor(mechanism));
       this.doorLinks = mechanism.arms.map((arm, i) => (i || !this.gal ? { arm, i, link: Movfr.buildDoorLink(this.carDoor[i], arm, i ? -1 : 1) } : null)).filter(Boolean);
     }
 
@@ -6938,9 +7266,9 @@ const Scene = (() => {
       this.pushArrow.at(S + xc + 0.06, z + 1.25, 0.19);
     }
 
-    // The MOVFR, and its links to the panels without a clutch.
+    // The operator, and its links to the panels without a clutch.
     poseOperator(m, c, power) {
-      this.movfr.pose(m, c, power);
+      this.operator.pose(m, c, power);
       for (const { arm, i, link } of this.doorLinks) {
         arm.turn(m.psi);
         const way = i ? -1 : 1, dx = arm.pivot[0] - arm.lower * cos(arm.lean) - arm.hubAt - m.car[i], dy = arm.pivot[1] - arm.lower * sin(arm.lean) + arm.hubDown;
@@ -7037,7 +7365,7 @@ const Scene = (() => {
       const fromCar = !landing && !above, k = m.clutch, { arm } = this;
       if (this.belt) this.monxt.labels(add, m, { close, fromCar, hidden });
       if (!close) {
-        this.movfr?.labels(add, m, { close, fromCar });
+        this.operator?.labels(add, m, { close, fromCar });
         this.closer.labels(add, m.hatch[0], m.hatch[1], m.closerGuide, { close: false });
         if (slow) {
           add('car door, fast panel', xc + 0.08, 0.62 + z, 0.157, 'car');
@@ -7054,7 +7382,7 @@ const Scene = (() => {
       }
       if (this.belt) return out;
       if (this.block) {
-        if (close) this.movfr.labels(add, m, { close, fromCar });
+        if (close) this.operator.labels(add, m, { close, fromCar });
         this.block.labels(add, m, { close, hidden });
         return out;
       }
@@ -7072,7 +7400,7 @@ const Scene = (() => {
         add('release rollers', xh + PickupX + 0.03, RollerY - 0.03, 0.004);
         return out;
       }
-      this.movfr.labels(add, m, { close, fromCar });
+      this.operator.labels(add, m, { close, fromCar });
       if (!hidden) {
         const pin = [hub + C.PinAt, Z.base - C.PinOut], c = cos(k.swing), s = sin(k.swing);
         add('sensing vane', hub + BarX + k.sensingOut, level - 5.3 * In - C.hangDrop(k.hang), Z.vaneTip);
@@ -7106,7 +7434,7 @@ const Scene = (() => {
     // The E5A's names, for whoever sees them.
     blockLabels(out, add, m, { close, fromCar, hidden }) {
       const { strike: S } = this, xh = S + m.hatch[0], xc = S + m.car[0], z = m.z, b = E5.box, [open, shut] = m.clutch.turn;
-      if (close) this.movfr.labels(add, m, { close, fromCar });
+      if (close) this.operator.labels(add, m, { close, fromCar });
       if (!hidden || !close) add(close ? 'fixed vane' : 'vane', xc + B.VaneOut - 0.004, BlockY + z + (close ? -0.13 : 0.12), B.VaneTip + 0.004);
       if (!close) {
         add('interlock', xh + B.Bolt[0] - 0.05, BlockY + 0.085, E5.lock[1]);
@@ -8445,7 +8773,7 @@ const Elevator = (() => {
   const Step = 1e-3, Fine = 10;  // the doors take ten steps for each of the rest's
   // What belongs to a hoistway door, in a mechanism.
   const Ledge = 5.5 * 0.0254;    // the most anybody steps up or down through the doors
-  const Hatch = ['hatch', 'hatchV', 'u', 'uV', 'pry', 'key', 'closerShare', 'closerGuide'];
+  const Hatch = ['hatch', 'hatchV', 'u', 'uV', 'shaft', 'pry', 'key', 'closerShare', 'closerGuide'];
   // A door with no operator near it.
   const Still = { on: false, frequency: 0, torqueLimit: 0, cam: false };
   const Away = 1;  // where the mechanism of a door with no car near it has its car, in meters
@@ -17804,7 +18132,7 @@ class TractionBuilding extends Hoistway {
   wiring([x, y, z]) {
     const wall = -0.078 - this.scenes[0].behind, { block } = this.scenes[0];
     if (!block) return [[x, y, wall]];
-    const past = (block.rollerX - 0.034 + this.rails[0] - 0.2) / 2;
+    const past = (block.rollerX - 0.0525 + this.rails[0] - 0.2) / 2;
     return [[past, y, z], [past, y, wall]];
   }
   madeIn(i, name) {
@@ -19557,7 +19885,7 @@ class MrlBuilding extends TractionBuilding {
 
 // Which one this is. bin/build.py counts the builds: each that comes out other
 // than the last is the next one.
-const Version = { number: '1.0', build: 77 };
+const Version = { number: '1.0', build: 82 };
 </script>
 <script>
 'use strict';
@@ -19950,7 +20278,7 @@ class Desk {
   clutch() {
     const { z, inZone, interlock, clutch, frontForce, rearForce } = this.doors;
     if (interlock === 'e5a') return !inZone ? 'vane clear of the blocks' : frontForce > 1 ? 'vane on its opening block' : 'vane between the blocks';
-    if (interlock === 'block') return Math.abs(z) > SolidBlock.VaneZone ? 'vane clear of the block' : Math.abs(frontForce) > 1 || Math.abs(rearForce) > 1 ? 'vane against the block' : 'vane in the block’s notch';
+    if (interlock === 'block') return Math.abs(z) > SolidBlock.VaneZone ? 'vane clear of the block' : Math.abs(frontForce) > 1 || Math.abs(rearForce) > 1 ? 'vane against the block' : 'vane in the block’s slot';
     if (interlock === 'nxt') return `${clutch.held[0] ? 'spread' : clutch.lever[0] > 0.995 * Nxt.Turn ? 'folded' : 'turning over'}${inZone ? '' : ', car door locked'}`;
     return inZone ? (clutch.locked ? 'zone lock caught' : 'in the unlocking zone') : 'zone lock set';
   }

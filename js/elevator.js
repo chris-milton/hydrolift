@@ -15,7 +15,7 @@ const Elevator = (() => {
   const Step = 1e-3, Fine = 10;  // the doors take ten steps for each of the rest's
   // What belongs to a hoistway door, in a mechanism.
   const Ledge = 5.5 * 0.0254;    // the most anybody steps up or down through the doors
-  const Hatch = ['hatch', 'hatchV', 'u', 'uV', 'pry', 'key', 'closerShare', 'closerGuide'];
+  const Hatch = ['hatch', 'hatchV', 'u', 'uV', 'shaft', 'pry', 'key', 'closerShare', 'closerGuide'];
   // A door with no operator near it.
   const Still = { on: false, frequency: 0, torqueLimit: 0, cam: false };
   const Away = 1;  // where the mechanism of a door with no car near it has its car, in meters

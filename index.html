@@ -173,11 +173,12 @@
       <select id="operator" aria-label="Door operator">
         <option value="movfr">GAL MOVFR, with a crank and arms</option>
         <option value="monxt">GAL MONXT, with a belt</option>
+        <option value="master">Westinghouse Master type, of 1956</option>
       </select>
       <select id="interlock" aria-label="Clutch and interlock">
         <option value="gal">GAL LWZ-2 clutch and interlock</option>
         <option value="e5a">Westinghouse E5A, with a fixed vane</option>
-        <option value="block">Early Westinghouse block, with a retiring cam</option>
+        <option value="block">Westinghouse B-2, with a retiring cam</option>
         <option value="nxt" disabled>GAL NXT, the MONXT’s own</option>
       </select>
       <select id="obstruction" aria-label="In the doorway">
@@ -189,7 +190,7 @@
       <div id="doors-switches"></div>
       <div id="hands"></div>
       <div class="row"><button type="button" data-hold="push" title="Hold to push at the car door from inside">Push the car door open, from inside</button></div>
-      <p class="note">Hold the key to unlock a hoistway door, then pry it open. While there is power the operator holds the car door shut against a push. Without it the door gives at a landing. Between floors the LWZ-2 clutch locks it, and the E5A and the block do not; and with the MONXT only the belt unlocks it. Another kind of doors, operator or interlock starts over at the first floor.</p></section>
+      <p class="note">Hold the key to unlock a hoistway door, then pry it open. While there is power the operator holds the car door shut against a push. Without it the door gives at a landing. Between floors the LWZ-2 clutch locks it, and the E5A and the B-2 do not; and with the MONXT only the belt unlocks it. Another kind of doors, operator or interlock starts over at the first floor.</p></section>
   </div>
 </template>
 
@@ -201,6 +202,7 @@
 
 <script src="doors/js/entrance.js"></script>
 <script src="doors/js/clutch.js"></script>
+<script src="doors/js/master.js"></script>
 <script src="doors/js/blocks.js"></script>
 <script src="doors/js/nxt.js"></script>
 <script src="doors/js/freight.js"></script>
@@ -218,6 +220,7 @@
 <script src="core/js/closerparts.js"></script>
 <script src="doors/js/look.js"></script>
 <script src="doors/js/operator.js"></script>
+<script src="doors/js/masterparts.js"></script>
 <script src="doors/js/monxt.js"></script>
 <script src="doors/js/cab.js"></script>
 <script src="doors/js/camparts.js"></script>

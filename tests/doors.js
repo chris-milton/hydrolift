@@ -1,10 +1,10 @@
 'use strict';
 
-// Every elevator with the Westinghouse E5A interlock, with the solid block and retiring
-// cam, and with the GAL MONXT operator in place of the doors it comes with, and the hoistway doors shown
+// Every elevator with the Westinghouse E5A interlock, with the B-2 and the operator of
+// 1956 that goes with it, and with the GAL MONXT operator in place of the doors it comes with, and the hoistway doors shown
 // see-through. How each works by itself is tested with the doors' own code.
 const DoorTests = ({ test, check }) => {
-  const Fits = { 'the E5A': ['e5a', 'movfr', 'e5a'], 'the solid block': ['block', 'movfr', 'block'], 'the MONXT': ['gal', 'monxt', 'nxt'] };
+  const Fits = { 'the E5A': ['e5a', 'movfr', 'e5a'], 'the solid block': ['block', 'movfr', 'block'], 'the Master type and the block': ['block', 'master', 'block'], 'the MONXT': ['gal', 'monxt', 'nxt'] };
   const Lifts = {
     'Hydraulic': (kind) => new Lift(kind),
     'Hydraulic computer': (kind) => new HydroComputerLift(kind),
@@ -36,7 +36,7 @@ const DoorTests = ({ test, check }) => {
   // With a retiring cam the door the car is at is shut but not locked.
   const shut = (l) => (l.car.cam ? l.car.doorsShut : l.sim.doorsProved) && l.control.state === 'closed';
   // Those with nothing that locks the car door between floors.
-  const Free = ['the E5A', 'the solid block'];
+  const Free = ['the E5A', 'the solid block', 'the Master type and the block'];
   const go = (lift, floor, each) => {
     lift.press(`car${floor + 1}`);
     until(lift, `the doors at floor ${floor + 1}`, (l) => l.near === floor && opened(l), each);
@@ -238,6 +238,8 @@ const DoorTests = ({ test, check }) => {
     lift.fit('single', 'e5a', 'monxt'); is('single', 'nxt', 'monxt', 'with the MONXT');
     lift.fit('two'); is('two', 'nxt', 'monxt', 'with other doors');
     lift.fit('two', 'e5a', 'movfr'); is('two', 'e5a', 'movfr', 'with the MOVFR again');
+    lift.fit('two', 'block', 'master'); is('two', 'block', 'master', 'with the Master type');
+    lift.fit('single', 'gal'); is('single', 'gal', 'master', 'with GAL’s interlock on it');
     go(lift, 1);
   });
 
@@ -355,8 +357,8 @@ const DoorTests = ({ test, check }) => {
   for (const [which, House] of Object.entries(Houses))
     test(`${which}: nothing in the hoistway or on the car is in the way of the retiring cam, all the way up`, () => {
       const Still = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], Clear = 0.004;
-      for (const kind of Entrance.all) {
-        const lift = fitted(which, kind.key, 'the solid block'), building = new House(kind, lift), { scenes: [scene] } = building, { cam } = scene.block, { children } = scene.car;
+      for (const kind of Entrance.all) for (const fits of ['the solid block', 'the Master type and the block']) {
+        const lift = fitted(which, kind.key, fits), building = new House(kind, lift), { scenes: [scene] } = building, { cam } = scene.block, { children } = scene.car;
         building.pose(lift, { eye: [3, 8, 16] });
         const parts = children.slice(children.indexOf(cam.plate) - 1, children.indexOf(cam.rod) + 2), all = [], at = Matrix.times(scene.root.local || Still, scene.car.local || Still);
         for (const rise of [0, Freight.RetiringCam.Lift]) {
@@ -369,7 +371,7 @@ const DoorTests = ({ test, check }) => {
         const near = (lo, hi) => lo[0] < x1 + Clear && hi[0] > x0 - Clear && lo[2] < z1 + Clear && hi[2] > z0 - Clear, where = (lo, hi) => `${kind.key}: ${lo.map((v) => v.toFixed(3))} to ${hi.map((v) => v.toFixed(3))}`;
         // What it goes by, from 4 in. below the first floor to as far over the top one, but
         // for the roller it is there to push.
-        const own = new Set([...parts, ...building.scenes.flatMap((s) => [s.block.bell, s.car]), building.car]);
+        const own = new Set([...parts, ...building.scenes.flatMap((s) => [s.block.shaft, s.car]), building.car]);
         corners(building.root, Still, own, (lo, hi) => check(!near(lo, hi) || hi[1] < foot - 0.1 || lo[1] > head + lift.top + 0.1 || !meets([0, 2], lo, hi), `in the hoistway, ${where(lo, hi)}`));
         // And what rides along. It is bolted to the door's header.
         const rides = (lo, hi, paint) => check(!near(lo, hi) || paint === Look.Paint.CarPaint || !meets([0, 1, 2], lo, hi), `on the car, ${where(lo, hi)}`);

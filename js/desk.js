@@ -143,7 +143,7 @@ class Desk {
   clutch() {
     const { z, inZone, interlock, clutch, frontForce, rearForce } = this.doors;
     if (interlock === 'e5a') return !inZone ? 'vane clear of the blocks' : frontForce > 1 ? 'vane on its opening block' : 'vane between the blocks';
-    if (interlock === 'block') return Math.abs(z) > SolidBlock.VaneZone ? 'vane clear of the block' : Math.abs(frontForce) > 1 || Math.abs(rearForce) > 1 ? 'vane against the block' : 'vane in the block’s notch';
+    if (interlock === 'block') return Math.abs(z) > SolidBlock.VaneZone ? 'vane clear of the block' : Math.abs(frontForce) > 1 || Math.abs(rearForce) > 1 ? 'vane against the block' : 'vane in the block’s slot';
     if (interlock === 'nxt') return `${clutch.held[0] ? 'spread' : clutch.lever[0] > 0.995 * Nxt.Turn ? 'folded' : 'turning over'}${inZone ? '' : ', car door locked'}`;
     return inZone ? (clutch.locked ? 'zone lock caught' : 'in the unlocking zone') : 'zone lock set';
   }

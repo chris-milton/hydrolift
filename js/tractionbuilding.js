@@ -51,7 +51,7 @@ class TractionBuilding extends Hoistway {
   wiring([x, y, z]) {
     const wall = -0.078 - this.scenes[0].behind, { block } = this.scenes[0];
     if (!block) return [[x, y, wall]];
-    const past = (block.rollerX - 0.034 + this.rails[0] - 0.2) / 2;
+    const past = (block.rollerX - 0.0525 + this.rails[0] - 0.2) / 2;
     return [[past, y, z], [past, y, wall]];
   }
   madeIn(i, name) {
