@@ -54,6 +54,54 @@ function NudgingTests({ test, check }) {
       return `gone after ${said.join(', ')} s`;
     });
 
+    test(`${name}: the stop switch thrown at a landing opens the doors again if they are shutting, and keeps them open`, () => {
+      const under = (l) => l.control.state === 'closing' && !l.control.openLimit, level = (l) => Math.abs(l.h - l.floors[1]) < 0.03;
+      const shutting = (lift, what, act) => { until(lift, `them to shut, ${what}`, under, 45, act); lift.advance(0.6); check(under(lift) && !lift.control.closeLimit, `they weren’t shutting, ${what}`); };
+      const stays = (lift, what, act) => {
+        lift.set('carStop', true);
+        const took = until(lift, `them to open again, ${what}`, open, 12, act);
+        for (let t = 0; t < 45; t += 0.05) { act?.(lift, t); lift.advance(0.05); check(open(lift) && level(lift), `they didn’t stay open, ${what}`); }
+        lift.set('carStop', false);
+        return took;
+      };
+      const leaves = (lift, what, to = 2) => until(lift, `floor ${to + 1}, ${what}`, (l) => l.near === to && open(l), 90);
+      const notes = [], lift = standing(make);
+      // For longer than it takes them to nudge, and with the close button in.
+      shutting(lift, 'by themselves');
+      notes.push(stays(lift, 'by themselves', (l, t) => l.hold('doorClose', t > 2 && t < 20)).toFixed(1));
+      leaves(lift, 'after that');
+      const pressed = standing(make);
+      stays(pressed, 'thrown with them open');
+      leaves(pressed, 'thrown with them open');
+      const nudged = standing(make), hall = (l) => l.hold('hall2U', true);
+      shutting(nudged, 'nudging', (l, t) => { hall(l); check(!under(l) || l.contacts.NT, 'they weren’t nudging'); });
+      nudged.hold('hall2U', false);
+      stays(nudged, 'nudging');
+      leaves(nudged, 'nudging');
+      // Called back by the fire service, it goes once the switch is put back.
+      const recalled = standing(make);
+      recalled.set('fire', 'on');
+      shutting(recalled, 'recalled');
+      stays(recalled, 'recalled');
+      leaves(recalled, 'recalled', 0);
+      check(![lift, pressed, nudged, recalled].some((l) => l.faults.length), 'there is a fault');
+      return `open again in ${notes[0]} s`;
+    });
+
+    test(`${name}: the stop switch thrown with the doors shut, or between floors, doesn’t open them`, () => {
+      const lift = make(), shut = (what) => { for (let t = 0; t < 12; t += 0.05) { lift.advance(0.05); check(lift.control.closeLimit, `they opened, ${what}`); } };
+      lift.advance(0.3);
+      lift.set('carStop', true);
+      shut('at a landing');
+      lift.set('carStop', false);
+      lift.press('car3');
+      until(lift, 'it to be between floors', (l) => l.h > 0.5 * l.floors[1], 30);
+      lift.set('carStop', true);
+      shut('between floors');
+      lift.set('carStop', false);
+      until(lift, 'the third floor', (l) => l.near === 2 && open(l), 120);
+    });
+
     test(`${name}: left alone the doors don’t nudge, and with nowhere to go a call there opens them again`, () => {
       const lift = standing(make);
       until(lift, 'it to leave', (l) => Math.abs(l.h - l.floors[1]) > 0.5, 20, (l) => check(!l.contacts.NT, 'it nudged'));

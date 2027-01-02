@@ -16,6 +16,9 @@
 // it looks for among a panel's contacts here too: IN for inspection, DO for
 // the doors, 2C for a car call to the second floor.
 class Computer extends RelayPanel {
+  // The relay that both have for doors with a retiring cam, through the contacts that say
+  // they are shut. With any other it is left without its jumper.
+  static Cam = ['RC', 'Retiring cam, with doors that have one: lifts it for the car to run, every door shut, and the landing’s door locks', (c, i, o) => c.SFC && i.cam && i.gate && i.closed && o.RC, { drop: 0.05 }];
   static Scan = 0.005;
   static Boot = 1.5;
   static Leave = 2;      // seconds after nudging shut that a call there waits
@@ -122,7 +125,7 @@ class Computer extends RelayPanel {
     this.out = {};
     this.halt();
   }
-  halt() { this.run = 0; this.stopping = false; }
+  halt() { this.run = 0; this.stopping = this.leaves = false; }
 
   // ---- Its supply, and a step of all of it. ----
 
@@ -211,7 +214,7 @@ class Computer extends RelayPanel {
     }
     return Object.assign(io, {
       CS: i.carStop, CTS: i.topStop, HC: i.hoistway && !board.stop, SS: i.string && !!this.contacts.SFC,
-      GS: i.gate, DLB: locks[0], DLM: locks.slice(1, floors - 1).every(Boolean), DLT: locks[floors - 1],
+      GS: i.gate, CAM: i.cam, HDC: i.closed, DLB: locks[0], DLM: locks.slice(1, floors - 1).every(Boolean), DLT: locks[floors - 1],
       DOL: i.openLimit, DCL: i.closeLimit, DOB: i.doorOpen, DCB: i.doorClose, EE: i.curtain,
       UN: i.upLimit, DN: i.downLimit, UT: i.upTerminal, DT: i.downTerminal, UTS: i.upEmergency, DTS: i.downEmergency,
       ...i.tape,
@@ -226,8 +229,8 @@ class Computer extends RelayPanel {
   string(i) { return i.carStop && i.topStop && i.hoistway && !this.board.stop; }
   // The doors shut and locked, or bypassed for someone running it by hand.
   proves(io, i) {
-    const by = this.hand ? this.board : {}, locked = io.DLB && io.DLM && io.DLT;
-    return ((io.GS || by.gate) && (locked || by.lock)) || (io.ACC && i.accessOk);
+    const by = this.hand ? this.board : {};
+    return ((io.GS || by.gate) && (this.latched || by.lock)) || (io.ACC && i.accessOk);
   }
 
   // ---- What kind of service it is on. ----
@@ -330,7 +333,16 @@ class Computer extends RelayPanel {
   // ---- The doors. ----
 
   get zone() { const { UL, DL, DZ } = this.io; return UL || DL || DZ; }
-  get shut() { return this.io.DCL && this.io.GS && this.io.DLB && this.io.DLM && this.io.DLT; }
+  // Every door shut; and every landing's locked. Where the car is, a retiring cam has that
+  // door unlocked until the car is to run.
+  get shut() { return this.io.DCL && this.io.GS && this.io.HDC; }
+  get latched() { return this.io.DLB && this.io.DLM && this.io.DLT; }
+  // What the cam's relay is told: to lift it once it wants to run, until it has stopped.
+  // Brought level within the door zone the doors needn't be locked, and farther off they do.
+  lifting(io, want) {
+    const button = this.hand && (io.IU || io.ID || io.AU || io.AD), off = !this.hand && io.UL !== io.DL && !io.DZ;
+    return !this.opens && !!(this.leaves || this.run || button || off || this.learning || (want && this.contacts.RC));
+  }
 
   // Stopped, and level by the sensors. Should one of those have failed, the
   // doors open all the same after a while, wherever in the zone it is.
@@ -348,11 +360,15 @@ class Computer extends RelayPanel {
     this.since('idle', this.level && this.shut && !this.car.some(Boolean) && !this.up.some(Boolean) && !this.down.some(Boolean), dt);
   }
 
+  // The stop switch in the car, thrown at a landing with the doors not shut: that opens
+  // them and keeps them so, whatever would have them shut.
+  held(io) { return !io.CS && io.DZ && !io.DCL && !this.run && !this.hand; }
   // Whether they are to open, or stay open.
   opening(io) {
     const { opens: stay, service, v } = this, early = v.preopen && this.stopping && this.near;
     if (service === 'inspection') return false;
     if (service === 'access') return stay || (io.DZ && io.DOB);
+    if (this.held(io)) return true;
     if (!io.DZ || this.run || !(this.level || stay || early)) return false;
     if (!this.known) return io.DOB;
     if (this.sinking) return !this.expired && ((this.pos === 0 && this.level && !this.cycled) || stay || io.DOB);
@@ -385,11 +401,13 @@ class Computer extends RelayPanel {
     if (this.just('opening', this.opens && !io.DOL, dt, v.doorFail)) { this.fail('Door Open Fault', false); this.unopened = true; }
     const again = this.just('closing', !this.opens && !this.shut && !this.hand && this.still, dt, v.doorFail);
     if (again) this.fail('Door Close Fault', false);
-    const unlocked = this.just('unlocked', io.DCL && !this.shut && !this.opens && !this.hand && this.still, dt, v.fault);
+    // With a retiring cam that is once it is lifted, and the lock has had time to go home.
+    const loose = io.CAM ? this.shut && !this.latched && !!this.contacts.RC : io.DCL && !this.shut;
+    const unlocked = this.just('unlocked', loose && !this.opens && !this.hand && this.still, dt, v.fault + (io.CAM ? 1 : 0));
     if (unlocked) this.fail('Gate or Interlock', false);
     if ((again || unlocked) && io.DZ && this.level) { this.opens = true; this.nudging = false; this.timers.kept = 0; this.limit = v.shortDwell; }
 
-    const open = this.opens && (io.DOL || this.unopened), blocked = io.EE || io.DOB;
+    const open = this.opens && (io.DOL || this.unopened), held = this.held(io), blocked = io.EE || io.DOB || held;
     if (open && blocked) this.limit = Math.min(this.limit, v.shortDwell);
     this.dwell = open && !blocked && !this.here ? this.dwell + dt : 0;
     this.expired = open && this.dwell >= this.limit;
@@ -400,12 +418,13 @@ class Computer extends RelayPanel {
     // they are shut, however often they start to close, and only the door open
     // button starts it over. Shut, the car has a moment to be off before a call
     // there can open them again.
-    const kept = this.since('kept', !io.DCL && !io.DOB && service === 'automatic' && (open || this.timers.kept > 0), dt) >= v.nudge;
+    const kept = this.since('kept', !io.DCL && !io.DOB && !held && service === 'automatic' && (open || this.timers.kept > 0), dt) >= v.nudge;
     const off = this.since('nudged', this.nudging && io.DCL, dt) >= Computer.Leave;
-    this.nudging = (this.nudging || kept) && !off && !this.hand;
+    this.nudging = (this.nudging || kept) && !off && !this.hand && !held;
     // Stopped where it was going, and the doors told what to do about it.
     if (this.level) { this.stopping = false; if (this.known) this.missed[this.pos] = 0; }
   }
+  get cam() { const c = this.contacts; return !!c.RC; }
   get doors() { return this.opens ? 'open' : this.nudging || (this.service === 'fire1' && this.live) ? 'nudge' : 'close'; }
 
   // ---- What goes wrong. ----
@@ -452,7 +471,7 @@ class Computer extends RelayPanel {
   // Whether something is still going to happen by itself.
   get busy() {
     if (!this.live) return false;
-    if (this.booting > 0 || this.wait > 0 || this.guard.trip || !this.still) return true;
+    if (this.booting > 0 || this.wait > 0 || this.guard.trip || !this.still || this.contacts.RC) return true;
     if (this.hand || !this.fit) return this.owes;
     return this.owes || !this.known || this.stopping || (this.opens ? !this.stays : !this.shut) || (!!this.v.lobbyReturn && !this.parks && this.pos !== this.v.lobby - 1);
   }
@@ -469,7 +488,7 @@ class Computer extends RelayPanel {
       if (k > 0) c[`${k + 1}D`] = this.down[k];
     }
     Object.assign(c, {
-      SAF: !!c.SFC, IL: io.DLB && io.DLM && io.DLT, CG: io.GS, DR: this.proved, RN: !!this.run, ST: this.stopping, UA: up, DA: down,
+      SAF: !!c.SFC, IL: this.latched, CG: io.GS, DR: this.proved, RN: !!this.run, ST: this.stopping, UA: up, DA: down,
       LZ: this.zone, DZ: io.DZ, LU: io.UL && !io.DL, LD: io.DL && !io.UL, LV: this.level, HU: this.lantern > 0, HD: this.lantern < 0,
       DO: this.opens, DT: this.expired, NT: this.nudging, OL: io.DOL, CL: io.DCL,
       IN: service === 'inspection', AC: service === 'access', IS: service === 'independent', FS: this.fire, F2: this.phase2, LO: this.low, BL: !!this.battery, LX: this.cycled,

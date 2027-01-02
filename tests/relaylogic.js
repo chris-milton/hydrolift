@@ -33,7 +33,7 @@ function RelayLogicTests({ test, check }) {
       check(!unknown.length, `it goes by ${unknown.join()}, that no switch gives`);
       // What the relays work, with everything of the controller's but their contacts
       // taken away, and what the lamps look at.
-      for (const what of ['motor', 'coils', 'way', 'notch', 'doors', 'winding', 'eased', 'braking']) {
+      for (const what of ['motor', 'coils', 'way', 'notch', 'doors', 'cam', 'winding', 'eased', 'braking']) {
         const { get } = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(controller), what) || {}, looked = new Set();
         get?.call(spied({ contacts: controller.contacts }, looked));
         check([...looked].every((k) => k === 'contacts'), `${what} goes by ${[...looked].join()}`);

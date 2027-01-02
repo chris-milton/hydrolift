@@ -127,15 +127,25 @@ const Controller = (() => {
     const stopHere = (c, i) => c.AW && some((k) => slowdown(c, i, k) && c[`${k}F`] && (c[`${k}C`] || (c.UP && (c[`${k}U`] || !c.UA)) || (c.DN && (c[`${k}D`] || !c.DA))));
     // Just above a floor, wherever it came from: on the upper switch only.
     const above = (i) => some((k) => i.upper[k - 1] && !i.lower[k - 1]);
+    // Every door shut, whether the one the car is at is locked or not: a retiring cam, where
+    // the doors have one, has that one unlocked until the car is to run.
+    const shut = (c, i) => c.SAF && c.CG && i.closed;
+    // Somewhere to go, and free to.
+    const leaves = (c) => !byHand(c) && !c.DO && !c.RO && (c.NT || !here(c)) && (c.UP || c.DN) && !(c.ST && c.LZ);
     // The leveling switches may move the car, its doors open or shut.
     const levels = (c) => c.LZ && (c.DR || c.DZ) && !c.RN && !byHand(c);
     // A call is answered once the car has stopped there and opens its doors, or
     // on phase II has only stopped.
     const answered = (c, k) => c[`${k}F`] && c.LV && (c.DO || c.F2);
 
+    // The stop switch in the car has a second contact, made as it is thrown. At a
+    // landing, with the doors not shut, that opens them and keeps them so, whatever
+    // would have them shut.
+    const held = (c, i) => i.stopThrown && c.DZ && !c.CL && !byHand(c);
     // What opens the doors, and holds them open.
     function opening(c, i) {
       if (c.AC) return c.DO || (c.DZ && i.doorOpen);
+      if (held(c, i)) return true;
       // With advance opening they start as it levels in for a stop, once it is in
       // the door zone.
       if (!c.DZ || c.RN || !(c.LV || c.DO || (i.advance && c.ST))) return false;
@@ -187,7 +197,7 @@ const Controller = (() => {
         ['ST', 'Stop, and slow down for it: at the slowdown switch of a floor with a call, or near the top or bottom one', (c, i) => i.live && c.SAF && ((c.RN && (stopHere(c, i) || (c.HM && !c.DA && above(i)) || (c.UP && !i.upSlow) || (c.DN && !i.downSlow)))
           || (c.ST && (c.RN || c.P || c.DL || (c.LZ && !c.LV)))), { pick: 0.02 }],
         ['AW', 'Between floors: slow to let go, and only while it is still in can the next floor’s switch stop the car', (c, i) => i.live && c.RN && !some((k) => either(i, k)), { drop: 0.06 }],
-        ['HM', 'Stopped between floors with nowhere to go: down to the next', (c, i) => i.live && c.DR && !c.LZ && !byHand(c) && !low(c) && (c.HM || (!c.UP && !c.DN)), { pick: 2, timer: 'on' }],
+        ['HM', 'Stopped between floors with nowhere to go: down to the next', (c, i) => i.live && shut(c, i) && !c.LZ && !byHand(c) && !low(c) && (c.HM || (!c.UP && !c.DN)), { pick: 2, timer: 'on' }],
       ],
       ...(floors < 4 ? [[...floorRelays, ...carCalls, ...ahead], [...hallCalls, ...zones]] : [[...floorRelays, ...carCalls], [...hallCalls, ...ahead], zones]),
       [
@@ -220,11 +230,15 @@ const Controller = (() => {
         // it, only to open.
         ['RO', 'Reopens the doors: the light curtain was broken as they shut. In till they are fully open and it is clear', (c, i) => i.live && !c.NT && !recalling(c)
           && ((i.curtain && !c.CL && !c.DO) || (c.RO && !(c.OL && !i.curtain)))],
-        ['DT', 'Door time', (c, i) => i.live && c.OL && !i.doorOpen && !i.curtain && !here(c), { pick: 4, timer: 'on' }],
-        ['NT', 'Nudging: the doors, once open, have been kept from shutting too long', (c, i) => i.live && !c.CL && calls(c) && !c.FS && !c.IS && (c.NT || (!i.doorOpen && (c.OL || c.NI))), Nudging],
+        ['DT', 'Door time', (c, i) => i.live && c.OL && !i.doorOpen && !i.curtain && !held(c, i) && !here(c), { pick: 4, timer: 'on' }],
+        ['NT', 'Nudging: the doors, once open, have been kept from shutting too long', (c, i) => i.live && !c.CL && calls(c) && !c.FS && !c.IS && !held(c, i) && (c.NT || (!i.doorOpen && (c.OL || c.NI))), Nudging],
         ['OL', 'Door open limit', (c, i) => i.live && i.openLimit],
         ['CL', 'Door close limit', (c, i) => i.live && i.closeLimit],
         ['WO', 'Doors were fully open, on independent or fire service', (c, i) => i.live && (c.IS || c.F2) && (c.OL || (c.WO && !c.CL))],
+        // Brought back to a floor from beyond the door zone it has to be locked, and not
+        // within it. Once in it stays until the valves have shut and the car has stopped.
+        ['RC', 'Retiring cam, with doors that have one: feeds its motor, every door shut, while the car is to run. That lifts it, and the landing’s door locks', (c, i) => i.live && i.cam && shut(c, i)
+          && (leaves(c) || c.RN || (byHand(c) && (i.handUp || i.handDown)) || ((c.LU || c.LD) && !c.DZ && !byHand(c)) || (c.RC && !c.DO && (c.US || c.DL))), { drop: 0.05 }],
       ],
       [
         ['IN', 'Inspection, from the car’s top', (c, i) => i.live && i.inspection],
@@ -263,6 +277,7 @@ const Controller = (() => {
     // and what is asked of the door operator.
     get motor() { const c = this.contacts; return !c.M ? 'off' : c.Δ ? 'delta' : c.Y ? 'star' : 'off'; }
     get coils() { const { U, US, D, DL } = this.contacts; return { U, US, D, DL }; }
+    get cam() { const c = this.contacts; return !!c.RC; }
     get doors() { const c = this.contacts; return c.DO || c.RO ? 'open' : c.NT || recalling(c) ? 'nudge' : 'close'; }
   };
 })();

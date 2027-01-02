@@ -98,8 +98,9 @@ class Desk {
     return [
       ['Car door open', () => `${number(Math.max(0, this.doors.car[0]) / Inch, 1)} in.`],
       ['Hoistway doors open', () => { const open = lift.floors.map((_, i) => lift.at(i).hatch[0] / Inch), any = open.flatMap((v, i) => (v > 0.05 ? [`${Ordinals[i]} ${number(v, 1)} in.`] : [])); return any.join(', ') || 'none'; }],
-      ['Interlocks', () => { const open = lift.floors.flatMap((_, i) => { const d = lift.at(i); return d.doorLock && d.hatchContact ? [] : [Ordinals[i]]; }); return open.length ? `${open.join(', ')} open` : 'all made'; }],
-      ['Closer at this landing', () => `${number(this.doors.closerMass / Traction.Pound, 1)} lb`],
+      ['Interlocks', () => this.interlocks()],
+      ['Retiring cam', () => this.retiring()],
+      ['Closer at this landing', () => `pulls ${number(this.doors.closerShut / (Traction.Pound * 9.81), 1)} lb, shut`],
       ['Clutch', () => this.clutch()],
     ];
   }
@@ -131,9 +132,18 @@ class Desk {
   stopSwitches() {
     return [['Power (the disconnect)', 'P', ...this.setting('power')], ['Stop switch, in the car', 'S', ...this.setting('carStop')], ['Stop switch, car top', '', ...this.setting('topStop')], ['Stop switch, pit', '', ...this.setting('pitStop')]];
   }
+  // The landings whose doors aren't locked. Where the car stands a retiring cam leaves the
+  // door shut and not locked.
+  interlocks() {
+    const { lift } = this, names = (is) => lift.floors.flatMap((_, i) => (is(lift.at(i)) ? [Desk.Ordinals[i]] : [])).join(', ');
+    const loose = names((d) => !(d.doorLock && d.hatchContact));
+    return !loose ? 'all made' : this.doors.cam && lift.floors.every((_, i) => lift.at(i).hatchShut) ? `shut, not locked, ${loose}` : `${loose} open`;
+  }
+  retiring() { const { cam } = this.doors; return !cam ? 'none on these doors' : cam.lifted ? 'lifted, the car to run' : cam.dropped ? 'down' : 'on its way'; }
   clutch() {
-    const { inZone, interlock, clutch, frontForce } = this.doors;
+    const { z, inZone, interlock, clutch, frontForce, rearForce } = this.doors;
     if (interlock === 'e5a') return !inZone ? 'vane clear of the blocks' : frontForce > 1 ? 'vane on its opening block' : 'vane between the blocks';
+    if (interlock === 'block') return Math.abs(z) > SolidBlock.VaneZone ? 'vane clear of the block' : Math.abs(frontForce) > 1 || Math.abs(rearForce) > 1 ? 'vane against the block' : 'vane in the block’s notch';
     if (interlock === 'nxt') return `${clutch.held[0] ? 'spread' : clutch.lever[0] > 0.995 * Nxt.Turn ? 'folded' : 'turning over'}${inZone ? '' : ', car door locked'}`;
     return inZone ? (clutch.locked ? 'zone lock caught' : 'in the unlocking zone') : 'zone lock set';
   }

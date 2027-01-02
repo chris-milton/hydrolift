@@ -90,6 +90,7 @@ class TractionComputer extends Computer {
     ['DNR', 'Down: the drive may turn that way, short of the down limit', (c, i, o) => c.RUN && o.DNR && i.downLimit],
     ['DON', 'Drive on', (c, i, o) => c.RUN && c.RUNA && o.DON],
     ['BRK', 'Brake', (c, i, o) => c.RUN && c.RUNA && o.BRK],
+    Computer.Cam,
   ];
   static Contactors = [
     ['MC', 'Motor contactor: the drive to the hoist motor', (c, i, o) => i.power && c.SFC && o.MCC, { pick: 0.04, drop: 0.03 }],
@@ -97,7 +98,7 @@ class TractionComputer extends Computer {
   ];
   // What is wired to its main board, and what the tape's head has besides the
   // position sensors.
-  static Main = { inputs: ['CS', 'CTS', 'HC', 'SS', 'GS', 'DLT', 'DLM', 'DLB', 'UN', 'DN', 'UT', 'DT', 'UTS', 'DTS', 'INS', 'IU', 'ID', 'ACC', 'AU', 'AD', 'IND', 'GBP', 'LBP', 'BLS', 'DRR', 'OL'], outputs: ['SFC', 'RUN', 'RUNA', 'UP', 'DNR', 'DON', 'BRK', 'MCC'] };
+  static Main = { inputs: ['CS', 'CTS', 'HC', 'SS', 'GS', 'HDC', 'DLT', 'DLM', 'DLB', 'UN', 'DN', 'UT', 'DT', 'UTS', 'DTS', 'INS', 'IU', 'ID', 'ACC', 'AU', 'AD', 'IND', 'GBP', 'LBP', 'BLS', 'DRR', 'OL'], outputs: ['SFC', 'RUN', 'RUNA', 'RC', 'UP', 'DNR', 'DON', 'BRK', 'MCC'] };
   static CarTop = ['UL', 'DL', 'DZ'];
   static Rate = 0.3048 / 60;
   // The most its top speed may be set to, and the least, the most and what is set of the
@@ -286,13 +287,16 @@ class TractionComputer extends Computer {
 
     // Where it wants to go, and in what way: by hand, to a floor, or level.
     let want = 0;
+    this.leaves = false;
     if (this.hand) {
-      if (this.learning && this.service === 'inspection' && may) want = this.learn(io);
+      // It waits for a retiring cam to let the door lock first, but not for good.
+      const locking = io.CAM ? this.just('locking', !!this.learning && !this.driving && !may, dt, 3) : !may;
+      if (this.learning && this.service === 'inspection' && fit && !locking) want = may ? this.learn(io) : 0;
       else { this.learning = null; if (may && !drive.tuning) want = (io.IU || io.AU) && io.UN ? 1 : (io.ID || io.AD) && io.DN ? -1 : 0; }
       if (want) this.gait = 'hand';
     } else {
       this.learning = null;
-      if (!this.run) this.begin(dt, io, may);
+      if (!this.run) this.begin(dt, io);
       const off = io.UL && !io.DL ? 1 : io.DL && !io.UL ? -1 : 0;
       this.since('unlevel', !this.run && off !== 0, dt);
       if (this.run) want = this.run;
@@ -303,6 +307,7 @@ class TractionComputer extends Computer {
 
     this.want = want;
     this.go(dt, io, i, want);
+    o.RC = this.lifting(io, this.driving);
 
     const { phase } = this, live = phase !== 'idle', turning = phase === 'run' || phase === 'pick';
     o.SFC = !this.guard.trip;
@@ -396,8 +401,8 @@ class TractionComputer extends Computer {
   }
 
   // Starts a run, if there is one to make.
-  begin(dt, io, may) {
-    const ready = may && io.DCL && !this.opens && (this.nudging || !this.here) && (this.phase === 'idle' || this.phase === 'drop') && !(this.zone && this.stopping && !this.unfound);
+  begin(dt, io) {
+    const ready = this.fit && this.shut && !this.opens && (this.nudging || !this.here) && (this.phase === 'idle' || this.phase === 'drop') && !(this.zone && this.stopping && !this.unfound);
     const lost = this.since('lost', ready && this.adrift, dt) >= 2;
     if (!ready) return;
     let way = this.known ? this.heading : lost ? -1 : 0;
@@ -405,6 +410,9 @@ class TractionComputer extends Computer {
     if (this.recovering) way = Math.sign(this.learned[this.nearest] - this.at);
     if (lost && !(way > 0 ? io.UN : io.DN)) way = -way;
     if (!way || !(way > 0 ? io.UN : io.DN) || !io.OL) return;
+    // The cam first, for the door it is at to lock.
+    this.leaves = true;
+    if (!this.proved) return;
     this.run = this.way = way;
     this.gait = 'run';
     this.stopping = this.unfound = false;
@@ -478,7 +486,7 @@ class TractionComputer extends Computer {
 
   outputs() {
     const { out: o } = this;
-    return { ...super.outputs(), SFC: o.SFC, RUN: o.RUN, RUNA: o.RUNA, UP: o.UP, DNR: o.DNR, DON: o.DON, BRK: o.BRK, MCC: o.MCC, UDA: this.driving > 0, DDA: this.driving < 0 };
+    return { ...super.outputs(), SFC: o.SFC, RUN: o.RUN, RUNA: o.RUNA, RC: o.RC, UP: o.UP, DNR: o.DNR, DON: o.DON, BRK: o.BRK, MCC: o.MCC, UDA: this.driving > 0, DDA: this.driving < 0 };
   }
 
   get motion() {

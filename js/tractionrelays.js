@@ -68,6 +68,11 @@ const TractionController = (() => {
     // Going down to the next floor, it stops where the ring may come down, or at
     // the first one that it can. The screw drive's goes all the way down.
     const release = pie ? (c, i) => (c.U && i.releaseUp) || (c.D && i.releaseDown) : (c, i) => !screw && some((k) => ahead(c, i, k));
+    // Every door shut, whether the one the car is at is locked or not: a retiring cam, where
+    // the doors have one, has that one unlocked until the car is to run.
+    const shut = (c, i) => c.SAF && c.CG && i.closed;
+    // Somewhere to go, free to, and the set up to speed.
+    const leaves = (c, i) => c.GR && !byHand(c) && !c.DO && !c.RO && (c.NT || !here(c)) && inStep(c) && ((c.UP && i.upLimit) || (c.DN && i.downLimit)) && !(c.ST && c.LZ);
     // The leveling switches may move the car, its doors open or shut.
     const levels = (c) => c.LZ && (c.DR || c.DZ) && !c.RN && !byHand(c);
     const answered = (c, k) => c[`${k}F`] && (c.DO || (c.F2 && c.LV));
@@ -79,9 +84,14 @@ const TractionController = (() => {
     // waiting for BT, or the car could roll onto a final limit.
     const past = (c, i) => (c.LD && !i.upSlow[2]) || (c.LU && !i.downSlow[2]) || !i.upLimit || !i.downLimit;
 
+    // The stop switch in the car has a second contact, made as it is thrown. At a
+    // landing, with the doors not shut, that opens them and keeps them so, whatever
+    // would have them shut.
+    const held = (c, i) => i.stopThrown && c.DZ && !c.CL && !byHand(c);
     // What opens the doors, and holds them open.
     function opening(c, i) {
       if (c.AC) return c.DO || (c.DZ && i.doorOpen);
+      if (held(c, i)) return true;
       // With advance opening they start as it levels in for a stop, once it is in
       // the door zone.
       if (!c.DZ || c.RN || !(c.LV || c.DO || (i.advance && c.ST))) return false;
@@ -113,6 +123,13 @@ const TractionController = (() => {
     const at = screw ? 'the floor the screw’s carriage is at' : 'the floor it can stop at';
     const above = ['UA', `Calls above ${at}`, (c, i) => i.live && beyond(c, 1)], below = ['DA', `Calls below ${at}`, (c, i) => i.live && beyond(c, -1)];
 
+    const home = screw ? ['HR', 'Homing: goes down to the bottom landing to have the screw reset', (c, i) => i.live && (c.HM || c.HR || (byHand(c) && (c.U || c.D))) && !(c.DTR && c['1F'])]
+      : ['HR', 'Goes down to the next floor, after a stop between floors', (c, i) => i.live && (c.HM || c.HR) && !c.LZ && !byHand(c)];
+    // Once in it stays until the car is let go of at the floor. Brought back to one from
+    // beyond the door zone it has to be locked, and not within it.
+    const cam = ['RC', 'Retiring cam, with doors that have one: feeds its motor, every door shut, while the car is to run. That lifts it, and the landing’s door locks', (c, i) => i.live && i.cam && shut(c, i)
+      && (leaves(c, i) || c.RN || (byHand(c) && (i.handUp || i.handDown)) || ((c.LU || c.LD) && !c.DZ && !byHand(c)) || (c.RC && !c.DO && (c.U || c.D))), { drop: 0.05 }];
+
     // c.X is relay X's front contact, made when it is in; i has the switches.
     // The rungs, as they stand on the panel, top row first.
     const Rows = [
@@ -134,7 +151,7 @@ const TractionController = (() => {
         ['LW', 'It last went up', (c, i) => i.live && ((c.U && c.RN) || (c.LW && !(c.D && c.RN)))],
         ['HU', 'Hall lantern up', (c, i) => i.live && !c.HD && calls(c) && (((c.ST || c.DO) && lampUp(c)) || (c.HU && !(c.CL && !c.ST && !c.DO)))],
         ['HD', 'Hall lantern down', (c, i) => i.live && !c.HU && calls(c) && (((c.ST || c.DO) && lampDown(c)) || (c.HD && !(c.CL && !c.ST && !c.DO))), { pick: 0.024 }],
-        ['HM', `Stopped between floors${screw ? ', where the screw can’t be trusted' : ''}`, (c, i) => i.live && c.DR && !c.LZ && !c.RN && !byHand(c), { pick: 2, timer: 'on' }],
+        ['HM', `Stopped between floors${screw ? ', where the screw can’t be trusted' : ''}`, (c, i) => i.live && shut(c, i) && !c.LZ && !c.RN && !byHand(c), { pick: 2, timer: 'on' }],
         ['DZ', 'Door zone', (c, i) => i.live && i.doorZone],
         ['LV', 'Stopped level', (c, i) => i.live && c.LZ && c.DZ && !c.LU && !c.LD && !c.U && !c.D && !c.RN],
       ],
@@ -154,8 +171,8 @@ const TractionController = (() => {
         // it, only to open.
         ['RO', 'Reopens the doors: the light curtain was broken as they shut. In till they are fully open and it is clear', (c, i) => i.live && !c.NT && !recalling(c)
           && ((i.curtain && !c.CL && !c.DO) || (c.RO && !(c.OL && !i.curtain)))],
-        ['DT', 'Door time', (c, i) => i.live && c.OL && !i.doorOpen && !i.curtain && !here(c), { pick: 4, timer: 'on' }],
-        ['NT', 'Nudging: the doors, once open, have been kept from shutting too long', (c, i) => i.live && !c.CL && calls(c) && !c.FS && !c.IS && (c.NT || (!i.doorOpen && (c.OL || c.NI))), Nudging],
+        ['DT', 'Door time', (c, i) => i.live && c.OL && !i.doorOpen && !i.curtain && !held(c, i) && !here(c), { pick: 4, timer: 'on' }],
+        ['NT', 'Nudging: the doors, once open, have been kept from shutting too long', (c, i) => i.live && !c.CL && calls(c) && !c.FS && !c.IS && !held(c, i) && (c.NT || (!i.doorOpen && (c.OL || c.NI))), Nudging],
         ['OL', 'Door open limit', (c, i) => i.live && i.openLimit],
         ['CL', 'Door close limit', (c, i) => i.live && i.closeLimit],
         // Only with the link that has the brake lifted before the motor has its power.
@@ -189,14 +206,17 @@ const TractionController = (() => {
           ['NX', 'One notch for each vane, however its switch bounces', (c, i) => i.live && (c.SNU || c.SND || ((c.UV || c.DV) && c.NX)), { pick: 0.1, drop: 0.03 }],
           ['SV', 'Slowdown: its switch on the car is on a slowdown vane', (c, i) => i.live && c.RN && ((c.U && i.slowUp) || (c.D && i.slowDown))],
           ['SL', 'Slowing: a stop found, and the slowdown vane reached', (c, i) => i.live && c.ST && (c.SV || c.SL)],
-          ['UTR', 'Up terminal reset: standing at the top landing, drives the screw there', (c, i) => i.live && c.LZ && !i.upSlow[2] && !c.U && !c.D && !c.RN],
-          ['DTR', 'Down terminal reset: standing at the bottom landing, drives the screw there', (c, i) => i.live && c.LZ && !i.downSlow[2] && !c.U && !c.D && !c.RN],
         ] : [
           ['SL', 'Slowing: feeds the generator’s field from the strip that the carriage’s wiper is on, while that has fewer volts for it than the accelerating relays have', (c, i) => i.live && c.ST && c.RN && (c.U || c.D) && i.less],
         ]),
-        screw ? ['HR', 'Homing: goes down to the bottom landing to have the screw reset', (c, i) => i.live && (c.HM || c.HR || (byHand(c) && (c.U || c.D))) && !(c.DTR && c['1F'])]
-          : ['HR', 'Goes down to the next floor, after a stop between floors', (c, i) => i.live && (c.HM || c.HR) && !c.LZ && !byHand(c)],
+        ...(screw ? [] : [home, cam]),
       ],
+      // A row more for the screw's.
+      ...(screw ? [[
+        ['UTR', 'Up terminal reset: standing at the top landing, drives the screw there', (c, i) => i.live && c.LZ && !i.upSlow[2] && !c.U && !c.D && !c.RN],
+        ['DTR', 'Down terminal reset: standing at the bottom landing, drives the screw there', (c, i) => i.live && c.LZ && !i.downSlow[2] && !c.U && !c.D && !c.RN],
+        home, cam,
+      ]] : []),
     ];
 
     // The big ones below, that carry the motors', the fields' and the brake's
@@ -251,6 +271,7 @@ const TractionController = (() => {
     get notch() { const c = this.contacts, runs = c.RN || c.IN || c.AC; return c.LN && !runs ? -2 : c['3A'] ? 3 : c['2A'] ? 2 : c['1A'] ? 1 : runs ? 0 : -1; }
     // They see to the light curtain, and not the door operator's board.
     reopens = true;
+    get cam() { const c = this.contacts; return !!c.RC; }
     get doors() { const c = this.contacts; return c.DO || c.RO ? 'open' : c.NT || recalling(c) ? 'nudge' : 'close'; }
   };
 })();

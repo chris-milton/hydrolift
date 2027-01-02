@@ -115,6 +115,12 @@ class Noises {
     this.hum('grit', m.settings.debris ? Math.min(1, Math.abs(m.hatchV[0]) / 0.3) : 0);
     if (this.last('gate', m.gateSwitch) !== m.gateSwitch) this.strike('gate', 'doors');
     this.meet('panel', m.car[0], m.carV[0], m.carTravel[0], 'doors');
+    // A retiring cam coming down, and lifted.
+    if (m.cam) {
+      const down = m.cam.rise < 0.05 * Freight.RetiringCam.Lift;
+      if (this.last('cam', down) !== down && down) this.strike('solenoid', 'doors', 0.7, 0.62);
+      if (this.began('lifted', m.cam.lifted)) this.strike('solenoid', 'doors', 0.5, 0.75);
+    }
   }
   // A panel meeting its stop at either end of its travel.
   meet(name, x, v, travel, place) {

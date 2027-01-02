@@ -15,9 +15,10 @@ const Elevator = (() => {
   const Step = 1e-3, Fine = 10;  // the doors take ten steps for each of the rest's
   // What belongs to a hoistway door, in a mechanism.
   const Ledge = 5.5 * 0.0254;    // the most anybody steps up or down through the doors
-  const Hatch = ['hatch', 'hatchV', 'u', 'uV', 'pry', 'key', 'closerShare', 'closerMass'];
+  const Hatch = ['hatch', 'hatchV', 'u', 'uV', 'pry', 'key', 'closerShare', 'closerGuide'];
   // A door with no operator near it.
-  const Still = { on: false, frequency: 0, torqueLimit: 0 };
+  const Still = { on: false, frequency: 0, torqueLimit: 0, cam: false };
+  const Away = 1;  // where the mechanism of a door with no car near it has its car, in meters
   // Center-opening panels go half as far as the others do. At the operator's
   // factory speeds, that the door simulator starts them with, they would still be
   // going fast as they come to their stops. Here they are run slower, and slowed as
@@ -88,8 +89,7 @@ const Elevator = (() => {
     resetDoors() {
       this.sim.reset();
       for (const m of this.landings) {
-        m.reset();
-        m.z = m.zTarget = 0.3;
+        m.reset(Away);
       }
       this.near = 0;
       this.hangClosers();
@@ -102,10 +102,8 @@ const Elevator = (() => {
     get jammed() { return this.control.state === 'stalled'; }
     freeDoors() {
       if (!this.jammed) return;
-      const { car: m, control } = this, { z } = m;
-      m.reset();
-      control.reset();
-      m.z = m.zTarget = z;
+      this.car.reset(this.car.z);
+      this.control.reset();
       this.hands();
     }
     // Each hoistway door's closer, as strong as it was drawn to be, or all as they were
@@ -122,6 +120,7 @@ const Elevator = (() => {
     configureDoors(settings) {
       this.sim.mechanism.configure({ ...settings });
       for (const m of this.landings) m.configure({ ...settings });
+      this.stir();
     }
 
     set(name, value) {
@@ -208,6 +207,15 @@ const Elevator = (() => {
       if (traffic.weight) y.load += traffic.weight;
     }
 
+    // What the controller is told of the doors besides their locks. Those with a retiring cam
+    // have contacts of their own for being shut, since the one the car is at isn't locked
+    // until the cam is lifted, and a jumper that feeds the cam's relay. With any other the
+    // locks say both.
+    get doorContacts() {
+      const cam = !!this.car.cam, every = (is) => this.floors.every((_, i) => is(this.at(i)));
+      return { cam, closed: every(cam ? (m) => m.hatchShut : (m) => m.doorLock && m.hatchContact) };
+    }
+
     // One step of every door, with the operator fed or not.
     stepDoors(dt, power) {
       const { sim } = this, m = sim.mechanism, near = this.nearest(this.h);
@@ -226,9 +234,12 @@ const Elevator = (() => {
       // Doors at rest are left so. Anything done to them has them looked at
       // for a while, since what is let go starts from standing still.
       // Told nothing, the door operator stays at what it was told last.
-      const told = this.controller.doors || sim.control.request;
-      if (sim.power !== this.powered || sim.control.request !== told) this.stir();
+      // A retiring cam, where the doors have one, is lifted only while the controller has
+      // the car run, or about to.
+      const told = this.controller.doors || sim.control.request, runs = this.controller.cam;
+      if (sim.power !== this.powered || sim.run !== runs || sim.control.request !== told) this.stir();
       sim.control.request = told;
+      sim.run = runs;
       this.powered = sim.power;
       this.stirred = max(0, this.stirred - dt);
       const run = this.stirred > 0 || !sim.atRest || moved;

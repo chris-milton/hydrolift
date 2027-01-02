@@ -13,10 +13,10 @@
 // does. It is no drawing of Mitsubishi's.
 //
 // Those that it has no number for, for what this simulation has besides, have letters:
-// RL, RO, NT, HU, HD, AC, FS, F2 and WO.
+// RL, RO, NT, HU, HD, AC, FS, F2, WO and RC.
 //
 // A run goes like this. A call picks 81U or 81D, by where the selector is. The doors
-// shut, 41 and 41G prove them, and 80 starts it: 32 is in, and holds. 35 picks for the
+// shut, RC has the cam lifted if the doors have one, 41 and 41G prove them, and 80 starts it: 32 is in, and holds. 35 picks for the
 // high speed, then 1 or 2 for the way, and 4 puts the fast winding on, its resistors cut
 // out by 15T and 16T. The brake has no relay of its own: its coil is fed through the
 // contacts of 29, 32, 1 or 2, and 3 or 4. As the car comes onto a notching vane NA has
@@ -71,6 +71,12 @@ const TwoSpeedController = (() => {
     const clear = (c, i) => (c['81U'] ? i.upSlow[0] : i.downSlow[0]);
     const slowdown = (c, i) => (c['81U'] && !i.notchUp) || (c['81D'] && !i.notchDown) || c.LU || c.LD;
     const mayGo = (c, i) => (c['81U'] && i.upLimit) || (c['81D'] && i.downLimit);
+    // Every door shut, whether the one the car is at is locked or not: a retiring cam, where
+    // the doors have one, has that one unlocked until the car is to run.
+    const shut = (c, i) => c['29'] && c['41G'] && i.closed && c['43'] && !c['21'] && !c.RO;
+    // A direction chosen, the brake set, and the car free to go.
+    const ready = (c, i) => c['29'] && c['60'] && c['43'] && mayGo(c, i) && !i.lifted && !c['4T'] && !running(c) && !c.RL && !c.RO && !c['29W'] && !c['4TA'] && (c.NT || !here(c, i))
+      && (!c['70'] || c.FS || some((k) => c[car(k)]));
     // It has come to where it is to be let go.
     const arrived = (c) => c['34'] && c.DZ && !(c['81U'] ? c.LU : c.LD);
     // With advance opening the doors may start in the door zone, on the slow winding.
@@ -79,9 +85,14 @@ const TwoSpeedController = (() => {
     const waiting = (c) => !c['43'] && c['70'];
     const answered = (c, i, k) => at(i, k) && (waiting(c) || (c.F2 && standing(c)));
 
+    // The stop switch in the car has a second contact, made as it is thrown. At a
+    // landing, with the doors not shut, that opens them and keeps them so, whatever
+    // would have them shut.
+    const held = (c, i) => i.stopThrown && c.DZ && !i.closeLimit && !byHand(c);
     // What opens the doors, and holds them open.
     function opening(c, i) {
       if (byHand(c)) return !!c.AC && (!c['43'] || (c.DZ && c['42']));
+      if (held(c, i)) return true;
       if (!c.DZ || !(standing(c) || !c['43'] || (i.advance && landing(c)))) return false;
       if (!c['290']) return c['42'];
       if (c.F2) return i.fire2 === 'hold' ? !c['43'] || c.WO : !c['300'] && (c['42'] || c.WO);
@@ -118,8 +129,7 @@ const TwoSpeedController = (() => {
       [
         ['81U', 'Direction: up', (c, i) => i.live && c['29'] && c['60'] && !c['81D'] && ((beyond(c, i, 1) && c['290'] && !c.HD) || (c['81U'] && c['32'])), { pick: 0.014, drop: 0.03 }],
         ['81D', 'Direction: down', (c, i) => i.live && c['29'] && c['60'] && !c['81U'] && ((((beyond(c, i, -1) && c['290']) || (!c['290'] && !(c.B69 && at(i, 1)))) && !c.HU) || (c['81D'] && c['32'])), { pick: 0.024, drop: 0.03 }],
-        ['80', 'Starts it: a direction chosen, every door shut, the brake set, and the car free to go', (c, i) => i.live && c['29'] && c['60'] && c['43'] && locked(c) && mayGo(c, i) && !i.lifted && !c['4T'] && !running(c) && !c.RL && !c.RO && !c['29W'] && !c['4TA'] && (c.NT || !here(c, i))
-          && (!c['70'] || c.FS || some((k) => c[car(k)])), { pick: 0.04, drop: 0.02 }],
+        ['80', 'Starts it: a direction chosen, every door shut, the brake set, and the car free to go', (c, i) => i.live && ready(c, i) && locked(c), { pick: 0.04, drop: 0.02 }],
         ['32', 'Running: from the start until it is let go at the floor', (c, i) => i.live && c['29'] && c['60'] && mayGo(c, i) && (locked(c) || landing(c)) && !c['4TA'] && (c['80'] || c['32']) && !arrived(c), { pick: 0.04, drop: 0.02 }],
         ['35', 'Which winding: in for high speed. Out as the car comes off the notching vane, if it is to stop, or at the terminal switch', (c, i) => i.live && c['32'] && clear(c, i) && !(c['34'] && (slowdown(c, i) || !c['35'])), { pick: 0.03, drop: 0.02 }],
         ['39P', 'Stop detected, the notch completed: the floor the selector has come to is wanted', (c, i) => i.live && c['32'] && c['290'] && c.NB && !c['82U'] && !c['82D'] && wanted(c, i)],
@@ -154,20 +164,24 @@ const TwoSpeedController = (() => {
         ['12T', 'Cuts out the rest of the slow winding’s resistors', (c, i) => i.live && c['11T'], { pick: 0.35, timer: 'on' }],
         ['15T', 'Cuts out half of the fast winding’s resistors', (c, i) => i.live && c['4'], { pick: 0.45, timer: 'on' }],
         ['16T', 'Cuts out the rest of the fast winding’s resistors', (c, i) => i.live && c['15T'], { pick: 0.45, timer: 'on' }],
+        // Once in it stays until the brake has the car. Brought back to a floor from beyond
+        // the door zone it has to be locked, and not within it.
+        ['RC', 'Retiring cam, with doors that have one: feeds its motor, every door shut, while the car is to run. That lifts it, and the landing’s door locks', (c, i) => i.live && i.cam && shut(c, i)
+          && (ready(c, i) || c['32'] || (byHand(c) && (i.handUp || i.handDown)) || ((c.LU || c.LD) && !c.DZ && !byHand(c)) || (c.RC && (c['1'] || c['2']))), { drop: 0.05 }],
       ],
       [
         ['43', 'Doors: in to have them shut, or stand by. Out, they open', (c, i) => i.live && !opening(c, i), { pick: 0.03, drop: 0.012 }],
         ['42', 'Door open button', (c, i) => i.live && i.doorOpen, { pick: 0.012 }],
         ['300', 'Door close button', (c, i) => i.live && i.doorClose],
         ['70T', 'Non-interference timer: so long after the doors are open and clear they shut, and a hall call may have the car', (c, i) => i.live
-          && (running(c) || c['21'] || c['42'] || c.RO || c['43T'] || (i.curtain && !i.closeLimit) || here(c, i)), { pick: 0.01, drop: 4, timer: 'off' }],
+          && (running(c) || c['21'] || c['42'] || c.RO || c['43T'] || (i.curtain && !i.closeLimit) || held(c, i) || here(c, i)), { pick: 0.01, drop: 4, timer: 'off' }],
         ['70', 'Follows 70T', (c, i) => i.live && c['70T'], { pick: 0.01 }],
         ['43T', 'Opens them again, if they haven’t shut in this time', (c, i) => i.live && c['22'] && !c.NT, { pick: 10, timer: 'on' }],
         // The light curtain has a contact of its own. The door operator is told nothing of
         // it, only to open.
         ['RO', 'Reopens the doors: the light curtain was broken as they shut. In till they are fully open and it is clear', (c, i) => i.live && !c.NT && !recalling(c)
           && ((i.curtain && !i.closeLimit && c['43']) || (c.RO && !(i.openLimit && !i.curtain)))],
-        ['NT', 'Nudging: the doors, once open, have been kept from shutting too long', (c, i) => i.live && !i.closeLimit && calls(c) && !c.FS && !c.TR && !c['29W'] && (c.NT || (!c['42'] && (i.openLimit || c.NI))), Nudging],
+        ['NT', 'Nudging: the doors, once open, have been kept from shutting too long', (c, i) => i.live && !i.closeLimit && calls(c) && !c.FS && !c.TR && !c['29W'] && !held(c, i) && (c.NT || (!c['42'] && (i.openLimit || c.NI))), Nudging],
       ],
       [
         ['29W', 'Overloaded: the switch under the car has more on it than 110% of the load. The doors stay open and it doesn’t start', (c, i) => i.live && i.heavy && !running(c), { pick: 0.3, drop: 0.3 }],
@@ -240,7 +254,9 @@ const TwoSpeedController = (() => {
     get braking() { return brake(this.contacts); }
     // They see to the light curtain, and not the door operator's board.
     reopens = true;
-    // With neither contactor in, the door operator is told nothing.
+    // With neither contactor in, the door operator is told nothing. 22 lets go as they are
+    // shut, and RC feeds a retiring cam's motor by itself.
     get doors() { const c = this.contacts; return c['21'] ? 'open' : c['22'] ? (c.NT || recalling(c) ? 'nudge' : 'close') : ''; }
+    get cam() { const c = this.contacts; return !!c.RC; }
   };
 })();

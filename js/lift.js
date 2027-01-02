@@ -143,8 +143,8 @@ const Lift = (() => {
       return {
         ...calls,
         power: s.power, battery: s.battery,
-        stops: !s.carStop && !s.topStop && !s.pitStop, topFinal: h < top + FinalLimit,
-        interlocks: locked.every(Boolean), gate: this.car.gateSwitch,
+        stopThrown: s.carStop, stops: !s.carStop && !s.topStop && !s.pitStop, topFinal: h < top + FinalLimit,
+        ...this.doorContacts, interlocks: locked.every(Boolean), gate: this.car.gateSwitch,
         advance: s.advance, doorZone: abs(from) < DoorZone, zone: abs(from) < LevelReach,
         below: this.below, above: this.above,
         // Each landing's two roller switches, made while the car's vane is on them.

@@ -186,9 +186,9 @@ const TractionLift = (() => {
       return {
         ...calls,
         power: s.power,
-        stops: !s.carStop && !s.topStop && !s.pitStop, wheel: !this.manned, topFinal: h < top + FinalLimit, bottomFinal: h > -FinalLimit,
+        stopThrown: s.carStop, stops: !s.carStop && !s.topStop && !s.pitStop, wheel: !this.manned, topFinal: h < top + FinalLimit, bottomFinal: h > -FinalLimit,
         governor: !y.governorOpen, plank: !y.plank, overload: this.overload,
-        interlocks: locked.every(Boolean), gate: this.car.gateSwitch,
+        ...this.doorContacts, interlocks: locked.every(Boolean), gate: this.car.gateSwitch,
         ready: y.setReady > 0.9 && y.set > 0.93 * T.SetSpeed, field: y.fieldProved, lifted: y.brakeLifted,
         brakeFirst: y.adjusted.wait > 0,  // a link on the panel, moved over as its timer is set to wait at all
         advance: s.advance, ...this.selector.read(this),

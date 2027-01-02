@@ -45,8 +45,15 @@ class TractionBuilding extends Hoistway {
       { name: 'downLimit', title: 'down limit', floor: 0, high: -Limit + foot, opens: true }, { name: 'bottomFinal', title: 'bottom final limit', floor: 0, high: -FinalLimit + foot, opens: true },
     ];
   }
-  // Their wires go to the wall the doors are in, clear of the counterweight.
-  wiring([x, y]) { return [[x, y, -0.078 - this.scenes[0].behind]]; }
+  // Their wires go to the wall the doors are in, clear of the counterweight. Where the
+  // doors have a retiring cam, that goes by in front of them: there they go round it, between
+  // it and the brackets that hold the rails.
+  wiring([x, y, z]) {
+    const wall = -0.078 - this.scenes[0].behind, { block } = this.scenes[0];
+    if (!block) return [[x, y, wall]];
+    const past = (block.rollerX - 0.034 + this.rails[0] - 0.2) / 2;
+    return [[past, y, z], [past, y, wall]];
+  }
   madeIn(i, name) {
     const [, way, k] = name.match(/^(up|down)(\d)$/) || [];
     return way ? i[`${way}Slow`][k] : i[name];

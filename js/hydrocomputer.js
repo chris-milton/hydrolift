@@ -18,6 +18,7 @@ class HydroComputer extends Computer {
     ['UPF', 'Up fast valve: the up solenoid, U', (c, i, o) => c.RUN && o.UPF],
     ['DNR', 'Down valve: the down leveling solenoid, DL', (c, i, o) => c.RUN && o.DNR],
     ['DF', 'Down fast valve: the down solenoid, D', (c, i, o) => c.RUN && o.DF],
+    Computer.Cam,
   ];
   static Contactors = [
     ['M', 'Line contactor', (c, i, o) => i.power && i.string && o.MCC && !i.overload, { pick: 0.03, drop: 0.02 }],
@@ -26,7 +27,7 @@ class HydroComputer extends Computer {
   ];
   // What is wired to its main board, and what the tape's head has besides the
   // position sensors.
-  static Main = { inputs: ['CS', 'CTS', 'HC', 'SS', 'GS', 'DLT', 'DLM', 'DLB', 'UN', 'DN', 'UT', 'DT', 'UTS', 'DTS', 'INS', 'IU', 'ID', 'ACC', 'AU', 'AD', 'IND', 'GBP', 'LBP', 'LPS', 'OL', 'PWR'], outputs: ['SFC', 'RUN', 'RUNA', 'UP', 'UPF', 'DNR', 'DF', 'MCC', 'DEL'] };
+  static Main = { inputs: ['CS', 'CTS', 'HC', 'SS', 'GS', 'HDC', 'DLT', 'DLM', 'DLB', 'UN', 'DN', 'UT', 'DT', 'UTS', 'DTS', 'INS', 'IU', 'ID', 'ACC', 'AU', 'AD', 'IND', 'GBP', 'LBP', 'LPS', 'OL', 'PWR'], outputs: ['SFC', 'RUN', 'RUNA', 'RC', 'UP', 'UPF', 'DNR', 'DF', 'MCC', 'DEL'] };
   static CarTop = ['UL', 'DL', 'DZ', 'US', 'DS'];
   // A battery feeds it this long after the building's supply is lost.
   static Battery = 4;
@@ -135,13 +136,14 @@ class HydroComputer extends Computer {
   move(dt, io, i) {
     const { v, contacts: c, fit, proved } = this, may = fit && proved, o = {};
     let want = 0, fast = false;
+    this.leaves = false;
     if (this.hand) {
       this.leveling = false;
       if (may) want = (io.IU || io.AU) && io.UN ? 1 : (io.ID || io.AD) && io.DN ? -1 : 0;
       // The larger motor would take it up too fast for that.
       fast = want < 0 || !i.quick;
     } else {
-      if (!this.run) this.begin(dt, io, may);
+      if (!this.run) this.begin(dt, io);
       if (this.run && !may) this.halt();
       if (this.run) {
         const { run } = this, ending = run > 0 ? !io.UT : !io.DT;
@@ -166,6 +168,7 @@ class HydroComputer extends Computer {
     }
     this.want = want;
     this.still = !want;
+    o.RC = this.lifting(io, want);
 
     // Up on the pump, which runs on a moment after its valve has closed; down on
     // the car's own weight.
@@ -190,8 +193,8 @@ class HydroComputer extends Computer {
   }
 
   // Starts a run, if there is one to make.
-  begin(dt, io, may) {
-    const ready = may && io.DCL && !this.opens && !this.leveling && (this.nudging || !this.here) && !(this.stopping && !this.adrift);
+  begin(dt, io) {
+    const ready = this.fit && this.shut && !this.opens && !this.leveling && (this.nudging || !this.here) && !(this.stopping && !this.adrift);
     const lost = this.since('lost', ready && (!this.known || this.adrift), dt) >= 2;
     if (!ready) return;
     // With no notion where it is, it goes down until it reads a floor.
@@ -200,6 +203,9 @@ class HydroComputer extends Computer {
     if (!way && lost) way = this.inside ? -this.side : -1;
     if (lost && !(way > 0 ? io.UN : io.DN)) way = -way;
     if (!way || (way > 0 && (!io.OL || !io.PWR || !io.UN)) || (way < 0 && !io.DN)) return;
+    // The cam first, for the door it is at to lock.
+    this.leaves = true;
+    if (!this.proved) return;
     this.run = this.way = way;
     this.stopping = this.known && this.inside && this.side === -way && this.stopsAt(this.pos, way);
   }
@@ -219,7 +225,7 @@ class HydroComputer extends Computer {
   // Every output, by name, for its lamp.
   outputs() {
     const { out: o, contacts: c } = this;
-    return { ...super.outputs(), SFC: o.SFC, RUN: o.RUN, RUNA: o.RUNA, UP: o.UP, UPF: o.UPF, DNR: o.DNR, DF: o.DF, MCC: o.MCC, DEL: o.DEL, UDA: c.UP, DDA: c.DNR };
+    return { ...super.outputs(), SFC: o.SFC, RUN: o.RUN, RUNA: o.RUNA, RC: o.RC, UP: o.UP, UPF: o.UPF, DNR: o.DNR, DF: o.DF, MCC: o.MCC, DEL: o.DEL, UDA: c.UP, DDA: c.DNR };
   }
 
   get motion() {
